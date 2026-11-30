@@ -162,6 +162,8 @@ def callNative (function : UInt32) (request : ByteArray) : IO ByteArray := do
     | 4 => callForkChoice bytes
     | 5 => callCreateNode bytes
     | 6 => callHandleEvent bytes
+    | 7 => pure request
+    | 8 => pure (sha256Native request)
     | _ => throw s!"Unknown function {function}."
   match ← result.run with
   | .ok payload => pure (ByteArray.mk #[0] ++ payload)

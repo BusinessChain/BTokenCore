@@ -28,11 +28,12 @@
     <None Remove="BTokenSigner\**" />
     <Compile Remove="Lean\**" />
     <EmbeddedResource Remove="Lean\**" />
-    <None Remove="Lean\**" />
+    <None Remove="Lean\.lake\**" />
   </ItemGroup>
 
   <ItemGroup>
-    <None Include="Lean\.lake\build\lib\*BTokenModel*.dll;Lean\lean-toolchain" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Lean\.lake\build\lib\*BTokenModel*.dll" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="Lean\lean-toolchain" TargetPath="lean-toolchain" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>
