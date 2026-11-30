@@ -4,7 +4,7 @@ namespace BTokenCore;
 
 internal partial class BlockchainBToken : Blockchain
 {
-  class HeaderBToken : Header
+  internal class HeaderBToken : Header
   {
     internal const int COUNT_HEADER_BYTES = 136;
 

@@ -10,7 +10,7 @@ namespace BTokenCore;
 
 public partial class CommunicationTCP : ICommunication
 {
-  class SocketTCP : ISocketCommunication
+  internal class SocketTCP : ISocketCommunication
   {
     TcpClient TcpClient;
     Stream NetworkStream;

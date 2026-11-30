@@ -2,7 +2,7 @@
 
 internal partial class BlockchainBitcoin : Blockchain
 {
-  class ParserBitcoin : ParserToken
+  internal class ParserBitcoin : ParserToken
   {
     internal override Header ParseHeader(byte[] buffer, ref int index)
     {

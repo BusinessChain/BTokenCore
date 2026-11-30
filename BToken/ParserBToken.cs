@@ -5,7 +5,7 @@ namespace BTokenCore;
 
 internal partial class BlockchainBToken : Blockchain
 {
-  class ParserBToken : ParserToken
+  internal class ParserBToken : ParserToken
   {
     internal byte[] IDToken = new byte[TXOutputTokenAnchor.LENGTH_ID_TOKEN];
 
