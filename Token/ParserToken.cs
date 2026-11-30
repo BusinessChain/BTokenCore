@@ -27,23 +27,32 @@ internal abstract partial class Blockchain
 
     internal virtual void ParseBlock(Block block, bool verifySignatures)
     {
-      int startIndex = ParseBlockHeader(block);
+      int startIndex;
 
-      int countTXs = VarInt.GetInt(block.Buffer, ref startIndex);
-
-      if (countTXs == 0)
-        throw new ProtocolException($"Block {block} lacks coinbase transaction.");
-
-      HashSet<byte[]> hashesTX = new(new EqualityComparerByteArray());
-
-      for (int t = 0; t < countTXs; t += 1)
+      try
       {
-        TX tX = ParseTX(block.Buffer, ref startIndex, isCoinbase: t == 0, verifySignatures);
+        startIndex = ParseBlockHeader(block);
 
-        if (!hashesTX.Add(tX.Hash))
-          throw new ProtocolException($"Block {block.Header.Hash.ToHexString()} contains transaction {tX.Hash.ToHexString()} twice.");
+        int countTXs = VarInt.GetInt(block.Buffer, ref startIndex);
 
-        block.TXs.Add(tX);
+        if (countTXs == 0)
+          throw new ProtocolException($"Block {block} lacks coinbase transaction.");
+
+        HashSet<byte[]> hashesTX = new(new EqualityComparerByteArray());
+
+        for (int t = 0; t < countTXs; t += 1)
+        {
+          TX tX = ParseTX(block.Buffer, ref startIndex, isCoinbase: t == 0, verifySignatures);
+
+          if (!hashesTX.Add(tX.Hash))
+            throw new ProtocolException($"Block {block.Header.Hash.ToHexString()} contains transaction {tX.Hash.ToHexString()} twice.");
+
+          block.TXs.Add(tX);
+        }
+      }
+      catch (Exception exception) when (exception is ArgumentException or IndexOutOfRangeException)
+      {
+        throw new ProtocolException($"Block {block.Header.Hash.ToHexString()} is truncated or malformed.", exception);
       }
 
       block.LengthDataPayload = startIndex;

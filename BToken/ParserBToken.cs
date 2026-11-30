@@ -30,7 +30,14 @@ internal partial class BlockchainBToken : Blockchain
 
     internal override TX ParseTX(byte[] buffer, ref int index, bool isCoinbase, bool verifySignatures)
     {
-      return new BlockchainBToken.TXBToken(buffer, ref index, isCoinbase, verifySignatures, IDToken);
+      try
+      {
+        return new BlockchainBToken.TXBToken(buffer, ref index, isCoinbase, verifySignatures, IDToken);
+      }
+      catch (Exception exception) when (exception is ArgumentException or IndexOutOfRangeException)
+      {
+        throw new ProtocolException("TX is truncated or malformed.", exception);
+      }
     }
   }
 }
