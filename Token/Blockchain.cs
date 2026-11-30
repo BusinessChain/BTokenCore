@@ -266,8 +266,6 @@ internal abstract partial class Blockchain
 
   protected virtual void RollBackBlock(Block block) { }
 
-  protected virtual void HandleTipUpdated() { }
-
   internal void ReceiveBlock(Block blockReceived)
   {
     (Header header, DateTime timeRequestLast) itemAwaited = default;
@@ -286,9 +284,14 @@ internal abstract partial class Blockchain
     };
 
     Parser.ParseBlock(block, verifySignatures: true);
-    chainAwaiting.BlocksQueued.Add(headerAwaited.Height, block);
 
-    UpdateTipBlockchain(chainAwaiting);
+    QueueBlock(chainAwaiting, block);
+  }
+
+  protected virtual void QueueBlock(Chain chain, Block block)
+  {
+    if (chain.BlocksQueued.TryAdd(block.Header.Height, block))
+      UpdateTipBlockchain(chain);
   }
 
   protected void UpdateTipBlockchain(Chain chain)
@@ -296,19 +299,23 @@ internal abstract partial class Blockchain
     if (chain != ChainRoot)
       chain.AdvanceTipBlockchain();
 
+    ChooseTipBlockchain();
+  }
+
+  protected virtual void ChooseTipBlockchain()
+  {
     do
     {
-      InsertBlocksQueued();
+      InsertBlocksQueued(int.MaxValue);
       ChainRoot.DropForksDeep(GetHeightBlockStoredOldest());
     }
     while (TryReorgToForkStrongest());
-
-    HandleTipUpdated();
   }
 
-  void InsertBlocksQueued()
+  protected void InsertBlocksQueued(int heightMax)
   {
-    while (ChainRoot.BlocksQueued.Remove(ChainRoot.HeaderTipBlockchain.Height + 1, out Block block))
+    while (ChainRoot.HeaderTipBlockchain.Height < heightMax
+      && ChainRoot.BlocksQueued.Remove(ChainRoot.HeaderTipBlockchain.Height + 1, out Block block))
     {
       List<TXOutputTokenAnchor> anchors = ParserToken.EnumerateAnchorsEligible(block.TXs, block.Header.Height).ToList();
 

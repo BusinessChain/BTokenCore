@@ -31,6 +31,14 @@ internal partial class BlockchainBToken : Blockchain
   const string NAME_FIELD_HEIGHT = "height";
   const string NAME_FIELD_LOCK_TIME_ANCHOR = "lockTimeAnchor";
 
+  const byte TYPE_EVENT_BLOCK_BITCOIN = 1;
+  const byte TYPE_EVENT_ROLLBACK_BITCOIN = 2;
+  const byte TYPE_EVENT_BLOCK_BTOKEN = 3;
+
+  (byte[] hash, int height) TipLean;
+  Dictionary<byte[], bool> ResultsAccept = new(new EqualityComparerByteArray());
+  bool IsLoading;
+
 
   internal BlockchainBToken(
     string nameToken,
@@ -61,6 +69,9 @@ internal partial class BlockchainBToken : Blockchain
     blockchainParent.OnBlockRolledBack += RemoveHeaderPlaceholder;
 
     Accounts.Load(LiteDatabase);
+
+    LeanModel.CreateNode(this, ChainRoot.HeaderRoot.Hash, IDToken);
+    TipLean = (ChainRoot.HeaderRoot.Hash, ChainRoot.HeaderRoot.Height);
   }
 
   protected override Header CreateHeaderRoot()
@@ -216,14 +227,20 @@ internal partial class BlockchainBToken : Blockchain
   {
     LoadTree();
 
+    for (Header header = ChainRoot.HeaderTipBlockchain; header != ChainRoot.HeaderRoot; header = header.HeaderPrevious)
+      ResultsAccept[header.Hash] = true;
+
     Synchronizer.Load();
 
+    IsLoading = true;
     BlockchainParent.Load();
+    IsLoading = false;
+
     RollBackUnanchored();
 
     AnnounceBlocksLoaded();
 
-    ResyncWhenBehindWindowStored();
+    UpdateTipBlockchain(ChainRoot);
 
     Synchronizer.Start();
   }
@@ -340,9 +357,70 @@ internal partial class BlockchainBToken : Blockchain
       throw new ProtocolException($"Output values of coinbase not equal to blockReward plus tx fees plus rent.");
   }
 
-  protected override void HandleTipUpdated()
+  protected override void QueueBlock(Chain chain, Block block)
   {
+    if (!chain.BlocksQueued.TryAdd(block.Header.Height, block))
+      return;
+
+    TipLean = LeanModel.HandleEvent([TYPE_EVENT_BLOCK_BTOKEN, .. block.Header.Hash]);
+
+    UpdateTipBlockchain(chain);
+  }
+
+  protected override void ChooseTipBlockchain()
+  {
+    if (IsLoading)
+      return;
+
+    if (FindChain(TipLean.hash, TipLean.height) is Chain chain)
+      MoveTo(chain, chain.HeaderTip.GetHeaderAncestor(TipLean.height));
+
+    ChainRoot.DropForksDeep(GetHeightBlockStoredOldest());
+
     Synchronizer.HandleTipUpdated();
+  }
+
+  internal byte[] Accept(byte[] hashHeader, int height)
+  {
+    if (!ResultsAccept.TryGetValue(hashHeader, out bool isAccepted) && FindChain(hashHeader, height) is Chain chain)
+    {
+      Header header = chain.HeaderTip.GetHeaderAncestor(height);
+
+      MoveTo(chain, header);
+
+      isAccepted = ChainRoot.HeaderTipBlockchain == header;
+      ResultsAccept[hashHeader] = isAccepted;
+    }
+
+    return isAccepted ? hashHeader : null;
+  }
+
+  internal byte[] InstallAt(byte[] hashHeader, int height)
+  {
+    Synchronizer.Drop();
+
+    if (FindChain(hashHeader, height) is Chain chain)
+      Reorg(chain);
+
+    ChainRoot.BlocksQueued.Clear();
+    ChainRoot.DropBlocksQueuedOfForks();
+    BlocksStored.DeleteAll();
+
+    return hashHeader;
+  }
+
+  Chain FindChain(byte[] hashHeader, int height)
+  {
+    return ChainRoot.FindInTree(chain =>
+      height >= chain.HeaderRoot.Height && chain.HeaderTip.GetHeaderAncestor(height)?.Hash.IsAllBytesEqual(hashHeader) == true
+        ? chain : null);
+  }
+
+  void MoveTo(Chain chain, Header header)
+  {
+    Reorg(chain);
+    RollBack(heightAfterRollBack: header.Height);
+    InsertBlocksQueued(header.Height);
   }
 
   internal void StoreBlockAwaitingAnchor(Block block, int? lockTimeAnchor)
@@ -405,8 +483,7 @@ internal partial class BlockchainBToken : Blockchain
     if (!TryParseBlockStored(headerPlaceholder, bsonDocumentBlock, out Block block))
       return;
 
-    if (chain.BlocksQueued.TryAdd(headerPlaceholder.Height, block))
-      UpdateTipBlockchain(chain);
+    QueueBlock(chain, block);
   }
 
   protected override ILiteCollection<BsonDocument> GetBlocksLoaded()
@@ -457,15 +534,26 @@ internal partial class BlockchainBToken : Blockchain
       };
 
       ChainRoot.InsertHeaderPlaceholder(headerPlaceholder, GetHeightBlockStoredOldest());
-
-      if (documentBlockReferenced != null)
-      {
-        Console.WriteLine($"Own anchor won Bitcoin block {blockParent.Header.Height} for BToken block {anchor.HashBlockReferenced.ToHexString()}.");
-        InsertBlockAwaitingAnchor(blockParent.Header, documentBlockReferenced);
-      }
     }
 
-    ResyncWhenBehindWindowStored();
+    ICollection<TXOutputTokenAnchor> anchors = blockParent.Header.AnchorsWinner.Values;
+
+    TipLean = LeanModel.HandleEvent([
+      TYPE_EVENT_BLOCK_BITCOIN,
+      .. blockParent.Header.Hash,
+      .. VarInt.GetBytes(anchors.Count),
+      .. anchors.SelectMany(a => a.IDToken.Concat(a.HashBlockReferenced).Concat(a.HashBlockPreviousReferenced))]);
+
+    if (IsLoading && hasAnchorWinner && ResultsAccept.GetValueOrDefault(anchor.HashBlockReferenced))
+      TipLean = LeanModel.HandleEvent([TYPE_EVENT_BLOCK_BTOKEN, .. anchor.HashBlockReferenced]);
+
+    if (documentBlockReferenced != null)
+    {
+      Console.WriteLine($"Own anchor won Bitcoin block {blockParent.Header.Height} for BToken block {anchor.HashBlockReferenced.ToHexString()}.");
+      InsertBlockAwaitingAnchor(blockParent.Header, documentBlockReferenced);
+    }
+
+    UpdateTipBlockchain(ChainRoot);
 
     bool isBlockParentTip = blockParent.Header.HeaderNext == null;
 
@@ -476,10 +564,12 @@ internal partial class BlockchainBToken : Blockchain
 
   void RemoveHeaderPlaceholder(Block blockParent)
   {
-    if (!ChainRoot.TryGetHeaderPlaceholder(blockParent.Header, out Header headerPlaceholder, out Chain chain))
-      return;
+    if (ChainRoot.TryGetHeaderPlaceholder(blockParent.Header, out Header headerPlaceholder, out Chain chain))
+      RemoveHeader(chain, headerPlaceholder);
 
-    RemoveHeader(chain, headerPlaceholder);
+    TipLean = LeanModel.HandleEvent([TYPE_EVENT_ROLLBACK_BITCOIN, .. blockParent.Header.Hash]);
+
+    UpdateTipBlockchain(ChainRoot);
   }
 
   void RemoveHeader(Chain chain, Header header)
@@ -488,8 +578,6 @@ internal partial class BlockchainBToken : Blockchain
       RollBack(heightAfterRollBack: header.Height - 1);
 
     chain.CutOff(header);
-
-    UpdateTipBlockchain(ChainRoot);
   }
 
   int GetHeightTargetBlocksCompact()
@@ -500,21 +588,6 @@ internal partial class BlockchainBToken : Blockchain
   bool IsBehindWindowStored()
   {
     return ChainRoot.HeaderTipBlockchain.Height < GetHeightTargetBlocksCompact();
-  }
-
-  void ResyncWhenBehindWindowStored()
-  {
-    if (!IsBehindWindowStored())
-      return;
-
-    Synchronizer.Drop();
-
-    Reorg(ChainRoot.FindChainTallest());
-
-    ChainRoot.DropBlocksQueuedOfForks();
-    BlocksStored.DeleteAll();
-
-    UpdateTipBlockchain(ChainRoot);
   }
 
   internal override Header FetchHeaderBlockMissingNext(Func<Header, bool> canSupplierDeliverBlock)

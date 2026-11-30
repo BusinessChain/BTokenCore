@@ -12,6 +12,12 @@ opaque hash160Native : @& ByteArray → ByteArray
 @[extern "btoken_verify_signature"]
 opaque verifySignatureNative : @& ByteArray → @& ByteArray → @& ByteArray → Bool
 
+@[extern "btoken_accept"]
+opaque acceptNative : @& ByteArray → @& ByteArray → UInt32 → ByteArray
+
+@[extern "btoken_install_at"]
+opaque installAtNative : @& ByteArray → UInt32 → ByteArray
+
 def cryptoNative : Crypto :=
   { sha256 := fun (data : ByteArray) => sha256Native data
     hash160 := fun (data : ByteArray) => hash160Native data
@@ -62,7 +68,8 @@ where
       let sweeps ← parseSweeps count rest
       pure ((segment, block) :: sweeps)
 
-def parseEvents : Nat → List UInt8 → Option (List (EventForkChoice ByteArray))
+def parseEvents {β : Type} (parseBlockBToken : List UInt8 → Option (ByteArray × β × List UInt8)) :
+    Nat → List UInt8 → Option (List (EventForkChoice β))
   | 0, _ => some []
   | count + 1, typeEvent :: bytes => do
     let (event, rest) ←
@@ -76,13 +83,10 @@ def parseEvents : Nat → List UInt8 → Option (List (EventForkChoice ByteArray
         let (hash, rest) ← readBytes LENGTH_HASH256 bytes
         pure (EventForkChoice.rollBackBlockBitcoin hash, rest)
       | 3 => do
-        let (bytesBlock, rest) ← readSized bytes
-        if bytesBlock.size < COUNT_HEADER_BYTES then
-          none
-        let hash := cryptoNative.computeHash256 (bytesBlock.extract 0 COUNT_HEADER_BYTES)
-        pure (EventForkChoice.blockBToken hash bytesBlock, rest)
+        let (hash, block, rest) ← parseBlockBToken bytes
+        pure (EventForkChoice.blockBToken hash block, rest)
       | _ => none
-    let events ← parseEvents count rest
+    let events ← parseEvents parseBlockBToken count rest
     pure (event :: events)
   | _ + 1, [] => none
 where
@@ -95,36 +99,72 @@ where
       let (anchors, rest) ← parseAnchors count rest
       pure ({ iDToken, hashBlockReferenced, hashBlockPreviousReferenced } :: anchors, rest)
 
-def callForkChoice (request : List UInt8) : Except String ByteArray := do
+def parseRoot (request : List UInt8) : Except String (HeaderAnchored × ByteArray × List UInt8) := do
   let (hashRoot, rest) ← require "Request lacks the root hash." (readBytes LENGTH_HASH256 request)
   let (iDToken, rest) ← require "Request lacks the IDToken." (readBytes LENGTH_ID_TOKEN rest)
-  let (countEvents, rest) ← require "Request lacks the count of events." (VarInt.getInt rest)
-  let events ← require "Request holds an invalid event." (parseEvents countEvents rest)
   let headerRoot : HeaderAnchored :=
     { hash := hashRoot
       hashPrevious := none
       height := 0
       hashBlockBitcoin := ByteArray.empty }
+  pure (headerRoot, iDToken, rest)
+
+def handleEvents {β σ : Type} (node : NodeForkChoice β σ) (iDToken : ByteArray)
+    (accept : σ → HeaderAnchored → β → Except String σ) (installAt : HeaderAnchored → σ)
+    (events : List (EventForkChoice β)) : NodeForkChoice β σ :=
+  events.foldl
+    (fun (node : NodeForkChoice β σ) (event : EventForkChoice β) => node.handle cryptoNative.sha256 iDToken accept installAt event)
+    node
+
+def callForkChoice (request : List UInt8) : Except String ByteArray := do
+  let (headerRoot, iDToken, rest) ← parseRoot request
+  let (countEvents, rest) ← require "Request lacks the count of events." (VarInt.getInt rest)
+  let parseBlockBToken := fun (bytes : List UInt8) => do
+    let (bytesBlock, rest) ← readSized bytes
+    if bytesBlock.size < COUNT_HEADER_BYTES then
+      none
+    pure (cryptoNative.computeHash256 (bytesBlock.extract 0 COUNT_HEADER_BYTES), bytesBlock, rest)
+  let events ← require "Request holds an invalid event." (parseEvents parseBlockBToken countEvents rest)
   let accept := fun (accounts : List Account) (header : HeaderAnchored) (bytesBlock : ByteArray) =>
     insertBlockSerialized iDToken accounts bytesBlock.data.toList header.height
-  let node := events.foldl
-    (fun (node : NodeForkChoice ByteArray (List Account)) (event : EventForkChoice ByteArray) =>
-      node.handle cryptoNative.sha256 iDToken accept (fun _ => []) event)
-    (NodeForkChoice.create headerRoot [])
+  let node := handleEvents (NodeForkChoice.create headerRoot []) iDToken accept (fun _ => []) events
   pure (node.tip.hash ++ bytesLE 4 node.tip.height ++ serializeAccounts (node.computeStateTip accept))
 
+initialize nodeNative : IO.Ref (Option (ByteArray × NodeForkChoice Unit ByteArray)) ← IO.mkRef none
+
+def callCreateNode (request : List UInt8) : ExceptT String IO ByteArray := do
+  let (headerRoot, iDToken, _) ← parseRoot request
+  nodeNative.set (some (iDToken, NodeForkChoice.create headerRoot headerRoot.hash))
+  pure ByteArray.empty
+
+def callHandleEvent (request : List UInt8) : ExceptT String IO ByteArray := do
+  let some (iDToken, node) ← nodeNative.get | throw "Node is not created."
+  let parseBlockBToken := fun (bytes : List UInt8) => do
+    let (hash, rest) ← readBytes LENGTH_HASH256 bytes
+    pure (hash, (), rest)
+  let events ← require "Request holds an invalid event." (parseEvents parseBlockBToken 1 request)
+  let accept := fun (state : ByteArray) (header : HeaderAnchored) (_ : Unit) =>
+    let stateNext := acceptNative state header.hash header.height.toUInt32
+    if stateNext.size == 0 then throw "Block rejected." else pure stateNext
+  let installAt := fun (header : HeaderAnchored) => installAtNative header.hash header.height.toUInt32
+  let node := handleEvents node iDToken accept installAt events
+  nodeNative.set (some (iDToken, node))
+  pure (node.tip.hash ++ bytesLE 4 node.tip.height)
+
 @[export btoken_lean_call]
-def callNative (function : UInt32) (request : ByteArray) : ByteArray :=
+def callNative (function : UInt32) (request : ByteArray) : IO ByteArray := do
   let bytes := request.data.toList
-  let result :=
+  let result : ExceptT String IO ByteArray :=
     match function with
     | 1 => callVerifyBlock bytes
     | 2 => callInsertBlock bytes
     | 3 => callInstall bytes
     | 4 => callForkChoice bytes
+    | 5 => callCreateNode bytes
+    | 6 => callHandleEvent bytes
     | _ => throw s!"Unknown function {function}."
-  match result with
-  | .ok payload => ByteArray.mk #[0] ++ payload
-  | .error message => ByteArray.mk #[1] ++ message.toUTF8
+  match ← result.run with
+  | .ok payload => pure (ByteArray.mk #[0] ++ payload)
+  | .error message => pure (ByteArray.mk #[1] ++ message.toUTF8)
 
 end BTokenModel

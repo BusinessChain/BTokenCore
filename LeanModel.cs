@@ -1,11 +1,14 @@
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
+using System.Text;
 
 namespace BTokenCore;
 
 internal static class LeanModel
 {
   const string NAME_LIBRARY = "BTokenModel";
+  const uint FUNCTION_CREATE_NODE = 5;
+  const uint FUNCTION_HANDLE_EVENT = 6;
 
   [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
   delegate void ComputeHashNative(IntPtr data, nuint length, IntPtr hash);
@@ -13,12 +16,22 @@ internal static class LeanModel
   [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
   delegate int VerifySignatureNative(IntPtr message, nuint lengthMessage, IntPtr key, nuint lengthKey, IntPtr signature, nuint lengthSignature);
 
+  [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+  delegate int AcceptNative(IntPtr hashState, IntPtr hashHeader, uint height, IntPtr hashStateNext);
+
+  [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+  delegate void InstallAtNative(IntPtr hashHeader, uint height, IntPtr hashState);
+
   static readonly ComputeHashNative SHA256Callback = ComputeSHA256;
   static readonly ComputeHashNative Hash160Callback = ComputeHash160;
   static readonly VerifySignatureNative VerifySignatureCallback = VerifySignature;
+  static readonly AcceptNative AcceptCallback = Accept;
+  static readonly InstallAtNative InstallAtCallback = InstallAt;
+
+  static BlockchainBToken BlockchainNode;
 
   [DllImport(NAME_LIBRARY, EntryPoint = "btoken_initialize", CallingConvention = CallingConvention.Cdecl)]
-  static extern void Initialize(ComputeHashNative sha256, ComputeHashNative hash160, VerifySignatureNative verifySignature);
+  static extern void Initialize(ComputeHashNative sha256, ComputeHashNative hash160, VerifySignatureNative verifySignature, AcceptNative accept, InstallAtNative installAt);
 
   [DllImport(NAME_LIBRARY, EntryPoint = "btoken_call", CallingConvention = CallingConvention.Cdecl)]
   static extern int CallNative(uint function, byte[] request, nuint lengthRequest, out IntPtr response, out nuint lengthResponse);
@@ -40,7 +53,31 @@ internal static class LeanModel
       return name == NAME_LIBRARY ? NativeLibrary.Load(pathLibrary) : IntPtr.Zero;
     });
 
-    Initialize(SHA256Callback, Hash160Callback, VerifySignatureCallback);
+    Initialize(SHA256Callback, Hash160Callback, VerifySignatureCallback, AcceptCallback, InstallAtCallback);
+  }
+
+  internal static void CreateNode(BlockchainBToken blockchain, byte[] hashRoot, byte[] iDToken)
+  {
+    BlockchainNode = blockchain;
+
+    CallNode(FUNCTION_CREATE_NODE, [.. hashRoot, .. iDToken]);
+  }
+
+  internal static (byte[] hash, int height) HandleEvent(byte[] eventNode)
+  {
+    byte[] payload = CallNode(FUNCTION_HANDLE_EVENT, eventNode);
+
+    return (payload[..Crypto.LENGTH_HASH256], BitConverter.ToInt32(payload, Crypto.LENGTH_HASH256));
+  }
+
+  static byte[] CallNode(uint function, byte[] request)
+  {
+    byte[] response = Call(function, request);
+
+    if (response[0] != 0)
+      throw new InvalidOperationException($"Lean node failed in function {function}: {Encoding.UTF8.GetString(response, 1, response.Length - 1)}");
+
+    return response[1..];
   }
 
   internal static byte[] Call(uint function, byte[] request)
@@ -75,6 +112,20 @@ internal static class LeanModel
   static void ComputeHash160(IntPtr data, nuint length, IntPtr hash)
   {
     Marshal.Copy(Crypto.ComputeHash160(ReadBytes(data, length)), 0, hash, 20);
+  }
+
+  static int Accept(IntPtr hashState, IntPtr hashHeader, uint height, IntPtr hashStateNext)
+  {
+    if (BlockchainNode.Accept(ReadBytes(hashHeader, Crypto.LENGTH_HASH256), (int)height) is not byte[] hashStateNextAccepted)
+      return 0;
+
+    Marshal.Copy(hashStateNextAccepted, 0, hashStateNext, Crypto.LENGTH_HASH256);
+    return 1;
+  }
+
+  static void InstallAt(IntPtr hashHeader, uint height, IntPtr hashState)
+  {
+    Marshal.Copy(BlockchainNode.InstallAt(ReadBytes(hashHeader, Crypto.LENGTH_HASH256), (int)height), 0, hashState, Crypto.LENGTH_HASH256);
   }
 
   static int VerifySignature(IntPtr message, nuint lengthMessage, IntPtr key, nuint lengthKey, IntPtr signature, nuint lengthSignature)
