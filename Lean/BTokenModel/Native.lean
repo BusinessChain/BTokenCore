@@ -48,6 +48,15 @@ def callInsertBlock (request : List UInt8) : Except String ByteArray := do
   let accounts ← insertBlockSerialized ID_TOKEN_TESTBENCH accounts rest height
   pure (serializeAccounts accounts)
 
+def callSerializeSegment (request : List UInt8) : Except String ByteArray := do
+  let (indexSegment, rest) ← require "Request lacks the segment index." (readLE 4 request)
+  let (accounts, _) ← require "Request lacks the accounts." (parseAccounts rest)
+  serializeSegment accounts indexSegment
+
+def callIsSegmentValid (request : List UInt8) : Except String ByteArray := do
+  let (indexSegment, segment) ← require "Request lacks the segment index." (readLE 4 request)
+  pure (ByteArray.mk #[if (parseSegment segment.toByteArray indexSegment).isSome then 1 else 0])
+
 def readSized (bytes : List UInt8) : Option (ByteArray × List UInt8) := do
   let (length, rest) ← VarInt.getInt bytes
   readBytes length rest
@@ -85,6 +94,9 @@ def parseEvents {β : Type} (parseBlockBToken : List UInt8 → Option (ByteArray
       | 3 => do
         let (hash, block, rest) ← parseBlockBToken bytes
         pure (EventForkChoice.blockBToken hash block, rest)
+      | 4 => do
+        let (hash, rest) ← readBytes LENGTH_HASH256 bytes
+        pure (EventForkChoice.blockBTokenRejected hash, rest)
       | _ => none
     let events ← parseEvents parseBlockBToken count rest
     pure (event :: events)
@@ -168,6 +180,8 @@ def callNative (function : UInt32) (request : ByteArray) : IO ByteArray := do
     | 6 => callHandleEvent bytes
     | 7 => pure request
     | 8 => pure (sha256Native request)
+    | 9 => callSerializeSegment bytes
+    | 10 => callIsSegmentValid bytes
     | _ => throw s!"Unknown function {function}."
   match ← result.run with
   | .ok payload => pure (ByteArray.mk #[0] ++ payload)

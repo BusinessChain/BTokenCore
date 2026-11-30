@@ -34,10 +34,11 @@ internal partial class BlockchainBToken : Blockchain
   const byte TYPE_EVENT_BLOCK_BITCOIN = 1;
   const byte TYPE_EVENT_ROLLBACK_BITCOIN = 2;
   const byte TYPE_EVENT_BLOCK_BTOKEN = 3;
+  const byte TYPE_EVENT_REJECTION_BTOKEN = 4;
 
   uint NumberNodeLean;
   (byte[] hash, int height) TipLean;
-  Dictionary<byte[], bool> ResultsAccept = new(new EqualityComparerByteArray());
+  HashSet<byte[]> HashesBlockLoaded = new(new EqualityComparerByteArray());
   bool IsLoading;
 
 
@@ -229,13 +230,15 @@ internal partial class BlockchainBToken : Blockchain
     LoadTree();
 
     for (Header header = ChainRoot.HeaderTipBlockchain; header != ChainRoot.HeaderRoot; header = header.HeaderPrevious)
-      ResultsAccept[header.Hash] = true;
+      HashesBlockLoaded.Add(header.Hash);
 
     Synchronizer.Load();
 
     IsLoading = true;
     BlockchainParent.Load();
     IsLoading = false;
+
+    HashesBlockLoaded.Clear();
 
     RollBackUnanchored();
 
@@ -373,27 +376,31 @@ internal partial class BlockchainBToken : Blockchain
     if (IsLoading)
       return;
 
-    if (FindChain(TipLean.hash, TipLean.height) is Chain chain)
-      MoveTo(chain, chain.HeaderTip.GetHeaderAncestor(TipLean.height));
+    (byte[] hash, int height) tipFollowed;
+
+    do
+    {
+      tipFollowed = TipLean;
+
+      if (FindChain(tipFollowed.hash, tipFollowed.height) is Chain chain)
+      {
+        Reorg(chain);
+        RollBack(heightAfterRollBack: tipFollowed.height);
+        InsertBlocksQueued(tipFollowed.height);
+      }
+    }
+    while (TipLean != tipFollowed);
 
     ChainRoot.DropForksDeep(GetHeightBlockStoredOldest());
 
     Synchronizer.HandleTipUpdated();
   }
 
-  internal byte[] Accept(byte[] hashHeader, int height)
+  protected override void RejectBlock(Header header, ProtocolException exception)
   {
-    if (!ResultsAccept.TryGetValue(hashHeader, out bool isAccepted) && FindChain(hashHeader, height) is Chain chain)
-    {
-      Header header = chain.HeaderTip.GetHeaderAncestor(height);
+    base.RejectBlock(header, exception);
 
-      MoveTo(chain, header);
-
-      isAccepted = ChainRoot.HeaderTipBlockchain == header;
-      ResultsAccept[hashHeader] = isAccepted;
-    }
-
-    return isAccepted ? hashHeader : null;
+    TipLean = LeanModel.HandleEvent(NumberNodeLean, [TYPE_EVENT_REJECTION_BTOKEN, .. header.Hash]);
   }
 
   internal byte[] InstallAt(byte[] hashHeader, int height)
@@ -415,13 +422,6 @@ internal partial class BlockchainBToken : Blockchain
     return ChainRoot.FindInTree(chain =>
       height >= chain.HeaderRoot.Height && chain.HeaderTip.GetHeaderAncestor(height)?.Hash.IsAllBytesEqual(hashHeader) == true
         ? chain : null);
-  }
-
-  void MoveTo(Chain chain, Header header)
-  {
-    Reorg(chain);
-    RollBack(heightAfterRollBack: header.Height);
-    InsertBlocksQueued(header.Height);
   }
 
   internal void StoreBlockAwaitingAnchor(Block block, int? lockTimeAnchor)
@@ -545,7 +545,7 @@ internal partial class BlockchainBToken : Blockchain
       .. VarInt.GetBytes(anchors.Count),
       .. anchors.SelectMany(a => a.IDToken.Concat(a.HashBlockReferenced).Concat(a.HashBlockPreviousReferenced))]);
 
-    if (IsLoading && hasAnchorWinner && ResultsAccept.GetValueOrDefault(anchor.HashBlockReferenced))
+    if (IsLoading && hasAnchorWinner && HashesBlockLoaded.Contains(anchor.HashBlockReferenced))
       TipLean = LeanModel.HandleEvent(NumberNodeLean, [TYPE_EVENT_BLOCK_BTOKEN, .. anchor.HashBlockReferenced]);
 
     if (documentBlockReferenced != null)

@@ -9,6 +9,8 @@ internal static class LeanModel
   const string NAME_LIBRARY = "BTokenModel";
   const uint FUNCTION_CREATE_NODE = 5;
   const uint FUNCTION_HANDLE_EVENT = 6;
+  const uint FUNCTION_SERIALIZE_SEGMENT = 9;
+  const uint FUNCTION_IS_SEGMENT_VALID = 10;
 
   [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
   delegate void ComputeHashNative(IntPtr data, nuint length, IntPtr hash);
@@ -72,6 +74,34 @@ internal static class LeanModel
     return (payload[..Crypto.LENGTH_HASH256], BitConverter.ToInt32(payload, Crypto.LENGTH_HASH256));
   }
 
+  internal static byte[] SerializeSegment(int indexSegment, IEnumerable<BlockchainBToken.Account> accounts)
+  {
+    return CallNode(FUNCTION_SERIALIZE_SEGMENT, [.. BitConverter.GetBytes(indexSegment), .. SerializeAccounts(accounts)]);
+  }
+
+  internal static bool IsSegmentValid(byte[] segment, int indexSegment)
+  {
+    return CallNode(FUNCTION_IS_SEGMENT_VALID, [.. BitConverter.GetBytes(indexSegment), .. segment])[0] == 1;
+  }
+
+  internal static byte[] SerializeAccounts(IEnumerable<BlockchainBToken.Account> accounts)
+  {
+    List<byte> bytes = new();
+    int countAccounts = 0;
+
+    foreach (BlockchainBToken.Account account in accounts)
+    {
+      bytes.AddRange(account.ID);
+      bytes.AddRange(BitConverter.GetBytes(account.HeightAccountCreated));
+      bytes.AddRange(BitConverter.GetBytes(account.Nonce));
+      bytes.AddRange(BitConverter.GetBytes(account.Balance));
+
+      countAccounts += 1;
+    }
+
+    return [.. VarInt.GetBytes(countAccounts), .. bytes];
+  }
+
   static byte[] CallNode(uint function, byte[] request)
   {
     byte[] response = Call(function, request);
@@ -118,16 +148,26 @@ internal static class LeanModel
 
   static int Accept(uint numberNode, IntPtr hashState, IntPtr hashHeader, uint height, IntPtr hashStateNext)
   {
-    if (BlockchainsByNumberNode[numberNode].Accept(ReadBytes(hashHeader, Crypto.LENGTH_HASH256), (int)height) is not byte[] hashStateNextAccepted)
-      return 0;
-
-    Marshal.Copy(hashStateNextAccepted, 0, hashStateNext, Crypto.LENGTH_HASH256);
+    Marshal.Copy(ReadBytes(hashHeader, Crypto.LENGTH_HASH256), 0, hashStateNext, Crypto.LENGTH_HASH256);
     return 1;
   }
 
   static void InstallAt(uint numberNode, IntPtr hashHeader, uint height, IntPtr hashState)
   {
-    Marshal.Copy(BlockchainsByNumberNode[numberNode].InstallAt(ReadBytes(hashHeader, Crypto.LENGTH_HASH256), (int)height), 0, hashState, Crypto.LENGTH_HASH256);
+    RunCallback(() => Marshal.Copy(BlockchainsByNumberNode[numberNode].InstallAt(ReadBytes(hashHeader, Crypto.LENGTH_HASH256), (int)height), 0, hashState, Crypto.LENGTH_HASH256));
+  }
+
+  static void RunCallback(Action callback)
+  {
+    try
+    {
+      callback();
+    }
+    catch (Exception exception) when (exception is not ProtocolException)
+    {
+      Console.WriteLine(exception);
+      Environment.FailFast(exception.Message, exception);
+    }
   }
 
   static int VerifySignature(IntPtr message, nuint lengthMessage, IntPtr key, nuint lengthKey, IntPtr signature, nuint lengthSignature)

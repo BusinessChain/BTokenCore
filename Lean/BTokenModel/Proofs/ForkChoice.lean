@@ -1516,18 +1516,355 @@ theorem loop_spec {r : HeaderAnchored} {sha256 : ByteArray → ByteArray} {iDTok
       have ⟨hs2, ha2, hv2, hl2, hk2⟩ := loop_spec (accept := accept) (installAt := installAt) hRoot fuel c' (hs.tree ht) ha' hv' (hkc hk) (Or.inr hμ')
       exact ⟨hs.trans hs2, ha2, hv2, hl2, hk2⟩
 
+theorem walk_accepts {n : NodeForkChoice β σ} {accept : σ → HeaderAnchored → β → Except String σ} :
+    ∀ {state stateEnd : σ} {path : List HeaderAnchored} (reached : HeaderAnchored),
+      Accepts n accept state path stateEnd → (validatePath.walk n accept reached state path).2.1 = stateEnd
+  | _, _, [], _, h => by simp only [validatePath.walk]; exact h.symm
+  | _, _, x :: _, _, ⟨block, stateNext, hf, ha, hr⟩ => by
+    simp only [validatePath.walk, hf, ha]
+    exact walk_accepts x hr
+
+theorem mem_dropWhile_of {α : Type} (p : α → Bool) {x : α} : ∀ {l : List α}, x ∈ l → p x = false → x ∈ l.dropWhile p
+  | [], hx, _ => by simp at hx
+  | a :: l, hx, hp => by
+    by_cases ha : p a
+    · rw [List.dropWhile_cons_of_pos ha]
+      rcases List.mem_cons.mp hx with rfl | hx
+      · rw [hp] at ha; cases ha
+      · exact mem_dropWhile_of p hx hp
+    · rw [List.dropWhile_cons_of_neg ha]
+      exact hx
+
+theorem nodup_split_unique {α : Type} {x : α} : ∀ {A A' B B' : List α}, (A ++ x :: B).Nodup →
+    A ++ x :: B = A' ++ x :: B' → A = A' ∧ B = B'
+  | [], [], _, _, _, h => by simp at h; exact ⟨rfl, h⟩
+  | [], _ :: _, _, _, hn, h => by
+    simp only [List.nil_append, List.cons_append, List.cons.injEq] at h
+    obtain ⟨rfl, rfl⟩ := h
+    simp at hn
+  | _ :: _, [], _, _, hn, h => by
+    simp only [List.nil_append, List.cons_append, List.cons.injEq] at h
+    obtain ⟨rfl, rfl⟩ := h
+    simp at hn
+  | _ :: _, _ :: _, _, _, hn, h => by
+    simp only [List.cons_append, List.cons.injEq] at h
+    obtain ⟨rfl, h⟩ := h
+    have ⟨h1, h2⟩ := nodup_split_unique (List.nodup_cons.mp hn).2 h
+    exact ⟨by rw [h1], h2⟩
+
+theorem Accepts.blocks {n : NodeForkChoice β σ} {accept : σ → HeaderAnchored → β → Except String σ} :
+    ∀ {state stateEnd : σ} {path : List HeaderAnchored}, Accepts n accept state path stateEnd →
+      ∀ x ∈ path, (n.findBlock x).isSome
+  | _, _, [], _, _, hx => by simp at hx
+  | _, _, _ :: _, ⟨_, _, hf, _, hr⟩, x, hx => by
+    rcases List.mem_cons.mp hx with rfl | hx
+    · rw [hf]; rfl
+    · exact Accepts.blocks hr x hx
+
+theorem walk_congr {n n' : NodeForkChoice β σ} (hh : n'.headers = n.headers) :
+    ∀ fuel x acc, getAncestors.walk n' fuel x acc = getAncestors.walk n fuel x acc
+  | 0, _, _ => rfl
+  | fuel + 1, x, acc => by
+    have hf : n'.findPrevious x = n.findPrevious x := by unfold findPrevious findHeader; rw [hh]
+    simp only [getAncestors.walk, hf, walk_congr hh fuel]
+
+theorem getAncestors_congr {n n' : NodeForkChoice β σ} (hh : n'.headers = n.headers) (x : HeaderAnchored) :
+    n'.getAncestors x = n.getAncestors x := by
+  unfold getAncestors
+  rw [hh, walk_congr hh]
+
+theorem mem_path_of_height (n : NodeForkChoice β σ) {x b s : HeaderAnchored} {A P : List HeaderAnchored}
+    (hl : n.lineage x = A ++ b :: P) (hs : s ∈ n.lineage x) (hgt : b.height < s.height) : s ∈ P := by
+  have hb := lineage_prefix n x A b P hl
+  rw [hl] at hs
+  rcases List.mem_append.mp hs with hs | hs
+  · have := (lineage_height n b s (by rw [hb]; simp [hs])).1
+    omega
+  · rcases List.mem_cons.mp hs with rfl | hs
+    · omega
+    · exact hs
+
+theorem getPathFromBase_of_mem_path {r : HeaderAnchored} {n : NodeForkChoice β σ} (ht : Tree r n) {x s : HeaderAnchored}
+    (hx : x ∈ n.headers) {A P : List HeaderAnchored} (hl : n.lineage x = A ++ n.base :: P) (hs : s ∈ P) :
+    ∃ P1 P2, P = P1 ++ s :: P2 ∧ n.lineage s = A ++ n.base :: (P1 ++ [s]) ∧ n.getPathFromBase s = some (P1 ++ [s]) := by
+  obtain ⟨P1, P2, rfl⟩ := List.append_of_mem hs
+  have hl' : n.lineage x = (A ++ n.base :: P1) ++ s :: P2 := by rw [hl]; simp
+  have hls' : n.lineage s = A ++ n.base :: (P1 ++ [s]) := by rw [lineage_prefix n x _ s P2 hl']; simp
+  have hsm : s ∈ n.headers := lineage_sub n x hx s (by rw [hl']; simp)
+  exact ⟨P1, P2, rfl, hls', getPathFromBase_of_lineage ht hsm hls'⟩
+
+theorem path_blocks {r : HeaderAnchored} {c : NodeForkChoice β σ} {accept : σ → HeaderAnchored → β → Except String σ}
+    (ht : Tree r c) (hv : Validated c accept) {h : HeaderAnchored} (hh : h ∈ c.headers)
+    (hfork : ((c.getPathFromFork h).all fun (step : HeaderAnchored) => (c.findBlock step).isSome) = true)
+    {path : List HeaderAnchored} (hp : c.getPathFromBase h = some path) : ∀ s ∈ path, (c.findBlock s).isSome := by
+  intro s hs
+  have ⟨A, hA⟩ := lineage_of_getPathFromBase ht hh hv.base_mem hp
+  have hsl : s ∈ c.lineage h := by rw [hA]; simp [hs]
+  cases hanc : c.isAncestorOfTip s with
+  | false =>
+    have hsf : s ∈ c.getPathFromFork h := by
+      unfold getPathFromFork
+      rw [getAncestors_eq ht hh]
+      exact mem_dropWhile_of _ hsl hanc
+    exact List.all_eq_true.mp hfork s hsf
+  | true =>
+    have ⟨htip, _, _, _, hl, hacc⟩ := hv
+    have ⟨a, ha, hah⟩ := (isAncestorOfTip_iff ht htip s).mp hanc
+    have hsm : s ∈ c.headers := lineage_sub c h hh s hsl
+    have has := eq_of_hash_eq ht.unique (lineage_sub c c.tip htip a ha) hsm hah
+    have hst : s ∈ c.lineage c.tip := has ▸ ha
+    have ⟨_, _, _, hls, _⟩ := getPathFromBase_of_mem_path ht hh hA hs
+    have hbs : c.base ∈ c.lineage s := by rw [hls]; simp
+    have hnd := lineage_nodup c h
+    rw [hA, List.nodup_append] at hnd
+    have hne : c.base ≠ s := fun he => (List.nodup_cons.mp hnd.2.1).1 (he ▸ hs)
+    have hgt := (lineage_height c s c.base hbs).2 hne
+    exact Accepts.blocks hacc s (mem_path_of_height c hl hst hgt)
+
+theorem advanceBase_of_not {c : NodeForkChoice β σ} {accept : σ → HeaderAnchored → β → Except String σ}
+    (hc : ¬(c.base.height + COUNT_MAX_BLOCKS_STORED < c.tip.height)) : c.advanceBase accept = c := by
+  unfold advanceBase
+  simp only [hc, ↓reduceIte]
+
+theorem advanceBase_far {c : NodeForkChoice β σ} {accept : σ → HeaderAnchored → β → Except String σ}
+    (hc : c.base.height + COUNT_MAX_BLOCKS_STORED < c.tip.height) :
+    c.advanceBase accept =
+      match (c.getAncestors c.tip).find? fun (ancestor : HeaderAnchored) =>
+        ancestor.height == c.tip.height - COUNT_MAX_BLOCKS_STORED with
+      | some baseNew =>
+        match c.getPathFromBase baseNew with
+        | some path => { c with base := baseNew, stateBase := (c.validatePath accept path).2.1 }
+        | none => c
+      | none => c := by
+  unfold advanceBase
+  simp only [hc, ↓reduceIte]
+  rfl
+
+theorem advanceBase_cases (c : NodeForkChoice β σ) (accept : σ → HeaderAnchored → β → Except String σ) :
+    c.advanceBase accept = c ∨ ∃ baseNew path, c.base.height + COUNT_MAX_BLOCKS_STORED < c.tip.height ∧
+      baseNew ∈ c.getAncestors c.tip ∧ baseNew.height = c.tip.height - COUNT_MAX_BLOCKS_STORED ∧
+      c.getPathFromBase baseNew = some path ∧
+      c.advanceBase accept = { c with base := baseNew, stateBase := (c.validatePath accept path).2.1 } := by
+  by_cases hc : c.base.height + COUNT_MAX_BLOCKS_STORED < c.tip.height
+  · rw [advanceBase_far hc]
+    cases hf : (c.getAncestors c.tip).find? fun (ancestor : HeaderAnchored) =>
+        ancestor.height == c.tip.height - COUNT_MAX_BLOCKS_STORED with
+    | none => exact Or.inl rfl
+    | some baseNew =>
+      dsimp only
+      cases hp : c.getPathFromBase baseNew with
+      | none => exact Or.inl rfl
+      | some path =>
+        have hh := List.find?_some hf
+        simp only [beq_iff_eq] at hh
+        exact Or.inr ⟨baseNew, path, hc, List.mem_of_find?_eq_some hf, hh, hp, rfl⟩
+  · exact Or.inl (advanceBase_of_not hc)
+
+theorem advanceBase_eq (c : NodeForkChoice β σ) (accept : σ → HeaderAnchored → β → Except String σ) :
+    ∃ base stateBase, c.advanceBase accept = { c with base := base, stateBase := stateBase } := by
+  rcases advanceBase_cases c accept with h | ⟨baseNew, _, _, _, _, _, h⟩
+  · exact ⟨c.base, c.stateBase, h⟩
+  · exact ⟨baseNew, _, h⟩
+
+theorem advanceBase_headers (c : NodeForkChoice β σ) (accept : σ → HeaderAnchored → β → Except String σ) :
+    (c.advanceBase accept).headers = c.headers := by
+  obtain ⟨_, _, h⟩ := advanceBase_eq c accept
+  rw [h]
+
+theorem advanceBase_blocks (c : NodeForkChoice β σ) (accept : σ → HeaderAnchored → β → Except String σ) :
+    (c.advanceBase accept).blocks = c.blocks := by
+  obtain ⟨_, _, h⟩ := advanceBase_eq c accept
+  rw [h]
+
+theorem advanceBase_tip (c : NodeForkChoice β σ) (accept : σ → HeaderAnchored → β → Except String σ) :
+    (c.advanceBase accept).tip = c.tip := by
+  obtain ⟨_, _, h⟩ := advanceBase_eq c accept
+  rw [h]
+
+theorem advanceBase_idem (c : NodeForkChoice β σ) (accept : σ → HeaderAnchored → β → Except String σ) :
+    (c.advanceBase accept).advanceBase accept = c.advanceBase accept := by
+  rcases advanceBase_cases c accept with h | ⟨baseNew, path, hc, _, hh, _, h⟩
+  · rw [h]
+    exact h
+  · rw [h]
+    refine advanceBase_of_not ?_
+    show ¬(baseNew.height + COUNT_MAX_BLOCKS_STORED < c.tip.height)
+    omega
+
+theorem advanceBase_validated {r : HeaderAnchored} {c : NodeForkChoice β σ} {accept : σ → HeaderAnchored → β → Except String σ}
+    (ht : Tree r c) (hv : Validated c accept) : Validated (c.advanceBase accept) accept := by
+  rcases advanceBase_cases c accept with h | ⟨B, path, _, hB, _, hp, h⟩
+  · rw [h]
+    exact hv
+  · rw [h]
+    have ⟨htip, A0, P, stateTip, hl, hacc⟩ := hv
+    rw [getAncestors_eq ht htip] at hB
+    have hBm : B ∈ c.headers := lineage_sub c c.tip htip B hB
+    have ⟨A1, hA1⟩ := lineage_of_getPathFromBase ht hBm hv.base_mem hp
+    obtain ⟨X, Y, hXY⟩ := List.append_of_mem hB
+    have hXB := lineage_prefix c c.tip X B Y hXY
+    have hlB : c.lineage c.tip = c.lineage B ++ Y := by rw [hXY, hXB]; simp
+    have hl2 : c.lineage c.tip = A1 ++ c.base :: (path ++ Y) := by rw [hlB, hA1]; simp
+    have hnd := lineage_nodup c c.tip
+    rw [hl] at hnd
+    have ⟨_, hP⟩ := nodup_split_unique hnd (hl.symm.trans hl2)
+    rw [hP] at hacc
+    have ⟨stateMid, h1, h2⟩ := Accepts.append.mp hacc
+    have hmid : (c.validatePath accept path).2.1 = stateMid := walk_accepts c.base h1
+    refine ⟨htip, X, Y, stateTip, ?_, ?_⟩
+    · exact (lineage_headers (n := c) (n' := { c with base := B, stateBase := (c.validatePath accept path).2.1 }) rfl c.tip).trans hXY
+    · show Accepts _ accept (c.validatePath accept path).2.1 Y stateTip
+      rw [hmid]
+      exact Accepts.congr (n := c) (fun _ _ => rfl) h2
+
+theorem advanceBase_anchoring {r : HeaderAnchored} {sha256 : ByteArray → ByteArray} {iDToken : ByteArray}
+    {stack : List (ByteArray × List TXOutputTokenAnchor)} {m : Nat} {c : NodeForkChoice β σ}
+    {accept : σ → HeaderAnchored → β → Except String σ} (hRoot : r.hashPrevious = none) (ht : Tree r c)
+    (ha : Anchoring r sha256 iDToken stack m c) (hv : Validated c accept) :
+    Anchoring r sha256 iDToken stack m (c.advanceBase accept) := by
+  rcases advanceBase_cases c accept with h | ⟨B, _, hc, hB, hBh, _, h⟩
+  · rw [h]
+    exact ha
+  · rw [h]
+    have htip := hv.1
+    rw [getAncestors_eq ht htip] at hB
+    have hbr := ht.aboveRoot c.base hv.base_mem
+    have hBr : B ≠ r := by
+      intro he
+      rw [he] at hBh
+      omega
+    have ⟨i, j, hi, hj, hle⟩ := lineage_index hRoot ht ha c.tip htip B hB hBr
+    have hil := hi.lt
+    have hlen := ha.lengthLe
+    have hC : COUNT_MAX_BLOCKS_STORED = 2054 := rfl
+    exact ⟨ha.distinct, ha.rootOff, ha.anchored, ha.ordered, Or.inr ⟨j, hj, by omega⟩, ha.lengthLe⟩
+
+theorem advanceBase_longest {r : HeaderAnchored} {c : NodeForkChoice β σ} {accept : σ → HeaderAnchored → β → Except String σ}
+    {installAt : HeaderAnchored → σ} (ht : Tree r c) (hv : Validated c accept) (hl : Longest c installAt) :
+    Longest (c.advanceBase accept) installAt := by
+  rcases advanceBase_cases c accept with h | ⟨B, path, _, hB, _, hpB, h⟩
+  · rw [h]
+    exact hl
+  · rw [h]
+    intro x hx hgt hfork q hq
+    have htip := hv.1
+    have hA : ∀ y, ({ c with base := B, stateBase := (c.validatePath accept path).2.1 } : NodeForkChoice β σ).getAncestors y =
+        c.getAncestors y := getAncestors_congr rfl
+    have hfk : ({ c with base := B, stateBase := (c.validatePath accept path).2.1 } : NodeForkChoice β σ).getPathFromFork x =
+        c.getPathFromFork x := by
+      unfold getPathFromFork isAncestorOfTip
+      rw [hA, hA]
+    rw [hfk] at hfork
+    have hpx : c.getPathFromBase x = none := by
+      cases hp0 : c.getPathFromBase x with
+      | none => rfl
+      | some p0 =>
+        exfalso
+        have hr : c.reinstallWhenForkBelowBase installAt x = c := by
+          unfold reinstallWhenForkBelowBase
+          rw [hp0]
+        have ⟨s, hs, hsn⟩ := hl x hx hgt hfork p0 (by rw [hr]; exact hp0)
+        have := path_blocks ht hv hx hfork hp0 s hs
+        rw [hsn] at this
+        cases this
+    have hpx' : ({ c with base := B, stateBase := (c.validatePath accept path).2.1 } : NodeForkChoice β σ).getPathFromBase x =
+        none := by
+      cases hp1 : ({ c with base := B, stateBase := (c.validatePath accept path).2.1 } : NodeForkChoice β σ).getPathFromBase x with
+      | none => rfl
+      | some p1 =>
+        exfalso
+        rw [getAncestors_eq ht htip] at hB
+        have hBm : B ∈ c.headers := lineage_sub c c.tip htip B hB
+        have ⟨A1, hA1⟩ := lineage_of_getPathFromBase ht hBm hv.base_mem hpB
+        have ⟨A2, hA2⟩ := lineage_of_getPathFromBase
+          (ht.of_headers (n' := { c with base := B, stateBase := (c.validatePath accept path).2.1 }) rfl) hx hBm hp1
+        rw [lineage_headers (n := c) (n' := { c with base := B, stateBase := (c.validatePath accept path).2.1 }) rfl] at hA2
+        have hxB := lineage_prefix c x A2 B p1 hA2
+        have hbB : c.base ∈ A2 ++ [B] := by rw [← hxB, hA1]; simp
+        have hbx : c.base ∈ c.lineage x := by
+          rw [hA2]
+          rcases List.mem_append.mp hbB with h1 | h1
+          · exact List.mem_append_left _ h1
+          · simp only [List.mem_singleton] at h1
+            rw [h1]
+            simp
+        obtain ⟨U, V, hUV⟩ := List.append_of_mem hbx
+        rw [getPathFromBase_of_lineage ht hx hUV] at hpx
+        cases hpx
+    have hR : ({ c with base := B, stateBase := (c.validatePath accept path).2.1 } : NodeForkChoice β σ).reinstallWhenForkBelowBase
+        installAt x = c.reinstallWhenForkBelowBase installAt x ∨
+        ({ c with base := B, stateBase := (c.validatePath accept path).2.1 } : NodeForkChoice β σ).reinstallWhenForkBelowBase
+          installAt x = { c with base := B, stateBase := (c.validatePath accept path).2.1 } := by
+      unfold reinstallWhenForkBelowBase
+      rw [hpx, hpx', hA]
+      cases (c.getAncestors x).find? fun (ancestor : HeaderAnchored) => ancestor.height == x.height - BITCOIN_REORG_MARGIN with
+      | none => exact Or.inr rfl
+      | some _ => exact Or.inl rfl
+    rcases hR with hR | hR
+    · rw [hR] at hq
+      exact hl x hx hgt hfork q hq
+    · rw [hR, hpx'] at hq
+      cases hq
+
+theorem advanceBase_spec {r : HeaderAnchored} {sha256 : ByteArray → ByteArray} {iDToken : ByteArray}
+    {stack : List (ByteArray × List TXOutputTokenAnchor)} {m : Nat} {accept : σ → HeaderAnchored → β → Except String σ}
+    {installAt : HeaderAnchored → σ} (hRoot : r.hashPrevious = none) {c : NodeForkChoice β σ} (ht : Tree r c)
+    (ha : Anchoring r sha256 iDToken stack m c) (hv : Validated c accept) (hl : Longest c installAt) (hk : Known c) :
+    Shrinks c (c.advanceBase accept) ∧ Anchoring r sha256 iDToken stack m (c.advanceBase accept) ∧
+      Validated (c.advanceBase accept) accept ∧ Longest (c.advanceBase accept) installAt ∧ Known (c.advanceBase accept) := by
+  refine ⟨shrinks_of_eq (advanceBase_headers c accept) (advanceBase_blocks c accept), advanceBase_anchoring hRoot ht ha hv,
+    advanceBase_validated ht hv, advanceBase_longest ht hv hl, fun e he => ?_⟩
+  rw [advanceBase_blocks] at he
+  rw [advanceBase_headers]
+  exact hk e he
+
+theorem settled_of_fixed {r : HeaderAnchored} {c : NodeForkChoice β σ} {accept : σ → HeaderAnchored → β → Except String σ}
+    (ht : Tree r c) (hv : Validated c accept) (hfix : c.advanceBase accept = c) :
+    c.tip.height ≤ c.base.height + COUNT_MAX_BLOCKS_STORED := by
+  refine Nat.le_of_not_lt fun hc => ?_
+  have ⟨htip, _, _, _, hl, _⟩ := hv
+  have hbr := ht.aboveRoot c.base hv.base_mem
+  have ⟨y, hy, hyh⟩ := lineage_heights ht c.tip htip (c.tip.height - COUNT_MAX_BLOCKS_STORED) (by omega) (by omega)
+  rw [advanceBase_far hc] at hfix
+  cases hf : (c.getAncestors c.tip).find? fun (ancestor : HeaderAnchored) =>
+      ancestor.height == c.tip.height - COUNT_MAX_BLOCKS_STORED with
+  | none =>
+    have := List.find?_eq_none.mp hf y (by rw [getAncestors_eq ht htip]; exact hy)
+    simp [hyh] at this
+  | some B =>
+    rw [hf] at hfix
+    dsimp only at hfix
+    have hBm : B ∈ c.lineage c.tip := by rw [← getAncestors_eq ht htip]; exact List.mem_of_find?_eq_some hf
+    have hBh := List.find?_some hf
+    simp only [beq_iff_eq] at hBh
+    have ⟨_, _, _, _, hpB⟩ := getPathFromBase_of_mem_path ht htip hl (mem_path_of_height c hl hBm (by omega))
+    rw [hpB] at hfix
+    dsimp only at hfix
+    have hb := congrArg NodeForkChoice.base hfix
+    simp only at hb
+    rw [hb] at hBh
+    omega
+
 theorem updateTip_spec {r : HeaderAnchored} {sha256 : ByteArray → ByteArray} {iDToken : ByteArray}
     {stack : List (ByteArray × List TXOutputTokenAnchor)} {m : Nat} {accept : σ → HeaderAnchored → β → Except String σ}
     {installAt : HeaderAnchored → σ} (hRoot : r.hashPrevious = none) {c : NodeForkChoice β σ} (ht : Tree r c)
     (ha : Anchoring r sha256 iDToken stack m c) (hv : Validated c accept) (hk : Known c) :
     Shrinks c (c.updateTip accept installAt) ∧ Anchoring r sha256 iDToken stack m (c.updateTip accept installAt) ∧
       Validated (c.updateTip accept installAt) accept ∧ Longest (c.updateTip accept installAt) installAt ∧
-      Known (c.updateTip accept installAt) :=
-  loop_spec (accept := accept) (installAt := installAt) hRoot _ c ht ha hv hk (Or.inr (measure_lt_fuel c))
+      Known (c.updateTip accept installAt) := by
+  have ⟨hs, ha', hv', hl', hk'⟩ := loop_spec (accept := accept) (installAt := installAt) hRoot _ c ht ha hv hk
+    (Or.inr (measure_lt_fuel c))
+  have ⟨hs2, ha2, hv2, hl2, hk2⟩ := advanceBase_spec hRoot (hs.tree ht) ha' hv' hl' hk'
+  exact ⟨hs.trans hs2, ha2, hv2, hl2, hk2⟩
+
+theorem updateTip_idem {accept : σ → HeaderAnchored → β → Except String σ} {installAt : HeaderAnchored → σ}
+    (c : NodeForkChoice β σ) : (c.updateTip accept installAt).advanceBase accept = c.updateTip accept installAt :=
+  advanceBase_idem _ accept
 
 theorem updateTip_of_longest {accept : σ → HeaderAnchored → β → Except String σ} {installAt : HeaderAnchored → σ}
-    {c : NodeForkChoice β σ} (h : Longest c installAt) : c.updateTip accept installAt = c.dropForksDeep := by
-  show updateTip.loop accept installAt ((c.headers.length + 1) * (c.headers.length + 1)) c = c.dropForksDeep
+    {c : NodeForkChoice β σ} (h : Longest c installAt) : c.updateTip accept installAt = c.dropForksDeep.advanceBase accept := by
+  show (updateTip.loop accept installAt ((c.headers.length + 1) * (c.headers.length + 1)) c).advanceBase accept =
+    c.dropForksDeep.advanceBase accept
   have h3 : (c.headers.length + 1) * (c.headers.length + 1) =
       (c.headers.length * (c.headers.length + 1) + c.headers.length) + 1 := by
     rw [Nat.succ_mul]
@@ -1578,6 +1915,52 @@ theorem reinstall_exactly {r : HeaderAnchored} {accept : σ → HeaderAnchored �
     · exact absurd hno hsome
     · exact absurd hno hsome
 
+def Rejected (headerRoot : HeaderAnchored) (n : NodeForkChoice β σ) : Prop :=
+  ∀ h ∈ n.headers, h ≠ headerRoot → h.hash ∉ n.hashesRejected
+
+theorem Rejected.mono {r : HeaderAnchored} {n n' : NodeForkChoice β σ} (h : Rejected r n) (hs : n'.headers ⊆ n.headers)
+    (he : n'.hashesRejected = n.hashesRejected) : Rejected r n' := fun x hx hr => by
+  rw [he]
+  exact h x (hs hx) hr
+
+theorem foldl_cutOff_hashesRejected : ∀ (roots : List HeaderAnchored) (c : NodeForkChoice β σ),
+    (roots.foldl cutOff c).hashesRejected = c.hashesRejected
+  | [], _ => rfl
+  | R :: roots, c => foldl_cutOff_hashesRejected roots (c.cutOff R)
+
+theorem reinstall_hashesRejected (c : NodeForkChoice β σ) (installAt : HeaderAnchored → σ) (x : HeaderAnchored) :
+    (c.reinstallWhenForkBelowBase installAt x).hashesRejected = c.hashesRejected := by
+  unfold reinstallWhenForkBelowBase
+  split
+  · rfl
+  · split <;> rfl
+
+theorem loop_hashesRejected (accept : σ → HeaderAnchored → β → Except String σ) (installAt : HeaderAnchored → σ) :
+    ∀ (fuel : Nat) (c : NodeForkChoice β σ), (updateTip.loop accept installAt fuel c).hashesRejected = c.hashesRejected
+  | 0, c => by rw [loop_zero]; exact foldl_cutOff_hashesRejected _ c
+  | fuel + 1, c => by
+    have hX : ∀ (o : Option HeaderAnchored) (X : NodeForkChoice β σ), X.hashesRejected = c.hashesRejected →
+        (updateTip.loop accept installAt fuel (match o with
+          | some header => X.cutOff header
+          | none => X)).hashesRejected = c.hashesRejected := by
+      intro o X hX
+      rw [loop_hashesRejected accept installAt fuel]
+      cases o <;> exact hX
+    rw [loop_succ]
+    split
+    · exact foldl_cutOff_hashesRejected _ c
+    · split
+      · exact foldl_cutOff_hashesRejected _ c
+      · split
+        exact hX _ _ (reinstall_hashesRejected c installAt _)
+
+theorem updateTip_hashesRejected (c : NodeForkChoice β σ) (accept : σ → HeaderAnchored → β → Except String σ)
+    (installAt : HeaderAnchored → σ) : (c.updateTip accept installAt).hashesRejected = c.hashesRejected := by
+  show ((updateTip.loop accept installAt _ c).advanceBase accept).hashesRejected = c.hashesRejected
+  obtain ⟨_, _, h⟩ := advanceBase_eq (updateTip.loop accept installAt ((c.headers.length + 1) * (c.headers.length + 1)) c) accept
+  rw [h]
+  exact loop_hashesRejected accept installAt _ c
+
 structure Inv (headerRoot : HeaderAnchored) (sha256 : ByteArray → ByteArray) (iDToken : ByteArray)
     (accept : σ → HeaderAnchored → β → Except String σ) (installAt : HeaderAnchored → σ)
     (stack : List (ByteArray × List TXOutputTokenAnchor)) (lengthMax : Nat) (n : NodeForkChoice β σ) : Prop where
@@ -1586,14 +1969,16 @@ structure Inv (headerRoot : HeaderAnchored) (sha256 : ByteArray → ByteArray) (
   validated : Validated n accept
   longest : Longest n installAt
   known : Known n
+  rejected : Rejected headerRoot n
 
 theorem inv_updateTip {r : HeaderAnchored} {sha256 : ByteArray → ByteArray} {iDToken : ByteArray}
     {accept : σ → HeaderAnchored → β → Except String σ} {installAt : HeaderAnchored → σ}
     {stack : List (ByteArray × List TXOutputTokenAnchor)} {m : Nat} {c : NodeForkChoice β σ} (hRoot : r.hashPrevious = none)
-    (ht : Tree r c) (ha : Anchoring r sha256 iDToken stack m c) (hv : Validated c accept) (hk : Known c) :
+    (ht : Tree r c) (ha : Anchoring r sha256 iDToken stack m c) (hv : Validated c accept) (hk : Known c)
+    (hr : Rejected r c) :
     Inv r sha256 iDToken accept installAt stack m (c.updateTip accept installAt) := by
   have ⟨hs, ha', hv', hl', hk'⟩ := updateTip_spec (accept := accept) (installAt := installAt) hRoot ht ha hv hk
-  exact ⟨hs.tree ht, ha', hv', hl', hk'⟩
+  exact ⟨hs.tree ht, ha', hv', hl', hk', hr.mono hs.sub.subset (updateTip_hashesRejected c accept installAt)⟩
 
 theorem inv_blockBToken {r : HeaderAnchored} {sha256 : ByteArray → ByteArray} {iDToken : ByteArray}
     {accept : σ → HeaderAnchored → β → Except String σ} {installAt : HeaderAnchored → σ}
@@ -1618,7 +2003,7 @@ theorem inv_blockBToken {r : HeaderAnchored} {sha256 : ByteArray → ByteArray} 
         subst he
         exact ⟨hdr, (findHeader_some hf).1, (findHeader_some hf).2⟩
     have ⟨htip, A, path, s, hl, hacc⟩ := hi.validated
-    refine inv_updateTip (c := c) hRoot ht ha ⟨htip, A, path, s, by rw [lineage_headers (n := n) (n' := c) rfl]; exact hl, ?_⟩ hk
+    refine inv_updateTip (c := c) hRoot ht ha ⟨htip, A, path, s, by rw [lineage_headers (n := n) (n' := c) rfl]; exact hl, ?_⟩ hk hi.rejected
     refine Accepts.mono (n := n) (fun x b hb => ?_) hacc
     unfold findBlock at hb ⊢
     show ((n.blocks ++ [(hash, block)]).find? fun (entry : ByteArray × β) => bytesEqual entry.1 x.hash).map Prod.snd = some b
@@ -1679,6 +2064,8 @@ theorem insert_spec {r : HeaderAnchored} {sha256 : ByteArray → ByteArray} {iDT
       Shrinks n n ∧ (∀ x ∈ n.headers, x ∉ n.headers → ∀ h ∈ n.headers, h.hash ≠ x.hash) :=
     ⟨ht, hpush, hv, rfl, rfl, rfl, rfl, Shrinks.refl n, fun _ hx hn => absurd hx hn⟩
   unfold insertHeaderPlaceholder
+  split
+  · exact hsame
   cases hf1 : n.findHeader a.hashBlockReferenced with
   | some _ => exact hsame
   | none =>
@@ -1885,6 +2272,8 @@ theorem insert_sub (n : NodeForkChoice β σ) (hash : ByteArray) (a : TXOutputTo
     n.headers ⊆ (n.insertHeaderPlaceholder hash a).headers ∧ (n.insertHeaderPlaceholder hash a).blocks = n.blocks := by
   unfold insertHeaderPlaceholder
   split
+  · exact ⟨fun _ hx => hx, rfl⟩
+  split
   · split
     · exact ⟨fun x hx => List.mem_append_left _ hx, rfl⟩
     · exact ⟨fun _ hx => hx, rfl⟩
@@ -1899,6 +2288,30 @@ theorem inserted_known {hash : ByteArray} : ∀ (winners : List TXOutputTokenAnc
     rw [hb] at he
     have ⟨h, hh, hhe⟩ := hk e he
     exact ⟨h, hs hh, hhe⟩
+
+theorem insert_rejected {r : HeaderAnchored} (n : NodeForkChoice β σ) (hash : ByteArray) (a : TXOutputTokenAnchor)
+    (h : Rejected r n) : Rejected r (n.insertHeaderPlaceholder hash a) := by
+  unfold insertHeaderPlaceholder
+  split
+  · exact h
+  · rename_i hrej
+    split
+    · split
+      · intro x hx hr
+        rcases List.mem_append.mp hx with hx | hx
+        · exact h x hx hr
+        · simp only [List.mem_singleton] at hx
+          rw [hx]
+          intro hm
+          exact hrej (List.any_eq_true.mpr ⟨_, hm, by simp [bytesEqual_eq]⟩)
+      · exact h
+    · exact h
+
+theorem inserted_rejected {r : HeaderAnchored} {hash : ByteArray} : ∀ (winners : List TXOutputTokenAnchor) (n : NodeForkChoice β σ),
+    Rejected r n → Rejected r (winners.foldl (fun (current : NodeForkChoice β σ) (anchor : TXOutputTokenAnchor) =>
+      current.insertHeaderPlaceholder hash anchor) n)
+  | [], _, h => h
+  | a :: winners, n, h => inserted_rejected winners (n.insertHeaderPlaceholder hash a) (insert_rejected n hash a h)
 
 theorem inv_blockBitcoin {r : HeaderAnchored} {sha256 : ByteArray → ByteArray} {iDToken : ByteArray}
     {accept : σ → HeaderAnchored → β → Except String σ} {installAt : HeaderAnchored → σ}
@@ -1926,7 +2339,18 @@ theorem inv_blockBitcoin {r : HeaderAnchored} {sha256 : ByteArray → ByteArray}
       simp at he'
     · rw [he]
       exact hk1
-  exact inv_updateTip hRoot g1 g2 g3 hk2
+  have hr1 := inserted_rejected (r := r) (hash := hash)
+    ((drawAnchorsWinner sha256 hash anchors).filter fun (anchor : TXOutputTokenAnchor) => bytesEqual anchor.iDToken iDToken)
+    n hi.rejected
+  have hr2 : Rejected r ((((drawAnchorsWinner sha256 hash anchors).filter fun (anchor : TXOutputTokenAnchor) =>
+      bytesEqual anchor.iDToken iDToken).foldl (fun (current : NodeForkChoice β σ) (anchor : TXOutputTokenAnchor) =>
+        current.insertHeaderPlaceholder hash anchor) n).resyncWhenBehindWindowStored installAt) := by
+    rcases resync_cases installAt h1 h3.1 with ⟨_, _, _, _, _, _, _, he⟩ | ⟨_, he⟩
+    · rw [he]
+      exact hr1
+    · rw [he]
+      exact hr1
+  exact inv_updateTip hRoot g1 g2 g3 hk2 hr2
 
 def rollStep (current : NodeForkChoice β σ) (header : HeaderAnchored) : NodeForkChoice β σ :=
   let current :=
@@ -2075,6 +2499,16 @@ theorem Anchoring.pop {r : HeaderAnchored} {sha256 : ByteArray → ByteArray} {i
     simp at this
     omega
 
+theorem rollFold_hashesRejected : ∀ (Hs : List HeaderAnchored) (c : NodeForkChoice β σ),
+    (Hs.foldl rollStep c).hashesRejected = c.hashesRejected
+  | [], _ => rfl
+  | H :: Hs, c => by
+    rw [List.foldl_cons, rollFold_hashesRejected Hs (rollStep c H)]
+    unfold rollStep
+    split
+    · split <;> rfl
+    · rfl
+
 theorem inv_rollBack {r : HeaderAnchored} {sha256 : ByteArray → ByteArray} {iDToken : ByteArray}
     {accept : σ → HeaderAnchored → β → Except String σ} {installAt : HeaderAnchored → σ}
     {ys : List (ByteArray × List TXOutputTokenAnchor)} {hash : ByteArray} {anchors : List TXOutputTokenAnchor} {m : Nat}
@@ -2096,16 +2530,294 @@ theorem inv_rollBack {r : HeaderAnchored} {sha256 : ByteArray → ByteArray} {iD
       simp only [List.mem_filter, bytesEqual_eq, decide_eq_true_eq] at hH
       exact hH)
     hi.tree hi.anchoring hi.validated (List.Sublist.refl _)
-  refine inv_updateTip hRoot t (a.pop ?_ v.base_mem) v (hk _ n hi.known)
+  refine inv_updateTip hRoot t (a.pop ?_ v.base_mem) v (hk _ n hi.known) (hi.rejected.mono s.subset (rollFold_hashesRejected _ n))
   intro y hy hyb
   have hyn := s.subset hy
   exact x y (List.mem_filter.mpr ⟨hyn, by simp [bytesEqual_eq, hyb]⟩) y hy rfl
+
+theorem mem_lineage_trans (n : NodeForkChoice β σ) {x y z : HeaderAnchored} (hy : y ∈ n.lineage x) (hz : z ∈ n.lineage y) :
+    z ∈ n.lineage x := by
+  obtain ⟨A, B, hAB⟩ := List.append_of_mem hy
+  rw [lineage_prefix n x A y B hAB] at hz
+  rw [hAB]
+  rcases List.mem_append.mp hz with h | h
+  · exact List.mem_append_left _ h
+  · simp only [List.mem_singleton] at h
+    rw [h]
+    simp
+
+theorem Validated.congr {n n' : NodeForkChoice β σ} {accept : σ → HeaderAnchored → β → Except String σ}
+    (hv : Validated n accept) (hh : n'.headers = n.headers) (hbl : n'.blocks = n.blocks) (hbase : n'.base = n.base)
+    (hsb : n'.stateBase = n.stateBase) (htip : n'.tip = n.tip) : Validated n' accept := by
+  have ⟨htm, A, P, st, hl, hacc⟩ := hv
+  refine ⟨by rw [htip, hh]; exact htm, A, P, st, by rw [htip, lineage_headers hh, hbase]; exact hl, ?_⟩
+  rw [hsb]
+  exact Accepts.congr (n := n) (fun y _ => by unfold findBlock; rw [hbl]) hacc
+
+theorem validated_retip {n : NodeForkChoice β σ} {accept : σ → HeaderAnchored → β → Except String σ}
+    (hv : Validated n accept) {x : HeaderAnchored} (hx : x ∈ n.lineage n.tip) (hb : n.base ∈ n.lineage x)
+    (n' : NodeForkChoice β σ) (hh : n'.headers = n.headers) (hbl : n'.blocks = n.blocks) (hbase : n'.base = n.base)
+    (hsb : n'.stateBase = n.stateBase) (htip : n'.tip = x) : Validated n' accept := by
+  have ⟨htm, A0, P, _, hl, hacc⟩ := hv
+  obtain ⟨X, Y, hXY⟩ := List.append_of_mem hx
+  have hXx := lineage_prefix n n.tip X x Y hXY
+  obtain ⟨U, V, hUV⟩ := List.append_of_mem hb
+  have hl2 : n.lineage n.tip = U ++ n.base :: (V ++ Y) := by
+    have : n.lineage n.tip = n.lineage x ++ Y := by rw [hXY, hXx]; simp
+    rw [this, hUV]
+    simp
+  have hnd := lineage_nodup n n.tip
+  rw [hl] at hnd
+  have ⟨_, hP⟩ := nodup_split_unique hnd (hl.symm.trans hl2)
+  rw [hP] at hacc
+  have ⟨stateMid, h1, _⟩ := Accepts.append.mp hacc
+  refine ⟨by rw [htip, hh]; exact lineage_sub n n.tip htm x hx, U, V, stateMid, ?_, ?_⟩
+  · rw [htip, lineage_headers hh, hbase]
+    exact hUV
+  · rw [hsb]
+    exact Accepts.congr (n := n) (fun y _ => by unfold findBlock; rw [hbl]) h1
+
+theorem validated_at {n : NodeForkChoice β σ} {accept : σ → HeaderAnchored → β → Except String σ}
+    (hm : n.tip ∈ n.headers) (hb : n.base = n.tip) : Validated n accept := by
+  have ⟨A, hA⟩ := lineage_last n n.tip
+  exact ⟨hm, A, [], n.stateBase, by rw [hA, hb], rfl⟩
+
+theorem hash_ne_of_lower {r : HeaderAnchored} {n : NodeForkChoice β σ} (ht : Tree r n) {a H : HeaderAnchored}
+    (ha : a ∈ n.headers) (hH : H ∈ n.headers) (hlt : a.height < H.height) : a.hash ≠ H.hash := by
+  intro he
+  rw [eq_of_hash_eq ht.unique ha hH he] at hlt
+  exact Nat.lt_irrefl _ hlt
+
+theorem backOff_cases (n : NodeForkChoice β σ) (installAt : HeaderAnchored → σ) (hash : ByteArray) :
+    (n.backOffRejected installAt hash = { n with hashesRejected := n.hashesRejected ++ [hash] } ∧
+      ∀ H, n.findHeader hash = some H → n.findPrevious H = none) ∨
+    ∃ H p, n.findHeader hash = some H ∧ n.findPrevious H = some p ∧
+      ((n.isAncestorOfTip H = false ∧
+          n.backOffRejected installAt hash = ({ n with hashesRejected := n.hashesRejected ++ [hash] } : NodeForkChoice β σ).cutOff H) ∨
+        (n.isAncestorOfTip H = true ∧ (∃ q qs, n.getPathFromBase H = some (q :: qs)) ∧
+          n.backOffRejected installAt hash =
+            ({ n with hashesRejected := n.hashesRejected ++ [hash], tip := p } : NodeForkChoice β σ).cutOff H) ∨
+        (n.isAncestorOfTip H = true ∧ (∀ q qs, n.getPathFromBase H ≠ some (q :: qs)) ∧
+          n.backOffRejected installAt hash =
+            ({ n with hashesRejected := n.hashesRejected ++ [hash], base := p, stateBase := installAt p, tip := p } :
+              NodeForkChoice β σ).cutOff H)) := by
+  unfold backOffRejected
+  cases hf : n.findHeader hash with
+  | none => exact Or.inl ⟨rfl, fun _ h => by cases h⟩
+  | some H =>
+    dsimp only
+    cases hp : n.findPrevious H with
+    | none =>
+      refine Or.inl ⟨rfl, fun H' h => ?_⟩
+      cases h
+      exact hp
+    | some p =>
+      dsimp only
+      refine Or.inr ⟨H, p, rfl, hp, ?_⟩
+      cases ha : n.isAncestorOfTip H with
+      | false => exact Or.inl ⟨rfl, rfl⟩
+      | true =>
+        right
+        cases hq : n.getPathFromBase H with
+        | none => exact Or.inr ⟨rfl, (fun _ _ h => by cases h), rfl⟩
+        | some path =>
+          cases path with
+          | nil => exact Or.inr ⟨rfl, (fun _ _ h => by cases h), rfl⟩
+          | cons q qs => exact Or.inl ⟨rfl, ⟨q, qs, rfl⟩, rfl⟩
+
+theorem backOff_spec {r : HeaderAnchored} {sha256 : ByteArray → ByteArray} {iDToken : ByteArray}
+    {accept : σ → HeaderAnchored → β → Except String σ} {installAt : HeaderAnchored → σ}
+    {stack : List (ByteArray × List TXOutputTokenAnchor)} {m : Nat} {n : NodeForkChoice β σ}
+    (hRoot : r.hashPrevious = none) (hi : Inv r sha256 iDToken accept installAt stack m n) (hash : ByteArray) :
+    Tree r (n.backOffRejected installAt hash) ∧ Anchoring r sha256 iDToken stack m (n.backOffRejected installAt hash) ∧
+      Validated (n.backOffRejected installAt hash) accept ∧ Known (n.backOffRejected installAt hash) ∧
+      Rejected r (n.backOffRejected installAt hash) ∧ (n.backOffRejected installAt hash).headers ⊆ n.headers ∧
+      (∀ x ∈ n.headers, (∀ a ∈ n.lineage x, a.hash ≠ hash) → x ∈ (n.backOffRejected installAt hash).headers) := by
+  have ht := hi.tree
+  have hv := hi.validated
+  have htip := hv.1
+  rcases backOff_cases n installAt hash with ⟨he, hnone⟩ | ⟨H, p, hf, hp, hcase⟩
+  · rw [he]
+    refine ⟨ht.of_headers rfl, hi.anchoring.of_headers rfl rfl, hv.congr rfl rfl rfl rfl rfl,
+      hi.known, fun x hx hr => ?_, fun _ hx => hx, fun _ hx _ => hx⟩
+    show x.hash ∉ n.hashesRejected ++ [hash]
+    rw [List.mem_append, not_or]
+    refine ⟨hi.rejected x hx hr, fun hxh => ?_⟩
+    simp only [List.mem_singleton] at hxh
+    have hfx : n.findHeader hash = some x := by rw [← hxh]; exact findHeader_of_mem ht.unique hx
+    have hpx := hnone x hfx
+    cases hxp : x.hashPrevious with
+    | none => exact hr (ht.rootOnly x hx hxp)
+    | some z =>
+      have ⟨q, hq, hqh, _⟩ := ht.linked x hx z hxp
+      rw [findPrevious_of_mem ht.unique hq (by rw [hxp, hqh])] at hpx
+      cases hpx
+  · have ⟨hHm, hHh⟩ := findHeader_some hf
+    have ⟨hpm, _⟩ := findPrevious_some hp
+    have hph := ht.previous hHm hp
+    have hHr : H ≠ r := by
+      intro he
+      rw [he] at hp
+      simp [findPrevious, hRoot] at hp
+    have ⟨_, _, _, _, hlH⟩ := ht.parent hHm hHr
+    have hlHp : n.lineage H = n.lineage p ++ [H] := by
+      rw [lineage_some hp (by omega)]
+    have hpH : p ∈ n.lineage H := by rw [hlHp]; exact List.mem_append_left _ (mem_lineage_self n p)
+    have hneP : ∀ a ∈ n.lineage p, a.hash ≠ H.hash := fun a ha =>
+      hash_ne_of_lower ht (lineage_sub n p hpm a ha) hHm (by have := (lineage_height n p a ha).1; omega)
+    have finish : ∀ d : NodeForkChoice β σ, Tree r d → Validated d accept → Anchoring r sha256 iDToken stack m d →
+        d.headers = n.headers → d.blocks = n.blocks → d.hashesRejected = n.hashesRejected ++ [hash] →
+        (∀ a ∈ n.lineage d.tip, a.hash ≠ H.hash) →
+        Tree r (d.cutOff H) ∧ Anchoring r sha256 iDToken stack m (d.cutOff H) ∧ Validated (d.cutOff H) accept ∧
+          Known (d.cutOff H) ∧ Rejected r (d.cutOff H) ∧ (d.cutOff H).headers ⊆ n.headers ∧
+          (∀ x ∈ n.headers, (∀ a ∈ n.lineage x, a.hash ≠ hash) → x ∈ (d.cutOff H).headers) := by
+      intro d htd hvd had hh _ hhr hne
+      have ⟨hsub, _, _, hcut⟩ := cutOff_spec htd H
+      refine ⟨(shrinks_cutOff htd H).tree htd, had.shrink hsub.subset rfl,
+        (shrinks_cutOff htd H).validated htd hvd rfl rfl rfl (cutOff_keeps htd H hvd.1 fun a ha => hne a (by rw [← lineage_headers hh]; exact ha)), known_cutOff d H,
+        fun x hx hr => ?_, fun x hx => hh ▸ hsub.subset hx, fun x hx hxl => ?_⟩
+      · show x.hash ∉ d.hashesRejected
+        rw [hhr, List.mem_append, not_or]
+        refine ⟨hi.rejected x (hh ▸ hsub.subset hx) hr, fun hxh => ?_⟩
+        simp only [List.mem_singleton] at hxh
+        exact hcut x hx (hxh.trans hHh.symm)
+      · refine cutOff_keeps htd H (hh ▸ hx) fun a ha => ?_
+        rw [lineage_headers hh] at ha
+        rw [hHh]
+        exact hxl a ha
+    rcases hcase with ⟨hanc, he⟩ | ⟨hanc, ⟨q, qs, hq⟩, he⟩ | ⟨hanc, hq, he⟩
+    · rw [he]
+      refine finish _ (ht.of_headers rfl) (hv.congr rfl rfl rfl rfl rfl)
+        (hi.anchoring.of_headers rfl rfl) rfl rfl rfl fun a ha hah => ?_
+      have := (isAncestorOfTip_iff ht htip H).mpr ⟨a, ha, hah⟩
+      rw [hanc] at this
+      cases this
+    · rw [he]
+      have ⟨a, ha, hah⟩ := (isAncestorOfTip_iff ht htip H).mp hanc
+      have hHt : H ∈ n.lineage n.tip := by
+        rw [eq_of_hash_eq ht.unique (lineage_sub n n.tip htip a ha) hHm hah] at ha
+        exact ha
+      have ⟨A, hA⟩ := lineage_of_getPathFromBase ht hHm hv.base_mem hq
+      have hbH : n.base ∈ n.lineage H := by rw [hA]; simp
+      have hbp : n.base ∈ n.lineage p := by
+        rw [hlHp] at hbH
+        rcases List.mem_append.mp hbH with h | h
+        · exact h
+        · simp only [List.mem_singleton] at h
+          have hl' : n.lineage H = n.lineage p ++ n.base :: [] := by rw [hlHp, h]
+          rw [getPathFromBase_of_lineage ht hHm hl'] at hq
+          cases hq
+      refine finish _ (ht.of_headers rfl)
+        (validated_retip hv (mem_lineage_trans n hHt hpH) hbp _ rfl rfl rfl rfl rfl)
+        (hi.anchoring.of_headers rfl rfl) rfl rfl rfl fun a ha => ?_
+      exact hneP a ha
+    · rw [he]
+      have ⟨a, ha, hah⟩ := (isAncestorOfTip_iff ht htip H).mp hanc
+      have hHt : H ∈ n.lineage n.tip := by
+        rw [eq_of_hash_eq ht.unique (lineage_sub n n.tip htip a ha) hHm hah] at ha
+        exact ha
+      have ⟨_, A0, P, _, hl, _⟩ := hv
+      have hHb : H ∈ n.lineage n.base := by
+        have hbl := lineage_prefix n n.tip A0 n.base P hl
+        rw [hl] at hHt
+        rcases List.mem_append.mp hHt with h | h
+        · rw [hbl]; exact List.mem_append_left _ h
+        · rcases List.mem_cons.mp h with h | h
+          · rw [hbl, h]; simp
+          · exfalso
+            have ⟨P1, _, _, _, hpath⟩ := getPathFromBase_of_mem_path ht htip hl h
+            cases P1 with
+            | nil => exact hq H [] hpath
+            | cons q P1 => exact hq q (P1 ++ [H]) hpath
+      have hpb : p ∈ n.lineage n.base := mem_lineage_trans n hHb hpH
+      have hdeep : p = r ∨ ∃ i, IndexOf stack p.hashBlockBitcoin i ∧ i + 7 ≤ m := by
+        by_cases hpr : p = r
+        · exact Or.inl hpr
+        · right
+          rcases hi.anchoring.deep with hbr | ⟨i', hi', hle'⟩
+          · rw [hbr, lineage_root hRoot] at hpb
+            simp only [List.mem_singleton] at hpb
+            exact absurd hpb hpr
+          · have ⟨i, j, hix, hj, hle⟩ := lineage_index hRoot ht hi.anchoring n.base hv.base_mem p hpb hpr
+            rw [hix.unique hi.anchoring.distinct hi'] at hle
+            exact ⟨j, hj, by omega⟩
+      refine finish _ (ht.of_headers rfl) (validated_at hpm rfl)
+        ⟨hi.anchoring.distinct, hi.anchoring.rootOff, hi.anchoring.anchored, hi.anchoring.ordered, hdeep,
+          hi.anchoring.lengthLe⟩ rfl rfl rfl fun a ha => ?_
+      exact hneP a ha
+
+theorem inv_rejected {r : HeaderAnchored} {sha256 : ByteArray → ByteArray} {iDToken : ByteArray}
+    {accept : σ → HeaderAnchored → β → Except String σ} {installAt : HeaderAnchored → σ}
+    {stack : List (ByteArray × List TXOutputTokenAnchor)} {m : Nat} {n : NodeForkChoice β σ}
+    (hRoot : r.hashPrevious = none) (hi : Inv r sha256 iDToken accept installAt stack m n) (hash : ByteArray) :
+    Inv r sha256 iDToken accept installAt stack m (n.handle sha256 iDToken accept installAt (.blockBTokenRejected hash)) := by
+  have ⟨t, a, v, k, rj, _, _⟩ := backOff_spec hRoot hi hash
+  exact inv_updateTip hRoot t a v k rj
+
+theorem handle_hashesRejected (n : NodeForkChoice β σ) (sha256 : ByteArray → ByteArray) (iDToken : ByteArray)
+    (accept : σ → HeaderAnchored → β → Except String σ) (installAt : HeaderAnchored → σ) (e : EventForkChoice β) :
+    (n.handle sha256 iDToken accept installAt e).hashesRejected =
+      n.hashesRejected ++ (match e with
+        | .blockBTokenRejected hash => [hash]
+        | _ => []) := by
+  have hinsert : ∀ (hash : ByteArray) (winners : List TXOutputTokenAnchor) (c : NodeForkChoice β σ),
+      (winners.foldl (fun (current : NodeForkChoice β σ) (anchor : TXOutputTokenAnchor) =>
+        current.insertHeaderPlaceholder hash anchor) c).hashesRejected = c.hashesRejected := by
+    intro hash winners
+    induction winners with
+    | nil => intro c; rfl
+    | cons a winners ih =>
+      intro c
+      rw [List.foldl_cons, ih]
+      unfold insertHeaderPlaceholder
+      split <;> (try split) <;> (try split) <;> rfl
+  have hresync : ∀ c : NodeForkChoice β σ, (c.resyncWhenBehindWindowStored installAt).hashesRejected = c.hashesRejected := by
+    intro c
+    unfold resyncWhenBehindWindowStored
+    split <;> (try split) <;> (try split) <;> rfl
+  cases e with
+  | blockBitcoin hash anchors =>
+    exact (updateTip_hashesRejected _ accept installAt).trans ((hresync _).trans ((hinsert hash _ n).trans (List.append_nil _).symm))
+  | rollBackBlockBitcoin hash =>
+    exact (updateTip_hashesRejected _ accept installAt).trans ((rollFold_hashesRejected _ n).trans (List.append_nil _).symm)
+  | blockBToken hash block =>
+    rw [List.append_nil]
+    cases hf : n.findHeader hash with
+    | none => simp only [handle, hf]
+    | some _ =>
+      cases hb : n.blocks.any fun (entry : ByteArray × β) => bytesEqual entry.1 hash with
+      | true => simp only [handle, hf, hb]
+      | false =>
+        simp only [handle, hf, hb]
+        exact updateTip_hashesRejected _ accept installAt
+  | blockBTokenRejected hash =>
+    refine (updateTip_hashesRejected _ accept installAt).trans ?_
+    rcases backOff_cases n installAt hash with ⟨he, _⟩ | ⟨H, _, _, _, ⟨_, he⟩ | ⟨_, _, he⟩ | ⟨_, _, he⟩⟩ <;> rw [he] <;> rfl
+
+theorem foldl_hashesRejected (sha256 : ByteArray → ByteArray) (iDToken : ByteArray)
+    (accept : σ → HeaderAnchored → β → Except String σ) (installAt : HeaderAnchored → σ) :
+    ∀ (events : List (EventForkChoice β)) (n : NodeForkChoice β σ),
+      (∀ hash ∈ n.hashesRejected, hash ∈ (events.foldl (fun (node : NodeForkChoice β σ) (event : EventForkChoice β) =>
+        node.handle sha256 iDToken accept installAt event) n).hashesRejected) ∧
+      ∀ hash, EventForkChoice.blockBTokenRejected hash ∈ events →
+        hash ∈ (events.foldl (fun (node : NodeForkChoice β σ) (event : EventForkChoice β) =>
+          node.handle sha256 iDToken accept installAt event) n).hashesRejected
+  | [], _ => ⟨fun _ h => h, fun _ h => by simp at h⟩
+  | e :: events, n => by
+    have ⟨ih1, ih2⟩ := foldl_hashesRejected sha256 iDToken accept installAt events (n.handle sha256 iDToken accept installAt e)
+    have hstep := handle_hashesRejected n sha256 iDToken accept installAt e
+    refine ⟨fun hash h => ih1 hash (by rw [hstep]; exact List.mem_append_left _ h), fun hash h => ?_⟩
+    rcases List.mem_cons.mp h with h | h
+    · subst h
+      exact ih1 hash (by rw [hstep]; simp)
+    · exact ih2 hash h
 
 def stackNext (stack : List (ByteArray × List TXOutputTokenAnchor)) :
     EventForkChoice β → List (ByteArray × List TXOutputTokenAnchor)
   | .blockBitcoin hash anchors => stack ++ [(hash, anchors)]
   | .rollBackBlockBitcoin _ => stack.dropLast
   | .blockBToken _ _ => stack
+  | .blockBTokenRejected _ => stack
 
 def historyBitcoin (events : List (EventForkChoice β)) : List (ByteArray × List TXOutputTokenAnchor) × Nat :=
   events.foldl
@@ -2121,6 +2833,7 @@ def IsEventValid (hashBlockBitcoinRoot : ByteArray) (stack : List (ByteArray × 
   | .blockBitcoin hash _ => hash ≠ hashBlockBitcoinRoot ∧ ∀ entry ∈ stack, entry.1 ≠ hash
   | .rollBackBlockBitcoin hash => ∃ anchors, stack.getLast? = some (hash, anchors) ∧ lengthMax ≤ stack.length + 5
   | .blockBToken _ _ => True
+  | .blockBTokenRejected _ => True
 
 def IsBitcoinStack (hashBlockBitcoinRoot : ByteArray) (events : List (EventForkChoice β)) : Prop :=
   ∀ eventsBefore event eventsAfter, events = eventsBefore ++ event :: eventsAfter →
@@ -2155,13 +2868,17 @@ theorem inv_step {r : HeaderAnchored} {sha256 : ByteArray → ByteArray} {iDToke
     show Inv r sha256 iDToken accept installAt stack (max m stack.length) _
     rw [Nat.max_eq_left hi.anchoring.lengthLe]
     exact inv_blockBToken hRoot hi hash block
+  | blockBTokenRejected hash =>
+    show Inv r sha256 iDToken accept installAt stack (max m stack.length) _
+    rw [Nat.max_eq_left hi.anchoring.lengthLe]
+    exact inv_rejected hRoot hi hash
 
 theorem inv_create {r : HeaderAnchored} {sha256 : ByteArray → ByteArray} {iDToken : ByteArray}
     {accept : σ → HeaderAnchored → β → Except String σ} {installAt : HeaderAnchored → σ} (stateRoot : σ) (hRoot : r.hashPrevious = none) :
     Inv r sha256 iDToken accept installAt [] 0 (create r stateRoot : NodeForkChoice β σ) := by
   have hmem : ∀ h, h ∈ (create r stateRoot : NodeForkChoice β σ).headers ↔ h = r := fun h => by
     simp [create]
-  refine ⟨⟨by simp [create], fun h hh _ => (hmem h).mp hh, ?_, ?_⟩, ⟨by simp, by simp, ?_, ?_, Or.inl rfl, by simp⟩, ?_, ?_, fun e he => by simp [create] at he⟩
+  refine ⟨⟨by simp [create], fun h hh _ => (hmem h).mp hh, ?_, ?_⟩, ⟨by simp, by simp, ?_, ?_, Or.inl rfl, by simp⟩, ?_, ?_, fun e he => by simp [create] at he, fun _ _ _ => by simp [create]⟩
   · intro h hh z hz
     rw [(hmem h).mp hh, hRoot] at hz
     cases hz
@@ -2213,13 +2930,45 @@ theorem inv_run {r : HeaderAnchored} {stateRoot : σ} {sha256 : ByteArray → By
       rw [hrun, hhist]
       exact inv_step hRoot ihl e hlast
 
-theorem walk_accepts {n : NodeForkChoice β σ} {accept : σ → HeaderAnchored → β → Except String σ} :
-    ∀ {state stateEnd : σ} {path : List HeaderAnchored} (reached : HeaderAnchored),
-      Accepts n accept state path stateEnd → (validatePath.walk n accept reached state path).2.1 = stateEnd
-  | _, _, [], _, h => by simp only [validatePath.walk]; exact h.symm
-  | _, _, x :: _, _, ⟨block, stateNext, hf, ha, hr⟩ => by
-    simp only [validatePath.walk, hf, ha]
-    exact walk_accepts x hr
+theorem run_settled {headerRoot : HeaderAnchored} {stateRoot : σ} {sha256 : ByteArray → ByteArray} {iDToken : ByteArray}
+    {accept : σ → HeaderAnchored → β → Except String σ} {installAt : HeaderAnchored → σ} (events : List (EventForkChoice β)) :
+    (run headerRoot stateRoot sha256 iDToken accept installAt events).advanceBase accept =
+      run headerRoot stateRoot sha256 iDToken accept installAt events := by
+  suffices h : ∀ (k : Nat) (events : List (EventForkChoice β)), events.length = k →
+      (run headerRoot stateRoot sha256 iDToken accept installAt events).advanceBase accept =
+        run headerRoot stateRoot sha256 iDToken accept installAt events from
+    h _ events rfl
+  intro k
+  induction k with
+  | zero =>
+    intro events hlen
+    rw [List.eq_nil_of_length_eq_zero hlen]
+    refine advanceBase_of_not ?_
+    show ¬(headerRoot.height + COUNT_MAX_BLOCKS_STORED < headerRoot.height)
+    omega
+  | succ k ihk =>
+    intro events hlen
+    rcases List.eq_nil_or_concat events with rfl | ⟨l, e, rfl⟩
+    · simp at hlen
+    rw [List.concat_eq_append] at hlen ⊢
+    simp only [List.length_append, List.length_cons, List.length_nil] at hlen
+    have ih := ihk l (by omega)
+    have hrun : run headerRoot stateRoot sha256 iDToken accept installAt (l ++ [e]) =
+        (run headerRoot stateRoot sha256 iDToken accept installAt l).handle sha256 iDToken accept installAt e := by
+      simp [run, List.foldl_append]
+    rw [hrun]
+    cases e with
+    | blockBitcoin hash anchors => exact updateTip_idem _
+    | rollBackBlockBitcoin hash => exact updateTip_idem _
+    | blockBToken hash block =>
+      cases hf : (run headerRoot stateRoot sha256 iDToken accept installAt l).findHeader hash with
+      | none => simp only [handle, hf]; exact ih
+      | some _ =>
+        cases hb : (run headerRoot stateRoot sha256 iDToken accept installAt l).blocks.any
+            fun (entry : ByteArray × β) => bytesEqual entry.1 hash with
+        | true => simp only [handle, hf, hb]; exact ih
+        | false => simp only [handle, hf, hb]; exact updateTip_idem _
+    | blockBTokenRejected hash => exact updateTip_idem _
 
 theorem invariant (headerRoot : HeaderAnchored) (stateRoot : σ) (sha256 : ByteArray → ByteArray) (iDToken : ByteArray)
     (accept : σ → HeaderAnchored → β → Except String σ) (installAt : HeaderAnchored → σ) (events : List (EventForkChoice β))
@@ -2308,17 +3057,6 @@ theorem foldl_cutOff_blocks : ∀ (roots : List HeaderAnchored) (c : NodeForkCho
       show c.blocks.filter _ = []
       rw [h]
       rfl)
-
-theorem mem_dropWhile_of {α : Type} (p : α → Bool) {x : α} : ∀ {l : List α}, x ∈ l → p x = false → x ∈ l.dropWhile p
-  | [], hx, _ => by simp at hx
-  | a :: l, hx, hp => by
-    by_cases ha : p a
-    · rw [List.dropWhile_cons_of_pos ha]
-      rcases List.mem_cons.mp hx with rfl | hx
-      · rw [hp] at ha; cases ha
-      · exact mem_dropWhile_of p hx hp
-    · rw [List.dropWhile_cons_of_neg ha]
-      exact hx
 
 theorem longest_grow {r : HeaderAnchored} {installAt : HeaderAnchored → σ} {n c : NodeForkChoice β σ} (htc : Tree r c)
     (hs : Shrinks c n) (htip : n.tip = c.tip) (hb : n.base = c.base) (hm : n.tip ∈ n.headers) (hk : Known n)
@@ -2428,9 +3166,13 @@ theorem resync_exactly (headerRoot : HeaderAnchored) (stateRoot : σ) (sha256 : 
         rw [← this] at hbh2
         exact absurd hbh2 (Nat.lt_irrefl _)
       | cons s _ => exact ⟨s, by simp, rfl⟩
-    have hup : c2.updateTip accept installAt = c2.dropForksDeep := updateTip_of_longest hlong
     have ⟨_, d1, d2, d3, _⟩ := dropForksDeep_spec t2 v2
-    have hn : nodeNext = c2.dropForksDeep := by rw [hnext, heq]; exact hup
+    have hn : nodeNext = c2.dropForksDeep := by
+      rw [hnext, heq, updateTip_of_longest hlong]
+      refine advanceBase_of_not ?_
+      rw [d1, d2]
+      show ¬(baseNew.height + COUNT_MAX_BLOCKS_STORED < baseNew.height)
+      omega
     refine ⟨fun tallest hT' hgtNode => ?_, fun hno' => absurd ⟨T, hT, by rw [← h4]; exact hgt⟩ hno'⟩
     rw [hT] at hT'
     cases hT'
@@ -2452,10 +3194,23 @@ theorem resync_exactly (headerRoot : HeaderAnchored) (stateRoot : σ) (sha256 : 
   · refine ⟨fun tallest hT' hgt' => absurd ⟨tallest, hT', by rw [h4]; exact hgt'⟩ hno, fun _ => ?_⟩
     have hlI : Longest inserted installAt :=
       longest_grow h1 h8 h4.symm h5.symm hi.validated.1 hi.known h7 h9 hi.longest
-    have ⟨_, _, d2, d3, _⟩ := dropForksDeep_spec h1 h3
-    rw [hnext, heq, updateTip_of_longest hlI]
+    have ⟨_, d1, d2, d3, _⟩ := dropForksDeep_spec h1 h3
+    have hsettled := settled_of_fixed hi.tree hi.validated (run_settled events)
+    rw [hnext, heq, updateTip_of_longest hlI, advanceBase_of_not (by rw [d1, d2, h4, h5]; omega)]
     exact ⟨d2.trans h5, d3.trans h6⟩
 
+
+theorem tip_not_rejected (headerRoot : HeaderAnchored) (stateRoot : σ) (sha256 : ByteArray → ByteArray) (iDToken : ByteArray)
+    (accept : σ → HeaderAnchored → β → Except String σ) (installAt : HeaderAnchored → σ) (events : List (EventForkChoice β))
+    (hRoot : headerRoot.hashPrevious = none) (hEvents : IsBitcoinStack headerRoot.hashBlockBitcoin events) :
+    let node := run headerRoot stateRoot sha256 iDToken accept installAt events
+    ∀ header ∈ node.getAncestors node.tip, header ≠ headerRoot → EventForkChoice.blockBTokenRejected header.hash ∉ events := by
+  intro node header hh hr he
+  have hi : Inv headerRoot sha256 iDToken accept installAt _ _ node := inv_run hRoot events hEvents
+  have htip := hi.validated.1
+  rw [getAncestors_eq hi.tree htip] at hh
+  exact hi.rejected header (lineage_sub node node.tip htip header hh) hr
+    ((foldl_hashesRejected sha256 iDToken accept installAt events (create headerRoot stateRoot)).2 header.hash he)
 
 end NodeForkChoice
 

@@ -1,4 +1,5 @@
 import BTokenModel.Proofs.Ledger
+import BTokenModel.Parser
 
 namespace BTokenModel
 
@@ -176,10 +177,141 @@ theorem parseSegment_serialize (accounts : List Account) (indexSegment : Nat) (h
   have hl := flatMap_record_length accounts hfit
   have hall : (accounts.all fun (account : Account) => getIndexSegment account.iD == indexSegment) = true := by
     simp only [List.all_eq_true, beq_iff_eq]; exact hidx
-  simp [hl, parseAccounts_records accounts hfit]
-  have hz := zip_drop_of_sorted accounts hs
-  simp only [List.drop_one, List.all_eq_true] at hz
-  exact ⟨hidx, fun x y hxy => hz (x, y) hxy⟩
+  have hord : isOrderedInSegment accounts indexSegment = true := by
+    simp only [isOrderedInSegment, hall, zip_drop_of_sorted accounts hs, Bool.and_self]
+  simp [hl, parseAccounts_records accounts hfit, hord]
+
+theorem sorted_of_zip_drop : ∀ (accounts : List Account),
+    ((accounts.zip (accounts.drop 1)).all fun (pair : Account × Account) => isLessThan pair.1.iD pair.2.iD) = true →
+      Sorted accounts
+  | [], _ => List.Pairwise.nil
+  | [_], _ => List.pairwise_singleton _ _
+  | a :: b :: l, h => by
+    simp only [List.drop_succ_cons, List.drop_zero, List.zip_cons_cons, List.all_cons, Bool.and_eq_true] at h
+    have hbl : Sorted (b :: l) := sorted_of_zip_drop (b :: l) (by simpa using h.2)
+    refine List.pairwise_cons.mpr ⟨fun c hc => ?_, hbl⟩
+    rcases List.mem_cons.mp hc with rfl | hc
+    · exact h.1
+    · exact isLessThan_trans h.1 (List.rel_of_pairwise_cons hbl hc)
+
+theorem parseSegment_serializeSegment {accounts : List Account} {indexSegment : Nat} {segment : ByteArray}
+    (hfit : ∀ a ∈ accounts, Fits a) (hlen : accounts.length ≤ 2147483647)
+    (h : serializeSegment accounts indexSegment = .ok segment) :
+    (parseSegment segment indexSegment).isSome = true := by
+  unfold serializeSegment at h
+  generalize hsorted : accounts.mergeSort (fun (account1 account2 : Account) => !isLessThan account2.iD account1.iD) = sorted at h
+  by_cases hord : isOrderedInSegment sorted indexSegment = true
+  · simp only [hord, Bool.not_true] at h
+    cases h
+    have hmem : ∀ a, a ∈ sorted ↔ a ∈ accounts := fun a => by rw [← hsorted]; exact List.mem_mergeSort
+    have hl : sorted.length = accounts.length := by rw [← hsorted]; exact List.length_mergeSort _
+    simp only [isOrderedInSegment, Bool.and_eq_true, List.all_eq_true, beq_iff_eq] at hord
+    rw [parseSegment_serialize sorted indexSegment (sorted_of_zip_drop sorted (List.all_eq_true.mpr hord.2))
+      (fun a ha => hfit a ((hmem a).mp ha)) hord.1 (by omega)]
+    rfl
+  · simp only [hord] at h
+    cases h
+
+theorem readLE_lt : ∀ {countBytes : Nat} {bytes rest : List UInt8} {value : Nat},
+    readLE countBytes bytes = some (value, rest) → value < 2 ^ (8 * countBytes)
+  | 0, _, _, _, h => by simp [readLE] at h; omega
+  | k + 1, byte :: bytes, rest, value, h => by
+    cases hr : readLE k bytes with
+    | none => simp [readLE, hr] at h
+    | some p =>
+      obtain ⟨v, r⟩ := p
+      simp [readLE, hr] at h
+      have hv := readLE_lt hr
+      have hb := byte.toNat_lt
+      have hp : 2 ^ (8 * (k + 1)) = 256 * 2 ^ (8 * k) := by rw [Nat.mul_add, Nat.pow_add, Nat.mul_comm]
+      omega
+  | _ + 1, [], _, _, h => by simp [readLE] at h
+
+theorem parseAccount_fits {bytes rest : List UInt8} {account : Account} (h : parseAccount bytes = some (account, rest)) :
+    Fits account := by
+  unfold parseAccount at h
+  by_cases hl : bytes.length < LENGTH_HASH160
+  · simp [hl] at h
+  · cases h1 : readLE 4 (bytes.drop LENGTH_HASH160) with
+    | none => simp [hl, h1] at h
+    | some p1 =>
+      obtain ⟨heightAccountCreated, r1⟩ := p1
+      cases h2 : readLE 4 r1 with
+      | none => simp [hl, h1, h2] at h
+      | some p2 =>
+        obtain ⟨nonce, r2⟩ := p2
+        cases h3 : readLE 8 r2 with
+        | none => simp [hl, h1, h2, h3] at h
+        | some p3 =>
+          obtain ⟨balance, r3⟩ := p3
+          simp [hl, h1, h2, h3] at h
+          obtain ⟨rfl, -⟩ := h
+          have b1 := readLE_lt h1
+          have b2 := readLE_lt h2
+          have b3 := readLE_lt h3
+          refine ⟨?_, b1, b2, ?_, ?_⟩
+          · simp [LENGTH_HASH160] at hl ⊢; omega
+          · dsimp only; split <;> omega
+          · dsimp only; split <;> omega
+
+theorem parseAccounts_loop_fits : ∀ {count : Nat} {bytes rest : List UInt8} {accounts : List Account},
+    parseAccounts.loop count bytes = some (accounts, rest) → accounts.length = count ∧ ∀ a ∈ accounts, Fits a
+  | 0, _, _, _, h => by
+    simp [parseAccounts.loop] at h
+    obtain ⟨rfl, -⟩ := h
+    simp
+  | k + 1, bytes, rest, accounts, h => by
+    cases h1 : parseAccount bytes with
+    | none => simp [parseAccounts.loop, h1] at h
+    | some p1 =>
+      obtain ⟨account, r1⟩ := p1
+      cases h2 : parseAccounts.loop k r1 with
+      | none => simp [parseAccounts.loop, h1, h2] at h
+      | some p2 =>
+        obtain ⟨accountsRest, r2⟩ := p2
+        simp [parseAccounts.loop, h1, h2] at h
+        obtain ⟨rfl, -⟩ := h
+        obtain ⟨hl, hf⟩ := parseAccounts_loop_fits h2
+        refine ⟨by simp [hl], fun a ha => ?_⟩
+        rcases List.mem_cons.mp ha with rfl | ha
+        · exact parseAccount_fits h1
+        · exact hf a ha
+
+theorem varInt_le {bytes rest : List UInt8} {value : Nat} (h : VarInt.getInt bytes = some (value, rest)) :
+    value ≤ 2147483647 := by
+  have hbound : ∀ (read : Option (Nat × List UInt8)),
+      (read.bind fun (pair : Nat × List UInt8) =>
+        if pair.1 > 2147483647 then none.bind fun (_ : Unit) => some (pair.1, pair.2) else some (pair.1, pair.2)) =
+          some (value, rest) → value ≤ 2147483647 := by
+    intro read hread
+    cases read with
+    | none => simp at hread
+    | some pair => simp at hread; omega
+  unfold VarInt.getInt at h
+  cases bytes with
+  | nil => simp at h
+  | cons byteFirst bytes =>
+    simp only at h
+    repeat' (split at h)
+    all_goals exact hbound _ h
+
+theorem parseAccounts_fits {bytes rest : List UInt8} {accounts : List Account}
+    (h : parseAccounts bytes = some (accounts, rest)) :
+    (∀ a ∈ accounts, Fits a) ∧ accounts.length ≤ 2147483647 := by
+  unfold parseAccounts at h
+  cases h1 : VarInt.getInt bytes with
+  | none => simp [h1] at h
+  | some p =>
+    obtain ⟨count, r⟩ := p
+    simp [h1] at h
+    obtain ⟨hl, hf⟩ := parseAccounts_loop_fits h
+    exact ⟨hf, hl ▸ varInt_le h1⟩
+
+theorem serializeSegment_passes_check {bytes rest : List UInt8} {accounts : List Account}
+    {indexSegment : Nat} {segment : ByteArray} (hp : parseAccounts bytes = some (accounts, rest))
+    (h : serializeSegment accounts indexSegment = .ok segment) :
+    (parseSegment segment indexSegment).isSome = true :=
+  parseSegment_serializeSegment (parseAccounts_fits hp).1 (parseAccounts_fits hp).2 h
 
 def seg (accounts : List Account) (indexSegment : Nat) : List Account :=
   getAccountsSegment accounts indexSegment

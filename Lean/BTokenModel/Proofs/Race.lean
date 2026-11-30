@@ -15,6 +15,7 @@ def stackOriginNext (stack : List (ByteArray × Option Nat)) (origin : Option Na
   | .blockBitcoin hash _ => stack ++ [(hash, origin)]
   | .rollBackBlockBitcoin _ => stack.dropLast
   | .blockBToken _ _ => stack
+  | .blockBTokenRejected _ => stack
 
 def insertedNode (n : NodeForkChoice β σ) (sha256 : ByteArray → ByteArray) (iDToken : ByteArray) (hash : ByteArray)
     (anchors : List TXOutputTokenAnchor) : NodeForkChoice β σ :=
@@ -232,8 +233,10 @@ theorem loop_sub (accept : σ → HeaderAnchored → β → Except String σ) (i
         exact hX _ _ (reinstall_headers c installAt _).1
 
 theorem updateTip_sub (c : NodeForkChoice β σ) (accept : σ → HeaderAnchored → β → Except String σ)
-    (installAt : HeaderAnchored → σ) : (c.updateTip accept installAt).headers ⊆ c.headers :=
-  loop_sub accept installAt _ c
+    (installAt : HeaderAnchored → σ) : (c.updateTip accept installAt).headers ⊆ c.headers := by
+  show ((updateTip.loop accept installAt _ c).advanceBase accept).headers ⊆ c.headers
+  rw [advanceBase_headers]
+  exact loop_sub accept installAt _ c
 
 theorem resync_headers (c : NodeForkChoice β σ) (installAt : HeaderAnchored → σ) :
     (c.resyncWhenBehindWindowStored installAt).headers = c.headers := by
@@ -256,11 +259,19 @@ theorem rollFold_sub : ∀ (Hs : List HeaderAnchored) (c : NodeForkChoice β σ)
   | [], _ => fun _ h => h
   | H :: Hs, c => fun _ hx => rollStep_sub c H (rollFold_sub Hs (rollStep c H) hx)
 
+theorem backOff_sub (n : NodeForkChoice β σ) (installAt : HeaderAnchored → σ) (hash : ByteArray) :
+    (n.backOffRejected installAt hash).headers ⊆ n.headers := by
+  rcases backOff_cases n installAt hash with ⟨he, _⟩ | ⟨H, _, _, _, ⟨_, he⟩ | ⟨_, _, he⟩ | ⟨_, _, he⟩⟩ <;> rw [he]
+  · exact fun _ h => h
+  all_goals exact cutOff_sub _ H
+
 theorem insert_facts (n : NodeForkChoice β σ) (hash : ByteArray) (a : TXOutputTokenAnchor) :
     n.headers <+: (n.insertHeaderPlaceholder hash a).headers ∧
       (n.insertHeaderPlaceholder hash a).headers.length ≤ n.headers.length + 1 ∧
       ∀ x ∈ (n.insertHeaderPlaceholder hash a).headers, x ∉ n.headers → x.hashBlockBitcoin = hash := by
   unfold insertHeaderPlaceholder
+  split
+  · exact ⟨List.prefix_refl _, by omega, fun x hx hn => absurd hx hn⟩
   split
   · split
     · refine ⟨List.prefix_append _ _, by simp, fun x hx hn => ?_⟩
@@ -505,13 +516,20 @@ theorem updateTip_keeps {hs : List ByteArray} {r : HeaderAnchored} {accept : σ 
     x ∈ (c.updateTip accept installAt).headers := by
   obtain ⟨cEnd, he, hsE, hvE, hrem⟩ := loop_end (accept := accept) (installAt := installAt)
     ((c.headers.length + 1) * (c.headers.length + 1)) c ht hv
-  have hupd : c.updateTip accept installAt = cEnd.dropForksDeep := he
+  have hupd : c.updateTip accept installAt = cEnd.dropForksDeep.advanceBase accept := by
+    show (updateTip.loop accept installAt ((c.headers.length + 1) * (c.headers.length + 1)) c).advanceBase accept = _
+    rw [he]
   have hxE : x ∈ cEnd.headers := Classical.byContradiction fun hn => by
     have ⟨y, hy, s, b, e, _, ha⟩ := hrem x hx hn
     have ⟨s', hok⟩ := hAccept s y b (honest_hash_mem hh hy)
     rw [hok] at ha
     cases ha
+  have hlA := lineage_headers (advanceBase_headers cEnd.dropForksDeep accept)
   rw [hupd] at hdeep ⊢
+  rw [advanceBase_tip] at hdeep
+  rw [advanceBase_headers]
+  unfold IsHonest at hdeep
+  simp only [hlA] at hdeep
   have htE := hsE.tree ht
   have hhE : IsHonest hs cEnd x := by unfold IsHonest at hh ⊢; rw [hsE.lineage ht x hxE]; exact hh
   exact drop_keeps htE hRootHeight hvE hxE hhE hdeep
@@ -586,7 +604,8 @@ theorem foldl_origins_none : ∀ (events : List (EventForkChoice β)) (o : List 
         · exact h entry he
         · rw [he]
       | rollBackBlockBitcoin hash => exact h entry ((List.dropLast_sublist _).subset he)
-      | blockBToken hash block => exact h entry he)
+      | blockBToken hash block => exact h entry he
+      | blockBTokenRejected hash => exact h entry he)
 
 namespace RaceSetting
 
@@ -683,6 +702,9 @@ theorem origins_lt : ∀ (k : Nat), ∀ entry ∈ S.origins k, ∀ j, entry.2 = 
       | blockBToken hash block =>
         have := origins_lt k entry he j hj
         omega
+      | blockBTokenRejected hash =>
+        have := origins_lt k entry he j hj
+        omega
 
 theorem origins_stable {i j k' : Nat} {h : ByteArray} (hjk : j < k') :
     ∀ k, k' ≤ k → (S.origins k)[i]? = some (h, some j) → (S.origins k')[i]? = some (h, some j)
@@ -713,6 +735,7 @@ theorem origins_stable {i j k' : Nat} {h : ByteArray} (hjk : j < k') :
           · exact hi
           · cases hi
         | blockBToken hash block => exact hi
+        | blockBTokenRejected hash => exact hi
     · have : k' = k + 1 := by omega
       subst this
       exact hi
@@ -745,6 +768,9 @@ theorem origins_pushed {i j : Nat} {h : ByteArray} (hi : (S.origins (j + 1))[i]?
       simp only [stackOriginNext] at hi
       exact absurd rfl (hno _ ((List.dropLast_sublist _).subset (List.mem_of_getElem? hi)))
     | blockBToken hash block =>
+      simp only [stackOriginNext] at hi
+      exact absurd rfl (hno _ (List.mem_of_getElem? hi))
+    | blockBTokenRejected hash =>
       simp only [stackOriginNext] at hi
       exact absurd rfl (hno _ (List.mem_of_getElem? hi))
 
@@ -835,6 +861,10 @@ theorem step_sub {k : Nat} {e : EventForkChoice β} (he : S.eventsRace[k]? = som
       cases hb : (S.node k).blocks.any fun (entry : ByteArray × β) => bytesEqual entry.1 hash with
       | true => simp only [handle, hf, hb] at hy; exact hy
       | false => simp only [handle, hf, hb] at hy; exact updateTip_sub ({ S.node k with blocks := (S.node k).blocks ++ [(hash, block)] } : NodeForkChoice β σ) _ _ hy
+  | blockBTokenRejected hash =>
+    rw [S.node_succ he] at hy
+    left
+    exact backOff_sub _ _ _ (updateTip_sub _ _ _ hy)
 
 theorem lineage_succ (hRoot : S.headerRoot.hashPrevious = none)
     (hEvents : IsBitcoinStack S.headerRoot.hashBlockBitcoin (S.eventsBefore ++ S.eventsRace))
@@ -884,6 +914,7 @@ theorem keep_old (hRoot : S.headerRoot.hashPrevious = none) (hRootHeight : S.hea
     (hEvents : IsBitcoinStack S.headerRoot.hashBlockBitcoin (S.eventsBefore ++ S.eventsRace))
     (hAccept : ∀ (state : σ) (header : HeaderAnchored) (block : β), header.hash ∈ S.hashesHonest →
       ∃ stateNext, S.accept state header block = .ok stateNext)
+    (hRejected : ∀ hash, EventForkChoice.blockBTokenRejected hash ∈ S.eventsBefore ++ S.eventsRace → hash ∉ S.hashesHonest)
     {k : Nat} {e : EventForkChoice β} (he : S.eventsRace[k]? = some e)
     (hDeep : ∃ G ∈ (S.node (k + 1)).lineage (S.node (k + 1)).tip, IsHonest S.hashesHonest (S.node (k + 1)) G ∧
       (S.node (k + 1)).tip.height ≤ G.height + 2048)
@@ -961,6 +992,19 @@ theorem keep_old (hRoot : S.headerRoot.hashPrevious = none) (hRootHeight : S.hea
       unfold IsHonest at hh ⊢
       rw [lineage_headers (n := S.node k) (n' := c) rfl]
       exact hh
+  | blockBTokenRejected hash =>
+    have hnode : S.node (k + 1) = ((S.node k).backOffRejected S.installAt hash).updateTip S.accept S.installAt := by
+      rw [S.node_succ he]
+      rfl
+    have ⟨t, _, v, _, _, hsub, hkeep⟩ := backOff_spec hRoot hI hash
+    have hmem : EventForkChoice.blockBTokenRejected hash ∈ S.eventsBefore ++ S.eventsRace :=
+      List.mem_append_right _ (List.mem_of_getElem? he)
+    have hxr := hkeep x hx fun a ha hah => hRejected hash hmem (hah ▸ honest_hash_mem hh ha)
+    rw [hnode] at hDeep ⊢
+    refine updateTip_keeps t hRootHeight v hAccept hxr ?_ hDeep
+    unfold IsHonest at hh ⊢
+    rw [lineage_step_eq hI.tree t (fun y hy => Or.inl (hsub hy)) x hx hxr]
+    exact hh
 
 end RaceSetting
 
@@ -1018,6 +1062,7 @@ structure Hyp : Prop where
   events : IsBitcoinStack S.headerRoot.hashBlockBitcoin (S.eventsBefore ++ S.eventsRace)
   accept : ∀ (state : σ) (header : HeaderAnchored) (block : β), header.hash ∈ S.hashesHonest →
     ∃ stateNext, S.accept state header block = .ok stateNext
+  rejected : ∀ hash, EventForkChoice.blockBTokenRejected hash ∈ S.eventsBefore ++ S.eventsRace → hash ∉ S.hashesHonest
   deep : ∀ k ≤ S.eventsRace.length, ∃ G ∈ (S.node k).lineage (S.node k).tip,
     IsHonest S.hashesHonest (S.node k) G ∧ (S.node k).tip.height ≤ G.height + 2048
 
@@ -1055,6 +1100,8 @@ theorem indexOf_succ {k : Nat} {e : EventForkChoice β} (he : S.eventsRace[k]? =
     exact hi
   | blockBToken hash block =>
     exact ⟨hi, rfl⟩
+  | blockBTokenRejected hash =>
+    exact ⟨hi, rfl⟩
 
 theorem history_max_mono : ∀ (d k : Nat), (S.history k).2 ≤ (S.history (k + d)).2
   | 0, _ => Nat.le_refl _
@@ -1080,6 +1127,7 @@ theorem final_survives (H : S.Hyp) {i k1 : Nat} (hm : i + 7 ≤ (S.history k1).2
       simp only [stackNext, List.length_dropLast]
       omega
     | blockBToken hash block => exact ih
+    | blockBTokenRejected hash => exact ih
 
 theorem persist (H : S.Hyp) {x : HeaderAnchored} {i : Nat} :
     ∀ (d k1 : Nat), k1 + d ≤ S.eventsRace.length → x ∈ (S.node k1).headers →
@@ -1093,7 +1141,7 @@ theorem persist (H : S.Hyp) {x : HeaderAnchored} {i : Nat} :
     obtain ⟨e, he⟩ := S.event_some (k := k1 + d) (by omega)
     have hh' : IsHonest S.hashesHonest (S.node (k1 + d)) x := by unfold IsHonest at hh ⊢; rw [hl]; exact hh
     have hil : i < (S.history (k1 + d + 1)).1.length := hsurv _ (by omega) (by omega)
-    have hx2 := S.keep_old H.rootPrevious H.rootHeight H.events H.accept he (H.deep _ (by omega)) hx' hh' hi' hil
+    have hx2 := S.keep_old H.rootPrevious H.rootHeight H.events H.accept H.rejected he (H.deep _ (by omega)) hx' hh' hi' hil
     have hl2 := S.lineage_succ H.rootPrevious H.events he hx' hx2
     rw [show k1 + (d + 1) = k1 + d + 1 by omega]
     exact ⟨hx2, hl2.trans hl, (S.indexOf_succ he hi' hil).1⟩
@@ -1135,6 +1183,7 @@ theorem origins_inv (H : S.Hyp) : ∀ k, k ≤ S.eventsRace.length → ∀ x ∈
             omega
           · cases hi'
         | blockBToken hash block => exact hi.lt
+        | blockBTokenRejected hash => exact hi.lt
       have ⟨hidx, horig⟩ := S.indexOf_succ he hi hil
       have hlin := S.lineage_succ H.rootPrevious H.events he hxk hx
       refine ⟨i, hidx, ?_⟩
@@ -1604,6 +1653,7 @@ theorem reversal_is_race (S : RaceSetting β σ)
     (hEvents : IsBitcoinStack S.headerRoot.hashBlockBitcoin (S.eventsBefore ++ S.eventsRace))
     (hAccept : ∀ (state : σ) (header : HeaderAnchored) (block : β), header.hash ∈ S.hashesHonest →
       ∃ stateNext, S.accept state header block = .ok stateNext)
+    (hRejected : ∀ hash, EventForkChoice.blockBTokenRejected hash ∈ S.eventsBefore ++ S.eventsRace → hash ∉ S.hashesHonest)
     (hBlocks : ∀ k ≤ S.eventsRace.length, ∀ header ∈ (S.node k).headers, IsHonest S.hashesHonest (S.node k) header →
       S.FinalHeader k header → ((S.node k).findBlock header).isSome)
     (hDeep : ∀ k ≤ S.eventsRace.length, ∃ ancestor ∈ (S.node k).lineage (S.node k).tip,
@@ -1616,7 +1666,7 @@ theorem reversal_is_race (S : RaceSetting β σ)
         IsHonest S.hashesHonest (S.node k) header ∧ payment.height < header.height ∧ S.FinalRace k header)
     (hReversed : ∀ header ∈ (S.node k).lineage (S.node k).tip, header.hash ≠ payment.hash) :
     ∃ state ∈ runRace (startRace (S.leadStartReversal payment)) (S.slots k), isReversal countConfirmations state := by
-  have H : S.Hyp := ⟨hRoot, hRootHeight, hEvents, hAccept, hDeep⟩
+  have H : S.Hyp := ⟨hRoot, hRootHeight, hEvents, hAccept, hRejected, hDeep⟩
   have hI0 := S.inv_at hRoot hEvents 0
   have hIk := S.inv_at hRoot hEvents k
   have hhon := S.honest_count_le H hBlocks hk
@@ -1685,6 +1735,7 @@ theorem forged_is_race (S : RaceSetting β σ)
     (hEvents : IsBitcoinStack S.headerRoot.hashBlockBitcoin (S.eventsBefore ++ S.eventsRace))
     (hAccept : ∀ (state : σ) (header : HeaderAnchored) (block : β), header.hash ∈ S.hashesHonest →
       ∃ stateNext, S.accept state header block = .ok stateNext)
+    (hRejected : ∀ hash, EventForkChoice.blockBTokenRejected hash ∈ S.eventsBefore ++ S.eventsRace → hash ∉ S.hashesHonest)
     (hBlocks : ∀ k ≤ S.eventsRace.length, ∀ header ∈ (S.node k).headers, IsHonest S.hashesHonest (S.node k) header →
       S.FinalHeader k header → ((S.node k).findBlock header).isSome)
     (hDeep : ∀ k ≤ S.eventsRace.length, ∃ ancestor ∈ (S.node k).lineage (S.node k).tip,
@@ -1698,7 +1749,7 @@ theorem forged_is_race (S : RaceSetting β σ)
       countConfirmations ≤ confirmations.length ∧ ∀ header ∈ confirmations,
         header ∈ (S.node k).lineage (S.node k).tip ∧ payment.height < header.height ∧ S.FinalRace k header) :
     ∃ state ∈ runRace (startRace S.leadStartForged) (S.slots k), isForged countConfirmations state := by
-  have H : S.Hyp := ⟨hRoot, hRootHeight, hEvents, hAccept, hDeep⟩
+  have H : S.Hyp := ⟨hRoot, hRootHeight, hEvents, hAccept, hRejected, hDeep⟩
   have hIk := S.inv_at hRoot hEvents k
   have hhon := S.honest_count_le H hBlocks hk
   let M := RaceSetting.heightTallest (S.node 0).headers fun (x : HeaderAnchored) => ¬IsHonest S.hashesHonest (S.node 0) x

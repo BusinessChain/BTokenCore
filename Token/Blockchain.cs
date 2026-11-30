@@ -357,7 +357,7 @@ internal abstract partial class Blockchain
     OnBlockInserted.Announce(new Block(0) { Header = header });
   }
 
-  protected void RejectBlock(Header header, ProtocolException exception)
+  protected virtual void RejectBlock(Header header, ProtocolException exception)
   {
     Console.WriteLine(
       $"Block {header.Hash.ToHexString()} at height {header.Height} was rejected: {exception.Message} " +

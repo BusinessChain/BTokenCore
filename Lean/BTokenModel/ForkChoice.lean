@@ -32,18 +32,20 @@ structure NodeForkChoice (β σ : Type) where
   base : HeaderAnchored
   stateBase : σ
   tip : HeaderAnchored
+  hashesRejected : List ByteArray
 
 inductive EventForkChoice (β : Type) where
   | blockBitcoin (hash : ByteArray) (anchors : List TXOutputTokenAnchor)
   | rollBackBlockBitcoin (hash : ByteArray)
   | blockBToken (hash : ByteArray) (block : β)
+  | blockBTokenRejected (hash : ByteArray)
 
 namespace NodeForkChoice
 
 variable {β σ : Type}
 
 def create (headerRoot : HeaderAnchored) (stateRoot : σ) : NodeForkChoice β σ :=
-  { headers := [headerRoot], blocks := [], base := headerRoot, stateBase := stateRoot, tip := headerRoot }
+  { headers := [headerRoot], blocks := [], base := headerRoot, stateBase := stateRoot, tip := headerRoot, hashesRejected := [] }
 
 def findHeader (node : NodeForkChoice β σ) (hash : ByteArray) : Option HeaderAnchored :=
   node.headers.find? fun (header : HeaderAnchored) => bytesEqual header.hash hash
@@ -144,9 +146,20 @@ def dropForksDeep (node : NodeForkChoice β σ) : NodeForkChoice β σ :=
       | none => false
   rootsForkDeep.foldl cutOff node
 
+def advanceBase (node : NodeForkChoice β σ) (accept : σ → HeaderAnchored → β → Except String σ) : NodeForkChoice β σ :=
+  if node.base.height + COUNT_MAX_BLOCKS_STORED < node.tip.height then
+    match (node.getAncestors node.tip).find? fun (ancestor : HeaderAnchored) => ancestor.height == node.tip.height - COUNT_MAX_BLOCKS_STORED with
+    | some baseNew =>
+      match node.getPathFromBase baseNew with
+      | some path => { node with base := baseNew, stateBase := (node.validatePath accept path).2.1 }
+      | none => node
+    | none => node
+  else
+    node
+
 def updateTip (node : NodeForkChoice β σ) (accept : σ → HeaderAnchored → β → Except String σ)
     (installAt : HeaderAnchored → σ) : NodeForkChoice β σ :=
-  loop ((node.headers.length + 1) * (node.headers.length + 1)) node
+  (loop ((node.headers.length + 1) * (node.headers.length + 1)) node).advanceBase accept
 where
   loop : Nat → NodeForkChoice β σ → NodeForkChoice β σ
     | 0, current => current.dropForksDeep
@@ -177,6 +190,9 @@ where
 
 def insertHeaderPlaceholder (node : NodeForkChoice β σ) (hashBlockBitcoin : ByteArray)
     (anchor : TXOutputTokenAnchor) : NodeForkChoice β σ :=
+  if node.hashesRejected.any (bytesEqual anchor.hashBlockReferenced) then
+    node
+  else
   match node.findHeader anchor.hashBlockReferenced, node.findHeader anchor.hashBlockPreviousReferenced with
   | none, some previous =>
     if previous.height ≥ node.getHeightBlockStoredOldest then
@@ -200,6 +216,23 @@ def resyncWhenBehindWindowStored (node : NodeForkChoice β σ) (installAt : Head
     else
       node
   | none => node
+
+def backOffRejected (node : NodeForkChoice β σ) (installAt : HeaderAnchored → σ) (hash : ByteArray) : NodeForkChoice β σ :=
+  let noted : NodeForkChoice β σ := { node with hashesRejected := node.hashesRejected ++ [hash] }
+  match node.findHeader hash with
+  | some header =>
+    match node.findPrevious header with
+    | some previous =>
+      let backedOff : NodeForkChoice β σ :=
+        if node.isAncestorOfTip header then
+          match node.getPathFromBase header with
+          | some (_ :: _) => { noted with tip := previous }
+          | _ => { noted with base := previous, stateBase := installAt previous, tip := previous }
+        else
+          noted
+      backedOff.cutOff header
+    | none => noted
+  | none => noted
 
 def handle (node : NodeForkChoice β σ) (sha256 : ByteArray → ByteArray) (iDToken : ByteArray)
     (accept : σ → HeaderAnchored → β → Except String σ) (installAt : HeaderAnchored → σ) :
@@ -226,6 +259,7 @@ def handle (node : NodeForkChoice β σ) (sha256 : ByteArray → ByteArray) (iDT
     match node.findHeader hash, node.blocks.any fun (entry : ByteArray × β) => bytesEqual entry.1 hash with
     | some _, false => ({ node with blocks := node.blocks ++ [(hash, block)] } : NodeForkChoice β σ).updateTip accept installAt
     | _, _ => node
+  | .blockBTokenRejected hash => (node.backOffRejected installAt hash).updateTip accept installAt
 
 end NodeForkChoice
 

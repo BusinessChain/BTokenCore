@@ -20,6 +20,7 @@ theorem stall_is_race (S : RaceSetting β σ)
     (hEvents : IsBitcoinStack S.headerRoot.hashBlockBitcoin (S.eventsBefore ++ S.eventsRace))
     (hAccept : ∀ (state : σ) (header : HeaderAnchored) (block : β), header.hash ∈ S.hashesHonest →
       ∃ stateNext, S.accept state header block = .ok stateNext)
+    (hRejected : ∀ hash, EventForkChoice.blockBTokenRejected hash ∈ S.eventsBefore ++ S.eventsRace → hash ∉ S.hashesHonest)
     (hBlocks : ∀ k ≤ S.eventsRace.length, ∀ header ∈ (S.node k).headers, IsHonest S.hashesHonest (S.node k) header →
       S.FinalHeader k header → ((S.node k).findBlock header).isSome)
     (hDeep : ∀ k ≤ S.eventsRace.length, ∃ ancestor ∈ (S.node k).lineage (S.node k).tip,
@@ -28,7 +29,7 @@ theorem stall_is_race (S : RaceSetting β σ)
     (hStall : ∀ header ∈ (S.node k).lineage (S.node k).tip, IsHonest S.hashesHonest (S.node k) header →
       header ∈ (S.node 0).headers) :
     0 ≤ (List.foldl stepRace (startRace S.leadStartStall) (S.slots k)).lead := by
-  have H : S.Hyp := ⟨hRoot, hRootHeight, hEvents, hAccept, hDeep⟩
+  have H : S.Hyp := ⟨hRoot, hRootHeight, hEvents, hAccept, hRejected, hDeep⟩
   have hIk := S.inv_at hRoot hEvents k
   have hhon := S.honest_count_le H hBlocks hk
   let M := RaceSetting.heightTallest (S.node 0).headers fun (_ : HeaderAnchored) => True

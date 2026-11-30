@@ -118,7 +118,7 @@ internal partial class BlockchainBToken : Blockchain
 
       int indexSegment = header.Height % COUNT_SEGMENTS;
 
-      if (!DatabaseAccounts.IsSegmentValid(segment, indexSegment))
+      if (!LeanModel.IsSegmentValid(segment, indexSegment))
       {
         Blockchain.RejectBlock(header, new ProtocolException($"Segment {indexSegment} committed by block {header.Hash.ToHexString()} is invalid."));
         Blockchain.UpdateTipBlockchain(Blockchain.ChainRoot);

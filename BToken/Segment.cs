@@ -13,8 +13,6 @@ internal partial class BlockchainBToken : Blockchain
       const long RENT_PER_BYTE = 1;
       const long RENT_SWEEP = RENT_PER_BYTE * Account.LENGTH_ACCOUNT;
 
-      static readonly Comparer<byte[]> ComparerID = Comparer<byte[]>.Create((a, b) => a.AsSpan().SequenceCompareTo(b));
-
       ILiteCollection<Account> AccountsStored;
       ILiteCollection<BsonDocument> UndoStored;
       BsonMapper Mapper;
@@ -69,14 +67,19 @@ internal partial class BlockchainBToken : Blockchain
         return (accountsSwept.Count, rent);
       }
 
-      internal (int countAccountsSwept, long rent) Sweep(int height)
+      internal long Sweep(int height)
       {
         (AccountsSwept, long rent) = LoadSweep(height);
 
         foreach (Account account in AccountsSwept)
           AccountsStored.Delete(account.ID);
 
-        return (AccountsSwept.Count, rent);
+        return rent;
+      }
+
+      internal int CountAccounts()
+      {
+        return AccountsStored.Count(QueryRange(NAME_FIELD_ID));
       }
 
       internal Account LoadAccount(byte[] iDAccount, int height)
@@ -109,22 +112,15 @@ internal partial class BlockchainBToken : Blockchain
         AccountsSwept.Clear();
       }
 
-      internal int FinishBlock(int height)
+      internal void FinishBlock(int height)
       {
-        int countAccountsDeleted = 0;
-
         foreach (byte[] iD in AccountsUndo.Keys)
           if (LoadAccount(iD, height).Balance == 0)
-          {
             AccountsStored.Delete(iD);
-            countAccountsDeleted += 1;
-          }
 
         UndoStored.InsertBulk(
           AccountsUndo.Values.Select(a => CreateDocumentUndo(a, height, isSweep: false))
           .Concat(AccountsSwept.Select(a => CreateDocumentUndo(a, height, isSweep: true))));
-
-        return countAccountsDeleted;
       }
 
       BsonDocument CreateDocumentUndo(Account account, int height, bool isSweep)
@@ -142,29 +138,13 @@ internal partial class BlockchainBToken : Blockchain
         return documents.Select(d => Mapper.ToObject<Account>(d[NAME_FIELD_ACCOUNT].AsDocument));
       }
 
-      internal int RollBack(IEnumerable<BsonDocument> documentsUndo)
+      internal void RollBack(IEnumerable<BsonDocument> documentsUndo)
       {
-        int changeCountAccounts = 0;
-
         foreach (Account account in LoadAccountsUndo(documentsUndo))
-        {
-          bool isAccountStored = AccountsStored.FindById(account.ID) != null;
-
           if (account.Balance > 0)
-          {
-            if (!isAccountStored)
-              changeCountAccounts += 1;
-
             AccountsStored.Upsert(account);
-          }
-          else if (isAccountStored)
-          {
-            changeCountAccounts -= 1;
+          else
             AccountsStored.Delete(account.ID);
-          }
-        }
-
-        return changeCountAccounts;
       }
 
       BsonExpression QueryRange(string pathID)
@@ -185,7 +165,7 @@ internal partial class BlockchainBToken : Blockchain
 
       internal byte[] ComputeHash()
       {
-        return SHA256.HashData(SerializeAccounts(LoadAccounts()));
+        return SHA256.HashData(LeanModel.SerializeSegment(Index, LoadAccounts()));
       }
 
       internal byte[] SerializeAtHeight(int height)
@@ -202,76 +182,14 @@ internal partial class BlockchainBToken : Blockchain
         foreach (Account account in LoadAccountsUndo(documentsUndo))
           accountsAtHeight[account.ID] = account;
 
-        IEnumerable<Account> accountsStoredUnchanged = LoadAccounts()
-          .Where(a => !accountsAtHeight.ContainsKey(a.ID));
-
-        List<Account> accountsUndoExisting = accountsAtHeight.Values
-          .Where(a => a.Balance > 0)
-          .OrderBy(a => a.ID, ComparerID)
-          .ToList();
-
-        return SerializeAccounts(MergeByID(accountsStoredUnchanged, accountsUndoExisting));
+        return LeanModel.SerializeSegment(Index, LoadAccounts()
+          .Where(a => !accountsAtHeight.ContainsKey(a.ID))
+          .Concat(accountsAtHeight.Values.Where(a => a.Balance > 0)));
       }
 
-      static IEnumerable<Account> MergeByID(IEnumerable<Account> accountsSorted, List<Account> accountsSortedInsert)
+      internal void Install(byte[] segment)
       {
-        int i = 0;
-
-        foreach (Account account in accountsSorted)
-        {
-          for (; i < accountsSortedInsert.Count && ComparerID.Compare(accountsSortedInsert[i].ID, account.ID) < 0; i += 1)
-            yield return accountsSortedInsert[i];
-
-          yield return account;
-        }
-
-        for (; i < accountsSortedInsert.Count; i += 1)
-          yield return accountsSortedInsert[i];
-      }
-
-      internal static byte[] SerializeAccounts(IEnumerable<Account> accounts)
-      {
-        List<byte> bytes = new();
-        int countAccounts = 0;
-
-        foreach (Account account in accounts)
-        {
-          bytes.AddRange(account.ID);
-          bytes.AddRange(BitConverter.GetBytes(account.HeightAccountCreated));
-          bytes.AddRange(BitConverter.GetBytes(account.Nonce));
-          bytes.AddRange(BitConverter.GetBytes(account.Balance));
-
-          countAccounts += 1;
-        }
-
-        return [.. VarInt.GetBytes(countAccounts), .. bytes];
-      }
-
-      internal int Install(byte[] segment)
-      {
-        List<Account> accounts = ParseAccounts(segment);
-        AccountsStored.InsertBulk(accounts);
-        return accounts.Count;
-      }
-
-      internal static bool IsSegmentValid(byte[] segment, int indexSegment)
-      {
-        List<Account> accounts;
-
-        try
-        {
-          accounts = ParseAccounts(segment);
-        }
-        catch (Exception)
-        {
-          return false;
-        }
-
-        for (int i = 0; i < accounts.Count; i += 1)
-          if (GetIndexSegment(accounts[i].ID) != indexSegment || i > 0 && ComparerID.Compare(accounts[i - 1].ID, accounts[i].ID) >= 0)
-            return false;
-
-        return true;
+        AccountsStored.InsertBulk(ParseAccounts(segment));
       }
 
       static List<Account> ParseAccounts(byte[] segment)

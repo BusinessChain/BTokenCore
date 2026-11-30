@@ -32,6 +32,16 @@ def serializeAccounts (accounts : List Account) : ByteArray :=
         bytesLE 8 account.balance)
     (VarInt.getBytes accounts.length)
 
+def isOrderedInSegment (accounts : List Account) (indexSegment : Nat) : Bool :=
+  (accounts.all fun (account : Account) => getIndexSegment account.iD == indexSegment) &&
+    (accounts.zip (accounts.drop 1)).all fun (pair : Account × Account) => isLessThan pair.1.iD pair.2.iD
+
+def serializeSegment (accounts : List Account) (indexSegment : Nat) : Except String ByteArray := do
+  let accounts := accounts.mergeSort fun (account1 account2 : Account) => !isLessThan account2.iD account1.iD
+  if !isOrderedInSegment accounts indexSegment then
+    throw s!"Accounts lie outside segment {indexSegment} or repeat an ID."
+  pure (serializeAccounts accounts)
+
 def parseAccount (bytes : List UInt8) : Option (Account × List UInt8) := do
   if bytes.length < LENGTH_HASH160 then
     none
@@ -50,9 +60,7 @@ def parseSegment (segment : ByteArray) (indexSegment : Nat) : Option (List Accou
   if bytes.length ≠ countAccounts * LENGTH_ACCOUNT then
     none
   let accounts ← parseAccounts countAccounts bytes
-  if !(accounts.all fun (account : Account) => getIndexSegment account.iD == indexSegment) then
-    none
-  if !((accounts.zip (accounts.drop 1)).all fun (pair : Account × Account) => isLessThan pair.1.iD pair.2.iD) then
+  if !isOrderedInSegment accounts indexSegment then
     none
   pure accounts
 where
