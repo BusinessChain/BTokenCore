@@ -265,7 +265,7 @@ internal partial class BlockchainBToken : Blockchain
       Console.WriteLine(state);
     }
 
-    void MineBlock(int countAnchorsMissed)
+    internal void MineBlock(int countAnchorsMissed)
     {
       int height = Blockchain.GetHeight() + 1;
       string prefixSkip = $"Mining round at height {height} skipped: ";
