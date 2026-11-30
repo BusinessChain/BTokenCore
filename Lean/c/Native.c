@@ -14,8 +14,9 @@ void* memcpy(void* destination, const void* source, size_t size);
 typedef void (*btoken_hash_fn)(const uint8_t* data, size_t length, uint8_t* hash);
 typedef int (*btoken_verify_fn)(const uint8_t* message, size_t lengthMessage, const uint8_t* key, size_t lengthKey,
   const uint8_t* signature, size_t lengthSignature);
-typedef int (*btoken_accept_fn)(const uint8_t* hashState, const uint8_t* hashHeader, uint32_t height, uint8_t* hashStateNext);
-typedef void (*btoken_install_at_fn)(const uint8_t* hashHeader, uint32_t height, uint8_t* hashState);
+typedef int (*btoken_accept_fn)(uint32_t numberNode, const uint8_t* hashState, const uint8_t* hashHeader, uint32_t height,
+  uint8_t* hashStateNext);
+typedef void (*btoken_install_at_fn)(uint32_t numberNode, const uint8_t* hashHeader, uint32_t height, uint8_t* hashState);
 
 static btoken_hash_fn CallbackSha256;
 static btoken_hash_fn CallbackHash160;
@@ -55,16 +56,16 @@ LEAN_EXPORT uint8_t btoken_verify_signature(b_lean_obj_arg message, b_lean_obj_a
     lean_sarray_cptr(signature), lean_sarray_size(signature)) != 0;
 }
 
-LEAN_EXPORT lean_obj_res btoken_accept(b_lean_obj_arg hashState, b_lean_obj_arg hashHeader, uint32_t height) {
+LEAN_EXPORT lean_obj_res btoken_accept(uint32_t numberNode, b_lean_obj_arg hashState, b_lean_obj_arg hashHeader, uint32_t height) {
   uint8_t hashStateNext[32];
 
-  int isAccepted = CallbackAccept(lean_sarray_cptr(hashState), lean_sarray_cptr(hashHeader), height, hashStateNext);
+  int isAccepted = CallbackAccept(numberNode, lean_sarray_cptr(hashState), lean_sarray_cptr(hashHeader), height, hashStateNext);
   return create_byte_array(hashStateNext, isAccepted ? 32 : 0);
 }
 
-LEAN_EXPORT lean_obj_res btoken_install_at(b_lean_obj_arg hashHeader, uint32_t height) {
+LEAN_EXPORT lean_obj_res btoken_install_at(uint32_t numberNode, b_lean_obj_arg hashHeader, uint32_t height) {
   uint8_t hashState[32];
-  CallbackInstallAt(lean_sarray_cptr(hashHeader), height, hashState);
+  CallbackInstallAt(numberNode, lean_sarray_cptr(hashHeader), height, hashState);
   return create_byte_array(hashState, 32);
 }
 

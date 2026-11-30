@@ -17,10 +17,10 @@ internal static class LeanModel
   delegate int VerifySignatureNative(IntPtr message, nuint lengthMessage, IntPtr key, nuint lengthKey, IntPtr signature, nuint lengthSignature);
 
   [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-  delegate int AcceptNative(IntPtr hashState, IntPtr hashHeader, uint height, IntPtr hashStateNext);
+  delegate int AcceptNative(uint numberNode, IntPtr hashState, IntPtr hashHeader, uint height, IntPtr hashStateNext);
 
   [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-  delegate void InstallAtNative(IntPtr hashHeader, uint height, IntPtr hashState);
+  delegate void InstallAtNative(uint numberNode, IntPtr hashHeader, uint height, IntPtr hashState);
 
   static readonly ComputeHashNative SHA256Callback = ComputeSHA256;
   static readonly ComputeHashNative Hash160Callback = ComputeHash160;
@@ -28,7 +28,7 @@ internal static class LeanModel
   static readonly AcceptNative AcceptCallback = Accept;
   static readonly InstallAtNative InstallAtCallback = InstallAt;
 
-  static BlockchainBToken BlockchainNode;
+  static readonly Dictionary<uint, BlockchainBToken> BlockchainsByNumberNode = new();
 
   [DllImport(NAME_LIBRARY, EntryPoint = "btoken_initialize", CallingConvention = CallingConvention.Cdecl)]
   static extern void Initialize(ComputeHashNative sha256, ComputeHashNative hash160, VerifySignatureNative verifySignature, AcceptNative accept, InstallAtNative installAt);
@@ -56,16 +56,18 @@ internal static class LeanModel
     Initialize(SHA256Callback, Hash160Callback, VerifySignatureCallback, AcceptCallback, InstallAtCallback);
   }
 
-  internal static void CreateNode(BlockchainBToken blockchain, byte[] hashRoot, byte[] iDToken)
+  internal static uint CreateNode(BlockchainBToken blockchain, byte[] hashRoot, byte[] iDToken)
   {
-    BlockchainNode = blockchain;
+    uint numberNode = BitConverter.ToUInt32(CallNode(FUNCTION_CREATE_NODE, [.. hashRoot, .. iDToken]));
 
-    CallNode(FUNCTION_CREATE_NODE, [.. hashRoot, .. iDToken]);
+    BlockchainsByNumberNode.Add(numberNode, blockchain);
+
+    return numberNode;
   }
 
-  internal static (byte[] hash, int height) HandleEvent(byte[] eventNode)
+  internal static (byte[] hash, int height) HandleEvent(uint numberNode, byte[] eventNode)
   {
-    byte[] payload = CallNode(FUNCTION_HANDLE_EVENT, eventNode);
+    byte[] payload = CallNode(FUNCTION_HANDLE_EVENT, [.. BitConverter.GetBytes(numberNode), .. eventNode]);
 
     return (payload[..Crypto.LENGTH_HASH256], BitConverter.ToInt32(payload, Crypto.LENGTH_HASH256));
   }
@@ -114,18 +116,18 @@ internal static class LeanModel
     Marshal.Copy(Crypto.ComputeHash160(ReadBytes(data, length)), 0, hash, 20);
   }
 
-  static int Accept(IntPtr hashState, IntPtr hashHeader, uint height, IntPtr hashStateNext)
+  static int Accept(uint numberNode, IntPtr hashState, IntPtr hashHeader, uint height, IntPtr hashStateNext)
   {
-    if (BlockchainNode.Accept(ReadBytes(hashHeader, Crypto.LENGTH_HASH256), (int)height) is not byte[] hashStateNextAccepted)
+    if (BlockchainsByNumberNode[numberNode].Accept(ReadBytes(hashHeader, Crypto.LENGTH_HASH256), (int)height) is not byte[] hashStateNextAccepted)
       return 0;
 
     Marshal.Copy(hashStateNextAccepted, 0, hashStateNext, Crypto.LENGTH_HASH256);
     return 1;
   }
 
-  static void InstallAt(IntPtr hashHeader, uint height, IntPtr hashState)
+  static void InstallAt(uint numberNode, IntPtr hashHeader, uint height, IntPtr hashState)
   {
-    Marshal.Copy(BlockchainNode.InstallAt(ReadBytes(hashHeader, Crypto.LENGTH_HASH256), (int)height), 0, hashState, Crypto.LENGTH_HASH256);
+    Marshal.Copy(BlockchainsByNumberNode[numberNode].InstallAt(ReadBytes(hashHeader, Crypto.LENGTH_HASH256), (int)height), 0, hashState, Crypto.LENGTH_HASH256);
   }
 
   static int VerifySignature(IntPtr message, nuint lengthMessage, IntPtr key, nuint lengthKey, IntPtr signature, nuint lengthSignature)

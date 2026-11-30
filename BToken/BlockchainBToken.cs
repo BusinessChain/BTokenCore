@@ -35,6 +35,7 @@ internal partial class BlockchainBToken : Blockchain
   const byte TYPE_EVENT_ROLLBACK_BITCOIN = 2;
   const byte TYPE_EVENT_BLOCK_BTOKEN = 3;
 
+  uint NumberNodeLean;
   (byte[] hash, int height) TipLean;
   Dictionary<byte[], bool> ResultsAccept = new(new EqualityComparerByteArray());
   bool IsLoading;
@@ -70,7 +71,7 @@ internal partial class BlockchainBToken : Blockchain
 
     Accounts.Load(LiteDatabase);
 
-    LeanModel.CreateNode(this, ChainRoot.HeaderRoot.Hash, IDToken);
+    NumberNodeLean = LeanModel.CreateNode(this, ChainRoot.HeaderRoot.Hash, IDToken);
     TipLean = (ChainRoot.HeaderRoot.Hash, ChainRoot.HeaderRoot.Height);
   }
 
@@ -362,7 +363,7 @@ internal partial class BlockchainBToken : Blockchain
     if (!chain.BlocksQueued.TryAdd(block.Header.Height, block))
       return;
 
-    TipLean = LeanModel.HandleEvent([TYPE_EVENT_BLOCK_BTOKEN, .. block.Header.Hash]);
+    TipLean = LeanModel.HandleEvent(NumberNodeLean, [TYPE_EVENT_BLOCK_BTOKEN, .. block.Header.Hash]);
 
     UpdateTipBlockchain(chain);
   }
@@ -538,14 +539,14 @@ internal partial class BlockchainBToken : Blockchain
 
     ICollection<TXOutputTokenAnchor> anchors = blockParent.Header.AnchorsWinner.Values;
 
-    TipLean = LeanModel.HandleEvent([
+    TipLean = LeanModel.HandleEvent(NumberNodeLean, [
       TYPE_EVENT_BLOCK_BITCOIN,
       .. blockParent.Header.Hash,
       .. VarInt.GetBytes(anchors.Count),
       .. anchors.SelectMany(a => a.IDToken.Concat(a.HashBlockReferenced).Concat(a.HashBlockPreviousReferenced))]);
 
     if (IsLoading && hasAnchorWinner && ResultsAccept.GetValueOrDefault(anchor.HashBlockReferenced))
-      TipLean = LeanModel.HandleEvent([TYPE_EVENT_BLOCK_BTOKEN, .. anchor.HashBlockReferenced]);
+      TipLean = LeanModel.HandleEvent(NumberNodeLean, [TYPE_EVENT_BLOCK_BTOKEN, .. anchor.HashBlockReferenced]);
 
     if (documentBlockReferenced != null)
     {
@@ -567,7 +568,7 @@ internal partial class BlockchainBToken : Blockchain
     if (ChainRoot.TryGetHeaderPlaceholder(blockParent.Header, out Header headerPlaceholder, out Chain chain))
       RemoveHeader(chain, headerPlaceholder);
 
-    TipLean = LeanModel.HandleEvent([TYPE_EVENT_ROLLBACK_BITCOIN, .. blockParent.Header.Hash]);
+    TipLean = LeanModel.HandleEvent(NumberNodeLean, [TYPE_EVENT_ROLLBACK_BITCOIN, .. blockParent.Header.Hash]);
 
     UpdateTipBlockchain(ChainRoot);
   }

@@ -13,10 +13,10 @@ opaque hash160Native : @& ByteArray → ByteArray
 opaque verifySignatureNative : @& ByteArray → @& ByteArray → @& ByteArray → Bool
 
 @[extern "btoken_accept"]
-opaque acceptNative : @& ByteArray → @& ByteArray → UInt32 → ByteArray
+opaque acceptNative : UInt32 → @& ByteArray → @& ByteArray → UInt32 → ByteArray
 
 @[extern "btoken_install_at"]
-opaque installAtNative : @& ByteArray → UInt32 → ByteArray
+opaque installAtNative : UInt32 → @& ByteArray → UInt32 → ByteArray
 
 def cryptoNative : Crypto :=
   { sha256 := fun (data : ByteArray) => sha256Native data
@@ -130,25 +130,29 @@ def callForkChoice (request : List UInt8) : Except String ByteArray := do
   let node := handleEvents (NodeForkChoice.create headerRoot []) iDToken accept (fun _ => []) events
   pure (node.tip.hash ++ bytesLE 4 node.tip.height ++ serializeAccounts (node.computeStateTip accept))
 
-initialize nodeNative : IO.Ref (Option (ByteArray × NodeForkChoice Unit ByteArray)) ← IO.mkRef none
+initialize nodesNative : IO.Ref (Array (IO.Ref (ByteArray × NodeForkChoice Unit ByteArray))) ← IO.mkRef #[]
 
 def callCreateNode (request : List UInt8) : ExceptT String IO ByteArray := do
   let (headerRoot, iDToken, _) ← parseRoot request
-  nodeNative.set (some (iDToken, NodeForkChoice.create headerRoot headerRoot.hash))
-  pure ByteArray.empty
+  let node ← IO.mkRef (iDToken, NodeForkChoice.create headerRoot headerRoot.hash)
+  let nodes ← nodesNative.get
+  nodesNative.set (nodes.push node)
+  pure (bytesLE 4 nodes.size)
 
 def callHandleEvent (request : List UInt8) : ExceptT String IO ByteArray := do
-  let some (iDToken, node) ← nodeNative.get | throw "Node is not created."
+  let (numberNode, rest) ← require "Request lacks the node number." (readLE 4 request)
+  let some refNode := (← nodesNative.get)[numberNode]? | throw "Node is not created."
+  let (iDToken, node) ← refNode.get
   let parseBlockBToken := fun (bytes : List UInt8) => do
     let (hash, rest) ← readBytes LENGTH_HASH256 bytes
     pure (hash, (), rest)
-  let events ← require "Request holds an invalid event." (parseEvents parseBlockBToken 1 request)
+  let events ← require "Request holds an invalid event." (parseEvents parseBlockBToken 1 rest)
   let accept := fun (state : ByteArray) (header : HeaderAnchored) (_ : Unit) =>
-    let stateNext := acceptNative state header.hash header.height.toUInt32
+    let stateNext := acceptNative numberNode.toUInt32 state header.hash header.height.toUInt32
     if stateNext.size == 0 then throw "Block rejected." else pure stateNext
-  let installAt := fun (header : HeaderAnchored) => installAtNative header.hash header.height.toUInt32
+  let installAt := fun (header : HeaderAnchored) => installAtNative numberNode.toUInt32 header.hash header.height.toUInt32
   let node := handleEvents node iDToken accept installAt events
-  nodeNative.set (some (iDToken, node))
+  refNode.set (iDToken, node)
   pure (node.tip.hash ++ bytesLE 4 node.tip.height)
 
 @[export btoken_lean_call]
