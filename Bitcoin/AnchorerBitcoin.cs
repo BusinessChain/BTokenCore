@@ -27,7 +27,7 @@ internal partial class BlockchainBitcoin
 
     const int COUNT_INPUTS_MAX = 252;
 
-    ILiteCollection<TXOutputOwned> OutputsOwnedStored;
+    internal ILiteCollection<TXOutputOwned> OutputsOwnedStored;
     HashSet<byte[]> IDsOutputWithdrawn = new(new EqualityComparerByteArray());
     int HeightSpentDeleted;
 
@@ -375,7 +375,7 @@ internal partial class BlockchainBitcoin
       return true;
     }
 
-    class TXOutputOwned
+    internal class TXOutputOwned
     {
       [BsonId]
       internal byte[] ID;

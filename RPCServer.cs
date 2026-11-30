@@ -5,7 +5,7 @@ namespace BTokenCore;
 
 public partial class Node
 {
-  class RPCServer
+  internal class RPCServer
   {
     Node Node;
     HttpListener HttpListener = new();
@@ -467,7 +467,7 @@ public partial class Node
       });
     }
 
-    async Task SubmitTXBTokenSigned(byte[] tXUnsigned, byte[] signature)
+    internal async Task SubmitTXBTokenSigned(byte[] tXUnsigned, byte[] signature)
     {
       byte[] tXRaw = [.. tXUnsigned, (byte)signature.Length, .. signature];
 
