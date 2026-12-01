@@ -26,12 +26,19 @@ internal partial class BlockchainBToken : Blockchain
     byte[] HashTipRound;
     int CountAnchorsRound;
     long FeeAnchor;
-    long? Revenue;
+    Dictionary<byte[], long> BalancesRevenue;
 
     const string ID_WITHDRAWAL_AUTO = "withdrawalAuto";
     const string ID_BUDGET = "budget";
+    const string NAME_FIELD_HASH_TX = "hashTX";
+    const string NAME_FIELD_INDEX = "index";
+    const string NAME_FIELD_HASH_BLOCK = "hashBlock";
+    const string NAME_FIELD_ID_ACCOUNT = "iDAccount";
+    const string NAME_FIELD_VALUE = "value";
+    const string NAME_FIELD_HEIGHT_SPENT = "heightSpent";
 
     ILiteCollection<BsonDocument> SettingsStored;
+    ILiteCollection<BsonDocument> CreditsStored;
     byte[] IDAccountWithdrawalAuto;
     long FeeWithdrawalAuto;
     long? LevelWithdrawalAuto;
@@ -49,6 +56,7 @@ internal partial class BlockchainBToken : Blockchain
       NonceBlockNext = (uint)Random.Shared.Next();
 
       SettingsStored = blockchain.LiteDatabase.GetCollection<BsonDocument>("settingsMiner");
+      CreditsStored = blockchain.LiteDatabase.GetCollection<BsonDocument>("creditsMiner");
 
       if (SettingsStored.FindById(ID_WITHDRAWAL_AUTO) is BsonDocument withdrawalAuto)
       {
@@ -61,17 +69,64 @@ internal partial class BlockchainBToken : Blockchain
         Budget = budget["budget"].AsInt64;
 
       blockchainParent.OnBlockInserted += HandleParentTip;
+      blockchain.OnBlockInsertedInTransaction += InsertCredits;
+      blockchain.OnBlockRolledBackInTransaction += RollBackCredits;
       blockchain.OnBlockInserted += block =>
       {
-        Revenue = null;
+        BalancesRevenue = null;
         TryWithdrawAuto();
         ScheduleReanchor(block.Header.Hash);
       };
       blockchain.OnBlockRolledBack += block =>
       {
-        Revenue = null;
+        BalancesRevenue = null;
         ScheduleReanchor(block.Header.HashPrevious);
       };
+    }
+
+    void InsertCredits(Block block)
+    {
+      int height = block.Header.Height;
+
+      HashSet<byte[]> iDsAccountDebited = new(
+        block.TXs.Skip(1).Cast<TXBToken>().Select(t => t.IDAccountSource).Where(Wallet.IsKeyOwned),
+        new EqualityComparerByteArray());
+
+      SetHeightSpent(CreditsStored.Find(Query.EQ(NAME_FIELD_HEIGHT_SPENT, 0)).Where(c => iDsAccountDebited.Contains(c[NAME_FIELD_ID_ACCOUNT].AsBinary)), height);
+
+      foreach (TXBToken tX in block.TXs.Cast<TXBToken>())
+        for (int i = 0; i < tX.TXOutputs.Count; i++)
+          if (tX.TXOutputs[i] is TXOutputP2PKH tXOutput && tXOutput.Value > 0 && Wallet.IsKeyOwned(tXOutput.IDAccount))
+            CreditsStored.Insert(new BsonDocument
+            {
+              [NAME_FIELD_HASH_TX] = tX.Hash,
+              [NAME_FIELD_INDEX] = i,
+              [NAME_FIELD_HASH_BLOCK] = block.Header.Hash,
+              [NAME_FIELD_ID_ACCOUNT] = tXOutput.IDAccount,
+              [NAME_FIELD_VALUE] = tXOutput.Value,
+              [NAME_FIELD_HEIGHT] = height,
+              [NAME_FIELD_HEIGHT_SPENT] = 0
+            });
+
+      CreditsStored.DeleteMany(Query.Between(NAME_FIELD_HEIGHT_SPENT, 1, height - COUNT_MAX_BLOCKS_STORED));
+    }
+
+    void RollBackCredits(Block block)
+    {
+      int height = block.Header.Height;
+
+      CreditsStored.DeleteMany(Query.EQ(NAME_FIELD_HEIGHT, height));
+
+      SetHeightSpent(CreditsStored.Find(Query.EQ(NAME_FIELD_HEIGHT_SPENT, height)), 0);
+    }
+
+    void SetHeightSpent(IEnumerable<BsonDocument> credits, int heightSpent)
+    {
+      foreach (BsonDocument credit in credits.ToList())
+      {
+        credit[NAME_FIELD_HEIGHT_SPENT] = heightSpent;
+        CreditsStored.Update(credit);
+      }
     }
 
     List<string> CreateKeysCoveringSegments()
@@ -90,27 +145,51 @@ internal partial class BlockchainBToken : Blockchain
       return keysNew;
     }
 
-    long? GetRevenue()
+    Dictionary<byte[], long> LoadBalancesRevenue()
     {
-      return Revenue ??= Wallet.GetHash160sKey().Aggregate((long?)0, (sum, hash160) => sum + Blockchain.GetBalanceAccount(hash160));
+      if (BalancesRevenue == null && Blockchain.Synchronizer.IsAccountsAtTip())
+        BalancesRevenue = Wallet.GetHash160sKey()
+          .Select(hash160 => (hash160, balance: (long)Blockchain.GetBalanceAccount(hash160)))
+          .Where(account => account.balance > 0)
+          .ToDictionary(account => account.hash160, account => account.balance, new EqualityComparerByteArray());
+
+      return BalancesRevenue;
     }
 
     internal Dictionary<string, object> GetSnapshotState()
     {
+      Dictionary<byte[], long> balancesRevenue = LoadBalancesRevenue();
+      List<BsonDocument> creditsUnspent = CreditsStored.Find(Query.EQ(NAME_FIELD_HEIGHT_SPENT, 0)).ToList();
+
       return new Dictionary<string, object>
       {
         ["isMining"] = TimerMining != null,
         ["budget"] = Budget,
         ["feeAnchor"] = FeeAnchor,
         ["stateMiner"] = StateMiner,
-        ["revenue"] = GetRevenue(),
+        ["revenue"] = balancesRevenue?.Values.Sum(),
+        ["accountsRevenue"] = balancesRevenue?.Select(balance => new Dictionary<string, object>
+        {
+          ["iDAccount"] = balance.Key.ToHexString(),
+          ["balance"] = balance.Value,
+          ["credits"] = creditsUnspent
+            .Where(c => c[NAME_FIELD_ID_ACCOUNT].AsBinary.IsAllBytesEqual(balance.Key))
+            .Select(c => new Dictionary<string, object>
+            {
+              ["hashTX"] = c[NAME_FIELD_HASH_TX].AsBinary.ToHexString(),
+              ["index"] = c[NAME_FIELD_INDEX].AsInt32,
+              ["hashBlock"] = c[NAME_FIELD_HASH_BLOCK].AsBinary.ToHexString(),
+              ["value"] = c[NAME_FIELD_VALUE].AsInt64
+            })
+            .ToList()
+        }).ToList(),
         ["levelWithdrawalAuto"] = LevelWithdrawalAuto
       };
     }
 
     internal List<TXBToken> CreateTXsRevenue(byte[] iDAccountTarget, long fee)
     {
-      Revenue = null;
+      BalancesRevenue = null;
 
       List<TXBToken> tXs = [];
 
@@ -188,7 +267,7 @@ internal partial class BlockchainBToken : Blockchain
 
     void TryWithdrawAuto()
     {
-      if (LevelWithdrawalAuto is not long level || GetRevenue() is not long revenue || revenue < level)
+      if (LevelWithdrawalAuto is not long level || LoadBalancesRevenue()?.Values.Sum() is not long revenue || revenue < level)
         return;
 
       try
