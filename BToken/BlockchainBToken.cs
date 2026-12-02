@@ -27,7 +27,7 @@ internal partial class BlockchainBToken : Blockchain
   PoolTXBToken TXPool;
 
   protected ILiteCollection<BsonDocument> BlocksStored;
-  protected ILiteCollection<BsonDocument> BlocksStoredAwaitingAnchor;
+  protected ILiteCollection<BsonDocument> BlocksRolledBack;
   const string NAME_FIELD_HEIGHT = "height";
 
   Miner MinerBToken;
@@ -46,7 +46,7 @@ internal partial class BlockchainBToken : Blockchain
     BlockchainParent = blockchainParent;
 
     BlocksStored = LiteDatabase.GetCollection<BsonDocument>("blocks");
-    BlocksStoredAwaitingAnchor = LiteDatabase.GetCollection<BsonDocument>("blocksAwaitingAnchor");
+    BlocksRolledBack = LiteDatabase.GetCollection<BsonDocument>("blocksRolledBack");
 
     TXPool = new PoolTXBToken(Accounts, COUNT_BYTES_MAX_POOL);
     Synchronizer = new SynchronizerAccounts(this);
@@ -137,7 +137,7 @@ internal partial class BlockchainBToken : Blockchain
 
   protected override void InsertBlock(Block block)
   {
-    BlocksStoredAwaitingAnchor.Delete(block.Header.Hash);
+    BlocksRolledBack.Delete(block.Header.Hash);
 
     BlocksStored.Upsert(CreateDocumentBlockStored(block));
 
@@ -147,14 +147,14 @@ internal partial class BlockchainBToken : Blockchain
     int heightPrune = block.Header.Height - COUNT_MAX_BLOCKS_STORED + 1;
 
     BlocksStored.DeleteMany(Query.LT(NAME_FIELD_ID, heightPrune));
-    BlocksStoredAwaitingAnchor.DeleteMany(Query.LT(NAME_FIELD_HEIGHT, heightPrune));
+    BlocksRolledBack.DeleteMany(Query.LT(NAME_FIELD_HEIGHT, heightPrune));
 
     Accounts.InsertBlock(block);
   }
 
   protected override void RollBackBlock(Block block)
   {
-    BlocksStoredAwaitingAnchor.Upsert(CreateDocumentBlockAwaitingAnchor(block));
+    BlocksRolledBack.Upsert(CreateDocumentBlockAwaitingAnchor(block));
 
     Synchronizer.RollBack(block.Header);
 
@@ -363,7 +363,7 @@ internal partial class BlockchainBToken : Blockchain
 
   Block FindBlockAwaitingAnchor(byte[] hash)
   {
-    return FindBlockStoredParsed(BlocksStoredAwaitingAnchor, hash, ParseHeaderAwaitingAnchor)
+    return FindBlockStoredParsed(BlocksRolledBack, hash, ParseHeaderAwaitingAnchor)
       ?? FindBlockStoredParsed(MinerBToken?.BlocksMinedAwaitingAnchor, hash, ParseHeaderAwaitingAnchor);
   }
 
