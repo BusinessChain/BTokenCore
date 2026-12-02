@@ -20,8 +20,6 @@ internal partial class BlockchainBToken : Blockchain
     Timer TimerMining;
     long Budget;
     uint NonceBlockNext;
-    string StateMiner = "";
-    string OutcomeAnchorsLast = "";
     int HeightTipParentRound = -1;
     byte[] HashTipRound;
     int CountAnchorsRound;
@@ -158,9 +156,9 @@ internal partial class BlockchainBToken : Blockchain
     {
       if (BalancesRevenue == null && Blockchain.Synchronizer.IsAccountsAtTip())
         BalancesRevenue = Wallet.GetHash160sKey()
-          .Select(hash160 => (hash160, balance: (long)Blockchain.GetBalanceAccount(hash160)))
-          .Where(account => account.balance > 0)
-          .ToDictionary(account => account.hash160, account => account.balance, new EqualityComparerByteArray());
+          .Select(hash160 => (hash160, account: Blockchain.GetAccount(hash160)))
+          .Where(revenue => revenue.account != null)
+          .ToDictionary(revenue => revenue.hash160, revenue => revenue.account.Balance, new EqualityComparerByteArray());
 
       return BalancesRevenue;
     }
@@ -175,7 +173,6 @@ internal partial class BlockchainBToken : Blockchain
         ["isMining"] = TimerMining != null,
         ["budget"] = Budget,
         ["feeAnchor"] = FeeAnchor,
-        ["stateMiner"] = StateMiner,
         ["revenue"] = balancesRevenue?.Values.Sum(),
         ["accountsRevenue"] = balancesRevenue?.Select(balance => new Dictionary<string, object>
         {
@@ -214,22 +211,30 @@ internal partial class BlockchainBToken : Blockchain
       BlocksMinedAwaitingAnchor.DeleteMany(Query.LTE(NAME_FIELD_LOCK_TIME_ANCHOR, heightParent - BITCOIN_REORG_MARGIN));
     }
 
-    internal List<TXBToken> CreateTXsRevenue(byte[] iDAccountTarget, long fee)
+    internal List<TXBToken> WithdrawRevenue(byte[] iDAccountTarget, long fee)
     {
-      BalancesRevenue = null;
+      if (!Blockchain.Synchronizer.IsAccountsAtTip())
+        throw new ProtocolException("The revenue is unknown while the accounts synchronize.");
 
       List<TXBToken> tXs = [];
 
       foreach (byte[] hash160 in Wallet.GetHash160sKey())
       {
-        if (Blockchain.GetBalanceAccount(hash160) is not long balance || balance <= fee)
+        long balance = (long)Blockchain.GetBalanceAccount(hash160);
+
+        if (balance <= fee)
           continue;
 
         TXBToken tX = Blockchain.CreateTXBTokenUnsigned(Wallet.GetKeyPublic(hash160), fee, [new TXOutputP2PKH(balance - fee, iDAccountTarget)]);
         tX.Serialize(Wallet, Blockchain.IDToken);
 
+        NetworkBToken.SendTX(tX.TXRaw);
+
         tXs.Add(tX);
       }
+
+      if (tXs.Count == 0)
+        throw new ProtocolException($"No revenue account holds more than the fee {fee}.", "fee");
 
       return tXs;
     }
@@ -294,20 +299,17 @@ internal partial class BlockchainBToken : Blockchain
 
     void TryWithdrawAuto()
     {
-      if (LevelWithdrawalAuto is not long level || LoadBalancesRevenue()?.Values.Sum() is not long revenue || revenue < level)
+      if (LevelWithdrawalAuto is not long level
+        || !Blockchain.Synchronizer.IsAccountsAtTip()
+        || Wallet.GetHash160sKey().Sum(hash160 => (long)Blockchain.GetBalanceAccount(hash160)) < level)
         return;
 
       try
       {
-        List<TXBToken> tXs = CreateTXsRevenue(IDAccountWithdrawalAuto, FeeWithdrawalAuto);
-
-        tXs.ForEach(t => NetworkBToken.SendTX(t.TXRaw));
-
-        ReportState($"Withdrew {tXs.Count} payments of {tXs.Sum(t => t.TXOutputs.OfType<TXOutputP2PKH>().Sum(o => o.Value))} in total automatically.");
+        WithdrawRevenue(IDAccountWithdrawalAuto, FeeWithdrawalAuto);
       }
-      catch (Exception exception)
+      catch
       {
-        ReportState($"Automatic withdrawal failed with {exception.GetType().Name}: {exception.Message}");
       }
     }
 
@@ -320,15 +322,9 @@ internal partial class BlockchainBToken : Blockchain
 
       if (HeightTipParentRound == heightParentTip - 1)
         if (AnchorerParent.CountAnchorsMissed(DateTime.UtcNow.AddSeconds(-SECONDS_TEMPLATE_REFRESH)) > 0)
-        {
-          OutcomeAnchorsLast = ", after a missed anchor";
           FeeAnchor += AnchorerParent.GetStepFeeRaise();
-        }
         else
-        {
-          OutcomeAnchorsLast = ", after the last anchors were mined";
           FeeAnchor = Math.Max(AnchorerParent.GetFeeAnchorMin(), FeeAnchor - AnchorerParent.GetStepFeeDecrease());
-        }
 
       int countAnchorsMissed = AnchorerParent.CountAnchorsMissed(DateTime.MaxValue);
 
@@ -352,9 +348,8 @@ internal partial class BlockchainBToken : Blockchain
       {
         action();
       }
-      catch (Exception exception)
+      catch
       {
-        ReportState($"Mining stopped after {exception.GetType().Name}: {exception.Message}");
         StopMining();
         return;
       }
@@ -365,39 +360,13 @@ internal partial class BlockchainBToken : Blockchain
       TimerMining?.Change((long)Math.Min(millisecondsDelay, uint.MaxValue - 1), Timeout.Infinite);
     }
 
-    void ReportState(string state)
-    {
-      StateMiner = state;
-      Console.WriteLine(state);
-    }
-
     internal void MineBlock(int countAnchorsMissed)
     {
-      int height = Blockchain.GetHeight() + 1;
-      string prefixSkip = $"Mining round at height {height} skipped: ";
-
-      string nameTokenParent = BlockchainParent.NameToken;
-
-      if (!BlockchainParent.IsBlockTipAtHeaderTip())
-      {
-        ReportState(prefixSkip + $"the {nameTokenParent} blocks are not at the {nameTokenParent} header tip.");
+      if (!BlockchainParent.IsBlockTipAtHeaderTip()
+        || !NetworkParent.IsPeerConnected()
+        || !Blockchain.Synchronizer.IsAccountsAtTip()
+        || (Wallet.FindHash160Key(Blockchain.TXPool.IsAccountExistingNext) ?? Wallet.FindHash160Key(Blockchain.TXPool.CanReceive)) is not byte[] iDAccountCoinbase)
         return;
-      }
-
-      if (!NetworkParent.IsPeerConnected())
-        return;
-
-      if (!Blockchain.Synchronizer.IsAccountsAtTip())
-      {
-        ReportState(prefixSkip + "the accounts are not at the tip.");
-        return;
-      }
-
-      if ((Wallet.FindHash160Key(Blockchain.TXPool.IsAccountExistingNext) ?? Wallet.FindHash160Key(Blockchain.TXPool.CanReceive)) is not byte[] iDAccountCoinbase)
-      {
-        ReportState(prefixSkip + "no key of the Miner's Wallet can receive the coinbase.");
-        return;
-      }
 
       Block block;
 
@@ -405,9 +374,8 @@ internal partial class BlockchainBToken : Blockchain
       {
         block = Blockchain.CreateBlockNext(iDAccountCoinbase);
       }
-      catch (ProtocolException exception)
+      catch (ProtocolException)
       {
-        ReportState(prefixSkip + exception.Message);
         return;
       }
 
@@ -427,27 +395,13 @@ internal partial class BlockchainBToken : Blockchain
         countAnchorsSent++;
 
       if (countAnchorsSent == 0)
-      {
-        ReportState(prefixSkip + $"too few funds for the anchor fee {FeeAnchor}.");
         return;
-      }
 
       HeightTipParentRound = heightParent;
       HashTipRound = header.HashPrevious;
 
-      if (isReanchor)
-      {
-        ReportState($"{countAnchorsSent} of {countAnchors} anchors of {nameTokenParent} round {heightParent} moved to the new tip at height {height}, anchor fee {FeeAnchor}.");
-        return;
-      }
-
-      CountAnchorsRound += countAnchorsSent;
-
-      ReportState(countAnchorsMissed > 0
-        ? $"{countAnchorsSent} of {countAnchorsMissed} missed anchors replaced by anchors of {nameTokenParent} round {heightParent} for height {height}, anchor fee {FeeAnchor}{OutcomeAnchorsLast}."
-        : $"Anchor {CountAnchorsRound} of {nameTokenParent} round {heightParent} sent for height {height}, anchor fee {FeeAnchor}{OutcomeAnchorsLast}.");
-
-      OutcomeAnchorsLast = "";
+      if (!isReanchor)
+        CountAnchorsRound += countAnchorsSent;
     }
 
     bool TryAnchorBlock(Block block, long fee)

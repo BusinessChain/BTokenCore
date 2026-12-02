@@ -373,14 +373,12 @@ public partial class Node
     {
       return await Node.BlockchainBToken.RunLocked(() =>
       {
-        List<BlockchainBToken.TXBToken> tXs = Node.MinerBToken.CreateTXsRevenue(iDAccount, fee);
-
-        tXs.ForEach(t => Node.NetworkBToken.SendTX(t.TXRaw));
+        List<BlockchainBToken.TXBToken> tXs = Node.MinerBToken.WithdrawRevenue(iDAccount, fee);
 
         return new Dictionary<string, object>
         {
           ["countPayments"] = tXs.Count,
-          ["value"] = tXs.Sum(t => t.TXOutputs.OfType<TXOutputP2PKH>().Sum(o => o.Value))
+          ["value"] = tXs.Sum(t => t.GetValueOutputs())
         };
       });
     }
