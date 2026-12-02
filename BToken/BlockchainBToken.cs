@@ -346,7 +346,7 @@ internal partial class BlockchainBToken : Blockchain
     Synchronizer.HandleTipUpdated();
   }
 
-  static BsonDocument CreateDocumentBlockAwaitingAnchor(Block block)
+  protected static BsonDocument CreateDocumentBlockAwaitingAnchor(Block block)
   {
     return new BsonDocument
     {
