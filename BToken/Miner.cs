@@ -211,7 +211,7 @@ internal partial class BlockchainBToken : Blockchain
 
     internal Block FindBlockAwaitingAnchor(byte[] hash)
     {
-      return Blockchain.FindBlockAwaitingAnchor(BlocksMinedAwaitingAnchor, hash);
+      return Blockchain.FindBlockStoredParsed(BlocksMinedAwaitingAnchor, hash, Blockchain.ParseHeaderAwaitingAnchor);
     }
 
     internal void PruneBlocksAwaitingAnchor(int heightParent)

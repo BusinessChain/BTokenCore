@@ -160,12 +160,19 @@ internal abstract partial class Blockchain
     return true;
   }
 
-  protected Block LoadBlockParsed(Header header)
+  protected Block FindBlockStoredParsed(ILiteCollection<BsonDocument> blocks, BsonValue id, Func<BsonDocument, Header> getHeader)
   {
-    if (GetBlocksLoaded().FindById(header.Height) is not BsonDocument documentBlock || !TryParseBlockStored(header, documentBlock, out Block block))
-      throw new InvalidOperationException($"Stored block at height {header.Height} cannot be loaded.");
+    if (blocks.FindById(id) is not BsonDocument documentBlock
+      || !TryParseBlockStored(getHeader(documentBlock), documentBlock, out Block block))
+      return null;
 
     return block;
+  }
+
+  protected Block LoadBlockParsed(Header header)
+  {
+    return FindBlockStoredParsed(GetBlocksLoaded(), header.Height, _ => header)
+      ?? throw new InvalidOperationException($"Stored block at height {header.Height} cannot be loaded.");
   }
 
   internal virtual Block GetBlock(byte[] hash)
@@ -176,12 +183,10 @@ internal abstract partial class Blockchain
   internal virtual Block GetBlockStoredParsed(byte[] hash)
   {
     if (!ChainRoot.TryGetHeader(hash, out Header header)
-      || ChainRoot.HeaderTipBlockchain.GetHeaderAncestor(header.Height) != header
-      || GetBlocksLoaded().FindById(header.Height) is not BsonDocument documentBlock
-      || !TryParseBlockStored(header, documentBlock, out Block block))
+      || ChainRoot.HeaderTipBlockchain.GetHeaderAncestor(header.Height) != header)
       return null;
 
-    return block;
+    return FindBlockStoredParsed(GetBlocksLoaded(), header.Height, _ => header);
   }
 
   internal virtual void Load()

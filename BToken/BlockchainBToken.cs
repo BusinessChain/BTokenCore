@@ -363,16 +363,7 @@ internal partial class BlockchainBToken : Blockchain
 
   Block FindBlockAwaitingAnchor(byte[] hash)
   {
-    return FindBlockAwaitingAnchor(BlocksStoredAwaitingAnchor, hash) ?? MinerBToken?.FindBlockAwaitingAnchor(hash);
-  }
-
-  Block FindBlockAwaitingAnchor(ILiteCollection<BsonDocument> blocksAwaitingAnchor, byte[] hash)
-  {
-    if (blocksAwaitingAnchor.FindById(hash) is not BsonDocument documentBlock
-      || !TryParseBlockStored(ParseHeaderAwaitingAnchor(documentBlock), documentBlock, out Block block))
-      return null;
-
-    return block;
+    return FindBlockStoredParsed(BlocksStoredAwaitingAnchor, hash, ParseHeaderAwaitingAnchor) ?? MinerBToken?.FindBlockAwaitingAnchor(hash);
   }
 
   internal override Block GetBlockStoredParsed(byte[] hash)
