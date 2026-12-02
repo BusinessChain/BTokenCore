@@ -152,7 +152,20 @@ internal partial class BlockchainBitcoin
     {
       Dictionary<string, object> snapshotState = base.GetSnapshotState();
 
-      snapshotState["outputsSpendable"] = LoadOutputsFree(LoadAnchorsUnconfirmed().Cast<TXBitcoin>().ToList())
+      List<TXBitcoin> anchorsUnconfirmed = LoadAnchorsUnconfirmed().Cast<TXBitcoin>().ToList();
+
+      snapshotState["outputsSpendable"] = CreateSnapshotOutputs(LoadOutputsFree(anchorsUnconfirmed));
+      snapshotState["outputsAnchored"] = CreateSnapshotOutputs(anchorsUnconfirmed
+        .SelectMany(t => t.Inputs)
+        .Select(i => OutputsOwnedStored.FindById(TXOutputOwned.CreateID(i.TXIDOutput, i.IndexOutput)))
+        .OfType<TXOutputOwned>());
+
+      return snapshotState;
+    }
+
+    static List<Dictionary<string, object>> CreateSnapshotOutputs(IEnumerable<TXOutputOwned> outputs)
+    {
+      return outputs
         .Select(o => new Dictionary<string, object>
         {
           ["hashTX"] = o.TXID.ToHexString(),
@@ -161,8 +174,6 @@ internal partial class BlockchainBitcoin
           ["hashBlock"] = o.HashBlockCreated.ToHexString()
         })
         .ToList();
-
-      return snapshotState;
     }
 
     List<TXOutputOwned> LoadOutputsFree(List<TXBitcoin> anchorsUnconfirmed)
