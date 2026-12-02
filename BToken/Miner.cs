@@ -183,6 +183,15 @@ internal partial class BlockchainBToken : Blockchain
             })
             .ToList()
         }).ToList(),
+        ["creditsSpent"] = CreditsStored.Find(Query.GT(NAME_FIELD_HEIGHT_SPENT, 0))
+          .Select(c => new Dictionary<string, object>
+          {
+            ["hashTX"] = c[NAME_FIELD_HASH_TX].AsBinary.ToHexString(),
+            ["index"] = c[NAME_FIELD_INDEX].AsInt32,
+            ["iDAccount"] = c[NAME_FIELD_ID_ACCOUNT].AsBinary.ToHexString(),
+            ["heightSpent"] = c[NAME_FIELD_HEIGHT_SPENT].AsInt32
+          })
+          .ToList(),
         ["levelWithdrawalAuto"] = LevelWithdrawalAuto
       };
     }
