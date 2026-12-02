@@ -361,20 +361,23 @@ internal partial class BlockchainBToken : Blockchain
     return TXPool.GetTXsRanked().Take(countTXs).Select(t => t.GetSnapshotState()).ToList();
   }
 
-  BsonDocument FindDocumentBlockAwaitingAnchor(byte[] hash)
+  Block FindBlockAwaitingAnchor(byte[] hash)
   {
-    return BlocksStoredAwaitingAnchor.FindById(hash) ?? MinerBToken?.FindDocumentBlockAwaitingAnchor(hash);
+    return FindBlockAwaitingAnchor(BlocksStoredAwaitingAnchor, hash) ?? MinerBToken?.FindBlockAwaitingAnchor(hash);
+  }
+
+  Block FindBlockAwaitingAnchor(ILiteCollection<BsonDocument> blocksAwaitingAnchor, byte[] hash)
+  {
+    if (blocksAwaitingAnchor.FindById(hash) is not BsonDocument documentBlock
+      || !TryParseBlockStored(ParseHeaderAwaitingAnchor(documentBlock), documentBlock, out Block block))
+      return null;
+
+    return block;
   }
 
   internal override Block GetBlockStoredParsed(byte[] hash)
   {
-    if (FindDocumentBlockAwaitingAnchor(hash) is not BsonDocument documentBlock)
-      return base.GetBlockStoredParsed(hash);
-
-    if (!TryParseBlockStored(ParseHeaderAwaitingAnchor(documentBlock), documentBlock, out Block block))
-      return null;
-
-    return block;
+    return FindBlockAwaitingAnchor(hash) ?? base.GetBlockStoredParsed(hash);
   }
 
   Header ParseHeaderAwaitingAnchor(BsonDocument documentBlock)
@@ -386,13 +389,14 @@ internal partial class BlockchainBToken : Blockchain
     return header;
   }
 
-  void InsertBlockAwaitingAnchor(Header headerParent, BsonDocument bsonDocumentBlock)
+  void InsertBlockAwaitingAnchor(Header headerParent, Block block)
   {
-    if (!ChainRoot.TryGetHeaderPlaceholder(headerParent, out Header headerPlaceholder, out Chain chain))
+    if (!ChainRoot.TryGetHeaderPlaceholder(headerParent, out Header headerPlaceholder, out Chain chain)
+      || !block.Header.HashPrevious.IsAllBytesEqual(headerPlaceholder.HashPrevious))
       return;
 
-    if (!TryParseBlockStored(headerPlaceholder, bsonDocumentBlock, out Block block))
-      return;
+    block.Header.CopyTo(headerPlaceholder);
+    block.Header = headerPlaceholder;
 
     if (chain.BlocksQueued.TryAdd(headerPlaceholder.Height, block))
       UpdateTipBlockchain(chain);
@@ -444,10 +448,10 @@ internal partial class BlockchainBToken : Blockchain
 
       ChainRoot.InsertHeaderPlaceholder(headerPlaceholder, GetHeightBlockStoredOldest());
 
-      if (FindDocumentBlockAwaitingAnchor(anchor.HashBlockReferenced) is BsonDocument documentBlockReferenced)
+      if (FindBlockAwaitingAnchor(anchor.HashBlockReferenced) is Block blockReferenced)
       {
         Console.WriteLine($"Own anchor won Bitcoin block {blockParent.Header.Height} for BToken block {anchor.HashBlockReferenced.ToHexString()}.");
-        InsertBlockAwaitingAnchor(blockParent.Header, documentBlockReferenced);
+        InsertBlockAwaitingAnchor(blockParent.Header, blockReferenced);
       }
     }
 

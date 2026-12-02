@@ -209,9 +209,9 @@ internal partial class BlockchainBToken : Blockchain
       };
     }
 
-    internal BsonDocument FindDocumentBlockAwaitingAnchor(byte[] hash)
+    internal Block FindBlockAwaitingAnchor(byte[] hash)
     {
-      return BlocksMinedAwaitingAnchor.FindById(hash);
+      return Blockchain.FindBlockAwaitingAnchor(BlocksMinedAwaitingAnchor, hash);
     }
 
     internal void PruneBlocksAwaitingAnchor(int heightParent)
