@@ -10,6 +10,7 @@ internal abstract partial class Blockchain
   const string NAME_FIELD_TXS_WALLET = "tXsWallet";
   const int SECONDS_DELAY_REQUEST_HEDGED = 5;
   internal const int BITCOIN_REORG_MARGIN = 6;
+  const int COUNT_HEADERS_SNAPSHOT_MIN = 10;
 
   internal readonly string NameToken;
 
@@ -434,7 +435,7 @@ internal abstract partial class Blockchain
     List<Dictionary<string, object>> snapshotsHeader = new();
     long timeNow = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
 
-    for (Header header = ChainRoot.HeaderTipBlockchain; header != null && timeNow - header.GetUnixTimeSeconds() < secondsAgeMax; header = header.HeaderPrevious)
+    for (Header header = ChainRoot.HeaderTipBlockchain; header != null && (snapshotsHeader.Count < COUNT_HEADERS_SNAPSHOT_MIN || timeNow - header.GetUnixTimeSeconds() < secondsAgeMax); header = header.HeaderPrevious)
       snapshotsHeader.Add(header.GetSnapshotState());
 
     return new Dictionary<string, object>
