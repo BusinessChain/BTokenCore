@@ -40,7 +40,7 @@ internal partial class BlockchainBToken : Blockchain
 
     ILiteCollection<BsonDocument> SettingsStored;
     ILiteCollection<BsonDocument> CreditsStored;
-    ILiteCollection<BsonDocument> BlocksMinedAwaitingAnchor;
+    internal ILiteCollection<BsonDocument> BlocksMinedAwaitingAnchor;
     byte[] IDAccountWithdrawalAuto;
     long FeeWithdrawalAuto;
     long? LevelWithdrawalAuto;
@@ -207,11 +207,6 @@ internal partial class BlockchainBToken : Blockchain
           .Select(documentBlock => Blockchain.ParseHeaderAwaitingAnchor(documentBlock).GetSnapshotState())
           .ToList()
       };
-    }
-
-    internal Block FindBlockAwaitingAnchor(byte[] hash)
-    {
-      return Blockchain.FindBlockStoredParsed(BlocksMinedAwaitingAnchor, hash, Blockchain.ParseHeaderAwaitingAnchor);
     }
 
     internal void PruneBlocksAwaitingAnchor(int heightParent)

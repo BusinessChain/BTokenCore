@@ -162,7 +162,7 @@ internal abstract partial class Blockchain
 
   protected Block FindBlockStoredParsed(ILiteCollection<BsonDocument> blocks, BsonValue id, Func<BsonDocument, Header> getHeader)
   {
-    if (blocks.FindById(id) is not BsonDocument documentBlock
+    if (blocks?.FindById(id) is not BsonDocument documentBlock
       || !TryParseBlockStored(getHeader(documentBlock), documentBlock, out Block block))
       return null;
 
