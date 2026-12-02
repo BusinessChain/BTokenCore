@@ -36,9 +36,11 @@ internal partial class BlockchainBToken : Blockchain
     const string NAME_FIELD_ID_ACCOUNT = "iDAccount";
     const string NAME_FIELD_VALUE = "value";
     const string NAME_FIELD_HEIGHT_SPENT = "heightSpent";
+    const string NAME_FIELD_LOCK_TIME_ANCHOR = "lockTimeAnchor";
 
     ILiteCollection<BsonDocument> SettingsStored;
     ILiteCollection<BsonDocument> CreditsStored;
+    ILiteCollection<BsonDocument> BlocksMinedAwaitingAnchor;
     byte[] IDAccountWithdrawalAuto;
     long FeeWithdrawalAuto;
     long? LevelWithdrawalAuto;
@@ -57,6 +59,7 @@ internal partial class BlockchainBToken : Blockchain
 
       SettingsStored = blockchain.LiteDatabase.GetCollection<BsonDocument>("settingsMiner");
       CreditsStored = blockchain.LiteDatabase.GetCollection<BsonDocument>("creditsMiner");
+      BlocksMinedAwaitingAnchor = blockchain.LiteDatabase.GetCollection<BsonDocument>("blocksMinedAwaitingAnchor");
 
       if (SettingsStored.FindById(ID_WITHDRAWAL_AUTO) is BsonDocument withdrawalAuto)
       {
@@ -68,8 +71,14 @@ internal partial class BlockchainBToken : Blockchain
       if (SettingsStored.FindById(ID_BUDGET) is BsonDocument budget)
         Budget = budget["budget"].AsInt64;
 
+      blockchain.MinerBToken = this;
+
       blockchainParent.OnBlockInserted += HandleParentTip;
-      blockchain.OnBlockInsertedInTransaction += InsertCredits;
+      blockchain.OnBlockInsertedInTransaction += block =>
+      {
+        BlocksMinedAwaitingAnchor.Delete(block.Header.Hash);
+        InsertCredits(block);
+      };
       blockchain.OnBlockRolledBackInTransaction += RollBackCredits;
       blockchain.OnBlockInserted += block =>
       {
@@ -192,8 +201,22 @@ internal partial class BlockchainBToken : Blockchain
             ["heightSpent"] = c[NAME_FIELD_HEIGHT_SPENT].AsInt32
           })
           .ToList(),
-        ["levelWithdrawalAuto"] = LevelWithdrawalAuto
+        ["levelWithdrawalAuto"] = LevelWithdrawalAuto,
+        ["blocksAwaitingAnchor"] = BlocksMinedAwaitingAnchor.FindAll()
+          .OrderBy(documentBlock => documentBlock[NAME_FIELD_HEIGHT].AsInt32)
+          .Select(documentBlock => Blockchain.ParseHeaderAwaitingAnchor(documentBlock).GetSnapshotState())
+          .ToList()
       };
+    }
+
+    internal BsonDocument FindDocumentBlockAwaitingAnchor(byte[] hash)
+    {
+      return BlocksMinedAwaitingAnchor.FindById(hash);
+    }
+
+    internal void PruneBlocksAwaitingAnchor(int heightParent)
+    {
+      BlocksMinedAwaitingAnchor.DeleteMany(Query.LTE(NAME_FIELD_LOCK_TIME_ANCHOR, heightParent - BITCOIN_REORG_MARGIN));
     }
 
     internal List<TXBToken> CreateTXsRevenue(byte[] iDAccountTarget, long fee)
@@ -448,7 +471,9 @@ internal partial class BlockchainBToken : Blockchain
         return false;
 
       block.Serialize();
-      Blockchain.StoreBlockAwaitingAnchor(block, BlockchainParent.GetHeight());
+      BsonDocument documentBlock = CreateDocumentBlockAwaitingAnchor(block);
+      documentBlock[NAME_FIELD_LOCK_TIME_ANCHOR] = BlockchainParent.GetHeight();
+      BlocksMinedAwaitingAnchor.Upsert(documentBlock);
 
       return true;
     }

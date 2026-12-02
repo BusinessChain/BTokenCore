@@ -29,7 +29,8 @@ internal partial class BlockchainBToken : Blockchain
   protected ILiteCollection<BsonDocument> BlocksStored;
   protected ILiteCollection<BsonDocument> BlocksStoredAwaitingAnchor;
   const string NAME_FIELD_HEIGHT = "height";
-  const string NAME_FIELD_LOCK_TIME_ANCHOR = "lockTimeAnchor";
+
+  Miner MinerBToken;
 
 
   internal BlockchainBToken(
@@ -153,7 +154,7 @@ internal partial class BlockchainBToken : Blockchain
 
   protected override void RollBackBlock(Block block)
   {
-    StoreBlockAwaitingAnchor(block, null);
+    BlocksStoredAwaitingAnchor.Upsert(CreateDocumentBlockAwaitingAnchor(block));
 
     Synchronizer.RollBack(block.Header);
 
@@ -345,31 +346,14 @@ internal partial class BlockchainBToken : Blockchain
     Synchronizer.HandleTipUpdated();
   }
 
-  internal void StoreBlockAwaitingAnchor(Block block, int? lockTimeAnchor)
+  static BsonDocument CreateDocumentBlockAwaitingAnchor(Block block)
   {
-    BsonDocument documentBlock = new()
+    return new BsonDocument
     {
       [NAME_FIELD_ID] = block.Header.Hash,
       [NAME_FIELD_HEIGHT] = block.Header.Height,
       [NAME_FIELD_BLOCK_BYTES] = block.Buffer[..block.LengthDataPayload]
     };
-
-    if (lockTimeAnchor.HasValue)
-      documentBlock[NAME_FIELD_LOCK_TIME_ANCHOR] = lockTimeAnchor.Value;
-
-    BlocksStoredAwaitingAnchor.Upsert(documentBlock);
-  }
-   
-  internal override Dictionary<string, object> GetSnapshotState(int secondsAgeMax)
-  {
-    Dictionary<string, object> snapshotState = base.GetSnapshotState(secondsAgeMax);
-
-    snapshotState["blocksAwaitingAnchor"] = BlocksStoredAwaitingAnchor.FindAll()
-      .OrderBy(documentBlock => documentBlock[NAME_FIELD_HEIGHT].AsInt32)
-      .Select(documentBlock => ParseHeaderAwaitingAnchor(documentBlock).GetSnapshotState())
-      .ToList();
-
-    return snapshotState;
   }
 
   internal List<Dictionary<string, object>> GetSnapshotTXPool(int countTXs)
@@ -377,9 +361,14 @@ internal partial class BlockchainBToken : Blockchain
     return TXPool.GetTXsRanked().Take(countTXs).Select(t => t.GetSnapshotState()).ToList();
   }
 
+  BsonDocument FindDocumentBlockAwaitingAnchor(byte[] hash)
+  {
+    return BlocksStoredAwaitingAnchor.FindById(hash) ?? MinerBToken?.FindDocumentBlockAwaitingAnchor(hash);
+  }
+
   internal override Block GetBlockStoredParsed(byte[] hash)
   {
-    if (BlocksStoredAwaitingAnchor.FindById(hash) is not BsonDocument documentBlock)
+    if (FindDocumentBlockAwaitingAnchor(hash) is not BsonDocument documentBlock)
       return base.GetBlockStoredParsed(hash);
 
     if (!TryParseBlockStored(ParseHeaderAwaitingAnchor(documentBlock), documentBlock, out Block block))
@@ -441,10 +430,7 @@ internal partial class BlockchainBToken : Blockchain
 
   void HandleBlockParentInserted(Block blockParent)
   {
-    bool hasAnchorWinner = blockParent.Header.AnchorsWinner.TryGetValue(IDToken, out TXOutputTokenAnchor anchor);
-    BsonDocument documentBlockReferenced = hasAnchorWinner ? BlocksStoredAwaitingAnchor.FindById(anchor.HashBlockReferenced) : null;
-
-    if (hasAnchorWinner)
+    if (blockParent.Header.AnchorsWinner.TryGetValue(IDToken, out TXOutputTokenAnchor anchor))
     {
       Header headerPlaceholder = new HeaderBToken(
         headerHash: anchor.HashBlockReferenced,
@@ -458,7 +444,7 @@ internal partial class BlockchainBToken : Blockchain
 
       ChainRoot.InsertHeaderPlaceholder(headerPlaceholder, GetHeightBlockStoredOldest());
 
-      if (documentBlockReferenced != null)
+      if (FindDocumentBlockAwaitingAnchor(anchor.HashBlockReferenced) is BsonDocument documentBlockReferenced)
       {
         Console.WriteLine($"Own anchor won Bitcoin block {blockParent.Header.Height} for BToken block {anchor.HashBlockReferenced.ToHexString()}.");
         InsertBlockAwaitingAnchor(blockParent.Header, documentBlockReferenced);
@@ -470,8 +456,7 @@ internal partial class BlockchainBToken : Blockchain
     bool isBlockParentTip = blockParent.Header.HeaderNext == null;
 
     if (isBlockParentTip)
-      BlocksStoredAwaitingAnchor.DeleteMany(
-        Query.Between(NAME_FIELD_LOCK_TIME_ANCHOR, 0, blockParent.Header.Height - BITCOIN_REORG_MARGIN));
+      MinerBToken?.PruneBlocksAwaitingAnchor(blockParent.Header.Height);
   }
 
   void RemoveHeaderPlaceholder(Block blockParent)
