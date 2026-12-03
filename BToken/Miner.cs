@@ -174,6 +174,7 @@ internal partial class BlockchainBToken : Blockchain
         ["budget"] = Budget,
         ["feeAnchor"] = FeeAnchor,
         ["revenue"] = balancesRevenue?.Values.Sum(),
+        ["blockReward"] = GetBlockReward(Blockchain.GetHeight() + 1),
         ["accountsRevenue"] = balancesRevenue?.Select(balance => new Dictionary<string, object>
         {
           ["iDAccount"] = balance.Key.ToHexString(),
