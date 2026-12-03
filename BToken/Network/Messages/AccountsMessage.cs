@@ -7,7 +7,7 @@ internal partial class NetworkBToken : Network
     internal const string CommandSegment = "segment";
 
     const int COUNT_MAX_ACCOUNTS = 1_000_000;
-    const int SIZE_BUFFER_SEGMENT = 9 + COUNT_MAX_ACCOUNTS * BlockchainBToken.Account.LENGTH_ACCOUNT;
+    internal const int SIZE_BUFFER_SEGMENT = 9 + COUNT_MAX_ACCOUNTS * BlockchainBToken.Account.LENGTH_ACCOUNT;
     const int MAX_LEVEL_DOS = 1;
     const int AMOUNT_DRAIN_DOS_PER_10_MINUTES = 1;
 
@@ -18,13 +18,6 @@ internal partial class NetworkBToken : Network
           MAX_LEVEL_DOS,
           AMOUNT_DRAIN_DOS_PER_10_MINUTES)
     { }
-
-    internal override byte[] GetPayloadBuffer()
-    {
-      Payload = new byte[SIZE_BUFFER_SEGMENT];
-
-      return Payload;
-    }
 
     internal override async Task Run(Peer peer)
     {
@@ -37,7 +30,7 @@ internal partial class NetworkBToken : Network
 
       await blockchainBToken.RunLocked(() => blockchainBToken.AddSegmentDownload(inventoryRequested.Hash, Payload, LengthDataPayload));
 
-      Payload = null;
+      Payload = [];
 
       BlockMessageBToken blockMessage = (BlockMessageBToken)peer.MessagesByCommand[BlockMessage.Command];
 

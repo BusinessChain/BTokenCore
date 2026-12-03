@@ -46,6 +46,8 @@ internal partial class NetworkBToken : Network
       if (inventoryAccountsMissing == null)
         return false;
 
+      peer.MessagesByCommand[AccountsMessage.CommandSegment].Payload = new byte[AccountsMessage.SIZE_BUFFER_SEGMENT];
+
       return await RequestInventoryToken(peerBToken, inventoryAccountsMissing, Peer.StateProtocol.AccountsDownload);
     }
 
