@@ -177,7 +177,7 @@ internal partial class BlockchainBToken : Blockchain
         ["blockReward"] = GetBlockReward(Blockchain.GetHeight() + 1),
         ["accountsRevenue"] = balancesRevenue?.Select(balance => new Dictionary<string, object>
         {
-          ["iDAccount"] = balance.Key.ToHexString(),
+          ["address"] = balance.Key.BinaryToBase58Check(),
           ["balance"] = balance.Value,
           ["credits"] = creditsUnspent
             .Where(c => c[NAME_FIELD_ID_ACCOUNT].AsBinary.IsAllBytesEqual(balance.Key))
