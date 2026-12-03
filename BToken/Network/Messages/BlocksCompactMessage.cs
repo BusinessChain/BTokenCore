@@ -20,13 +20,6 @@ internal partial class NetworkBToken : Network
           AMOUNT_DRAIN_DOS_PER_10_MINUTES)
     { }
 
-    internal override byte[] GetPayloadBuffer()
-    {
-      Payload = new byte[SIZE_BUFFER_PAYLOAD];
-
-      return Payload;
-    }
-
     internal override async Task Run(Peer peer)
     {
       Inventory inventoryRequested = ((PeerBToken)peer).InventoryRequested;
@@ -53,7 +46,7 @@ internal partial class NetworkBToken : Network
       if (index != LengthDataPayload)
         throw new ProtocolException($"{Command} message has {LengthDataPayload - index} bytes beyond its compact blocks.");
 
-      Payload = null;
+      Payload = [];
 
       await blockchainBToken.RunLocked(() => blockchainBToken.InsertBlocksCompact(inventoryRequested.Hash, blocksCompact));
 

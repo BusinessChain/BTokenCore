@@ -33,7 +33,7 @@ internal partial class NetworkBToken : Network
           : null);
 
       if (inventoryBlocksCompact != null)
-        return await RequestInventoryToken(peerBToken, inventoryBlocksCompact, Peer.StateProtocol.BlocksCompactDownload);
+        return await RequestInventoryToken(peerBToken, inventoryBlocksCompact, Peer.StateProtocol.BlocksCompactDownload, BlocksCompactMessage.Command, BlocksCompactMessage.SIZE_BUFFER_PAYLOAD);
 
       if (await base.TryRequestItemNext(peer))
         return true;
@@ -46,13 +46,13 @@ internal partial class NetworkBToken : Network
       if (inventoryAccountsMissing == null)
         return false;
 
-      peer.MessagesByCommand[AccountsMessage.CommandSegment].Payload = new byte[AccountsMessage.SIZE_BUFFER_SEGMENT];
-
-      return await RequestInventoryToken(peerBToken, inventoryAccountsMissing, Peer.StateProtocol.AccountsDownload);
+      return await RequestInventoryToken(peerBToken, inventoryAccountsMissing, Peer.StateProtocol.AccountsDownload, AccountsMessage.CommandSegment, AccountsMessage.SIZE_BUFFER_SEGMENT);
     }
 
-    async Task<bool> RequestInventoryToken(PeerBToken peer, Inventory inventory, Peer.StateProtocol state)
+    async Task<bool> RequestInventoryToken(PeerBToken peer, Inventory inventory, Peer.StateProtocol state, string commandResponse, int sizeBufferResponse)
     {
+      peer.MessagesByCommand[commandResponse].Payload = new byte[sizeBufferResponse];
+
       peer.InventoryRequested = inventory;
 
       TimeRequest = DateTime.UtcNow;
