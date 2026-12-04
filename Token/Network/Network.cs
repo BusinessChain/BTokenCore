@@ -19,6 +19,7 @@ internal abstract partial class Network
   protected List<Peer> Peers = new();
   List<Peer> PeersHandshakeInbound = new();
   HashSet<string> IPsHandshakeOutbound = new();
+  protected HashSet<byte[]> HashesOwn = new(new EqualityComparerByteArray());
 
   HashSet<string> IPAddresses = new();
   const int COUNT_MAX_IP_ADDRESSES = 10_000;
@@ -42,7 +43,7 @@ internal abstract partial class Network
   {
     StartPeerConnectorOutbound();
 
-    if (ConfigurationNetwork.CountMaxInboundConnections > 0)
+    if (!ConfigurationNetwork.IsClient && ConfigurationNetwork.CountMaxInboundConnections > 0)
       StartPeerConnectorInbound();
   }
 
@@ -81,10 +82,36 @@ internal abstract partial class Network
 
   void HandleBlockInserted(Block block)
   {
+    if (!block.Header.IsParentNewest())
+      return;
+
     lock (LOCK_Peers)
+    {
+      if (ConfigurationNetwork.IsClient)
+      {
+        if (!IsBlockMinedOwn(block))
+          return;
+
+        HashesOwn.Add(block.Header.Hash);
+      }
+
       foreach (Peer peer in Peers)
-        if (block.Header.IsParentNewest())
-          HeadersMessage.SendHeaders(peer, new List<byte[]> { block.Header.Serialize() });
+        HeadersMessage.SendHeaders(peer, new List<byte[]> { block.Header.Serialize() });
+    }
+  }
+
+  protected virtual bool IsBlockMinedOwn(Block block)
+  {
+    return false;
+  }
+
+  bool IsItemServable(byte[] hash)
+  {
+    if (!ConfigurationNetwork.IsClient)
+      return true;
+
+    lock (LOCK_Peers)
+      return HashesOwn.Contains(hash);
   }
 
   async Task StartPeerConnectorOutbound()

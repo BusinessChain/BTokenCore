@@ -30,7 +30,7 @@ internal partial class BlockchainBToken : Blockchain
   protected ILiteCollection<BsonDocument> BlocksRolledBack;
   const string NAME_FIELD_HEIGHT = "height";
 
-  Miner MinerBToken;
+  internal Miner MinerBToken;
 
 
   internal BlockchainBToken(

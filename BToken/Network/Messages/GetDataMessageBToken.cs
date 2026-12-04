@@ -15,9 +15,11 @@ internal partial class NetworkBToken : Network
       BlockchainBToken blockchainBToken = ((PeerBToken)peer).BlockchainBToken;
       bool isSegment = inventory.Type == Inventory.InventoryType.MSG_SEGMENT_SWEEP;
 
-      byte[] payload = await blockchainBToken.RunLocked(() => isSegment
-        ? blockchainBToken.GetSegmentSweptByBlock(inventory.Hash)
-        : blockchainBToken.GetBlocksCompactSerialized(inventory.Hash, BlocksCompactMessage.COUNT_MAX_BLOCKS_COMPACT, peer.MessagesByCommand[BlocksCompactMessage.Command].LengthPayloadMax));
+      byte[] payload = peer.Network.ConfigurationNetwork.IsClient
+        ? null
+        : await blockchainBToken.RunLocked(() => isSegment
+          ? blockchainBToken.GetSegmentSweptByBlock(inventory.Hash)
+          : blockchainBToken.GetBlocksCompactSerialized(inventory.Hash, BlocksCompactMessage.COUNT_MAX_BLOCKS_COMPACT, peer.MessagesByCommand[BlocksCompactMessage.Command].LengthPayloadMax));
 
       if (payload == null)
       {

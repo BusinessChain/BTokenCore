@@ -22,7 +22,8 @@ internal partial class NetworkBToken : Network
         NetworkServicesLocal = Configuration.NODE_NETWORK,
         NetworkServicesRemote = Configuration.NODE_NETWORK,
         CountMaxInboundConnections = 250,
-        EnableRelay = true
+        EnableRelay = true,
+        IsClient = OperatingSystem.IsAndroid()
       })
   {
     BlockchainBToken = blockchain;
@@ -37,7 +38,16 @@ internal partial class NetworkBToken : Network
     if (!BlockchainBToken.IsTXInPool(tX.Hash))
       BlockchainBToken.AddTX(tX);
 
+    lock (LOCK_Peers)
+      HashesOwn.Add(tX.Hash);
+
     QueueTXForRelay(tX);
+  }
+
+  protected override bool IsBlockMinedOwn(Block block)
+  {
+    return block.TXs.Count > 0
+      && block.TXs[0].TXOutputs.OfType<TXOutputP2PKH>().Any(o => BlockchainBToken.MinerBToken.Wallet.IsKeyOwned(o.IDAccount));
   }
 
   void QueueTXForRelay(TX tX)

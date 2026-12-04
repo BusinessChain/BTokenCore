@@ -17,5 +17,6 @@ internal partial class Network
     internal int CountMaxOutboundConnections = 8;
     internal int CountMaxInboundConnections = 0;
     internal bool EnableRelay;
+    internal bool IsClient;
   }
 }
