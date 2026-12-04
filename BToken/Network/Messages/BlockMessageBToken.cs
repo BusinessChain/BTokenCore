@@ -24,6 +24,9 @@ internal partial class NetworkBToken : Network
 
     protected override async Task<bool> TryRequestItemNext(Peer peer)
     {
+      if (peer.Connection == Peer.ConnectionType.INBOUND)
+        return await base.TryRequestItemNext(peer);
+
       PeerBToken peerBToken = (PeerBToken)peer;
       BlockchainBToken blockchainBToken = peerBToken.BlockchainBToken;
 

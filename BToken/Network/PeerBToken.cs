@@ -51,7 +51,7 @@ internal partial class NetworkBToken : Network
       bool isAnnouncedByPeer = header.Hash.IsAllBytesEqual(HashBlockAnnounced);
       bool hasBlockHadTimeToSpread = !header.IsParentNewest();
 
-      return base.CanDeliverBlock(header) && (hasBlockHadTimeToSpread || isAnnouncedByPeer);
+      return base.CanDeliverBlock(header) && (isAnnouncedByPeer || hasBlockHadTimeToSpread && Connection == ConnectionType.OUTBOUND);
     }
 
     protected override async Task RelayTXs()
