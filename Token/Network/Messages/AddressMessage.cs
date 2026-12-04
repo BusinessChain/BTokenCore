@@ -13,7 +13,7 @@ internal partial class Network
 
 
     internal AddressMessage()
-      : base(new byte[SIZE_BUFFER_PAYLOAD], MAX_LEVEL_DOS, AMOUNT_DRAIN_DOS_PER_10_MINUTES)
+      : base(SIZE_BUFFER_PAYLOAD, MAX_LEVEL_DOS, AMOUNT_DRAIN_DOS_PER_10_MINUTES)
     {
       DOSMonitor.Increment(MAX_LEVEL_DOS - 1);
     }

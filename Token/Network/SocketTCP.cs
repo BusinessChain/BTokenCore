@@ -106,16 +106,18 @@ public partial class CommunicationTCP : ICommunication
       return Encoding.ASCII.GetString(CommandRead).TrimEnd('\0');
     }
 
-    public async Task<int> ReceivePayloadNext(byte[] buffer)
+    public async Task<int> ReceivePayloadNext(byte[] buffer, int lengthPayloadMax)
     {
       await ReadBytes(LengthRead, LengthRead.Length);
       int lengthDataPayload = BitConverter.ToInt32(LengthRead);
 
       await ReadBytes(ChecksumRead, 4);
 
-      if (lengthDataPayload < 0 || lengthDataPayload > buffer.Length)
+      int lengthLimit = Math.Min(buffer.Length, lengthPayloadMax);
+
+      if (lengthDataPayload < 0 || lengthDataPayload > lengthLimit)
         throw new ProtocolException(
-          $"Payload length {lengthDataPayload} exceeds buffer size {buffer.Length}.");
+          $"Payload length {lengthDataPayload} exceeds limit {lengthLimit}.");
 
       await ReadBytes(buffer, lengthDataPayload);
 

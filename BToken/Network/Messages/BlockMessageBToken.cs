@@ -8,8 +8,8 @@ internal partial class NetworkBToken : Network
     HashSet<byte[]> HashesBlocksCompactReceived = new(new EqualityComparerByteArray());
 
 
-    internal BlockMessageBToken(Blockchain blockchain)
-      : base(blockchain)
+    internal BlockMessageBToken(byte[] bufferReceive)
+      : base(bufferReceive)
     { }
 
     internal void RefundInventoryTokenReceived(Inventory inventory)
@@ -33,7 +33,7 @@ internal partial class NetworkBToken : Network
           : null);
 
       if (inventoryBlocksCompact != null)
-        return await RequestInventoryToken(peerBToken, inventoryBlocksCompact, Peer.StateProtocol.BlocksCompactDownload, BlocksCompactMessage.Command, BlocksCompactMessage.SIZE_BUFFER_PAYLOAD);
+        return await RequestInventoryToken(peerBToken, inventoryBlocksCompact, Peer.StateProtocol.BlocksCompactDownload, BlocksCompactMessage.Command);
 
       if (await base.TryRequestItemNext(peer))
         return true;
@@ -46,12 +46,13 @@ internal partial class NetworkBToken : Network
       if (inventoryAccountsMissing == null)
         return false;
 
-      return await RequestInventoryToken(peerBToken, inventoryAccountsMissing, Peer.StateProtocol.AccountsDownload, AccountsMessage.CommandSegment, AccountsMessage.SIZE_BUFFER_SEGMENT);
+      return await RequestInventoryToken(peerBToken, inventoryAccountsMissing, Peer.StateProtocol.AccountsDownload, AccountsMessage.CommandSegment);
     }
 
-    async Task<bool> RequestInventoryToken(PeerBToken peer, Inventory inventory, Peer.StateProtocol state, string commandResponse, int sizeBufferResponse)
+    async Task<bool> RequestInventoryToken(PeerBToken peer, Inventory inventory, Peer.StateProtocol state, string commandResponse)
     {
-      peer.MessagesByCommand[commandResponse].Payload = new byte[sizeBufferResponse];
+      NetworkMessage messageResponse = peer.MessagesByCommand[commandResponse];
+      messageResponse.Payload = new byte[messageResponse.LengthPayloadMax];
 
       peer.InventoryRequested = inventory;
 

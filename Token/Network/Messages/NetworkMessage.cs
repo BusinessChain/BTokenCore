@@ -6,20 +6,15 @@ internal partial class Network
   {
     internal byte[] Payload;
     internal int LengthDataPayload;
+    internal int LengthPayloadMax;
 
     internal DOSMonitor DOSMonitor;
 
 
-    internal NetworkMessage(byte[] payload, int maxLevelDoS, int amountDrainDoSPer10Minutes)
+    internal NetworkMessage(int lengthPayloadMax, int maxLevelDoS, int amountDrainDoSPer10Minutes)
     {
-      Payload = payload;
-      LengthDataPayload = payload.Length;
+      LengthPayloadMax = lengthPayloadMax;
       DOSMonitor = new DOSMonitor(maxLevelDoS, amountDrainDoSPer10Minutes);
-    }
-
-    internal virtual byte[] GetPayloadBuffer()
-    {
-      return Payload;
     }
 
     internal virtual void IncrementDOSMonitor()

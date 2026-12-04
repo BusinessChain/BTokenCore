@@ -20,15 +20,10 @@ internal partial class Network
     Header HeaderBlockReceivedLast;
 
 
-    internal BlockMessage(Blockchain blockchain)
-      : base(Array.Empty<byte>(), MAX_LEVEL_DOS, AMOUNT_DRAIN_DOS_PER_10_MINUTES)
+    internal BlockMessage(byte[] bufferReceive)
+      : base(bufferReceive.Length, MAX_LEVEL_DOS, AMOUNT_DRAIN_DOS_PER_10_MINUTES)
     {
-      BlockDownload = new(blockchain.SizeBlockMax);
-    }
-
-    internal override byte[] GetPayloadBuffer()
-    {
-      return BlockDownload.Buffer;
+      BlockDownload = new(bufferReceive);
     }
 
     internal override async Task Run(Peer peer)

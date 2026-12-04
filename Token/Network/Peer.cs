@@ -13,6 +13,8 @@ internal partial class Network
 
     internal ISocketCommunication SocketCommunication;
 
+    internal byte[] BufferReceive;
+
     internal enum ConnectionType { OUTBOUND, INBOUND };
     internal ConnectionType Connection;
 
@@ -49,6 +51,7 @@ internal partial class Network
       ConnectionType connection)
     {
       Network = network;
+      BufferReceive = new byte[network.Blockchain.SizeBlockMax];
 
       MessagesByCommand = new()
       {
@@ -116,7 +119,9 @@ internal partial class Network
               commandMessage,
               MessagesByCommand[UnknownMessage.Command]);
 
-            message.LengthDataPayload = await SocketCommunication.ReceivePayloadNext(message.GetPayloadBuffer());
+            message.Payload ??= BufferReceive;
+
+            message.LengthDataPayload = await SocketCommunication.ReceivePayloadNext(message.Payload, message.LengthPayloadMax);
 
             message.IncrementDOSMonitor();
 

@@ -43,7 +43,7 @@ internal partial class NetworkBToken : Network
       MessagesByCommand.Add(VerAckMessage.Command, new VerAckMessage());
       MessagesByCommand.Add(NotFoundMessage.Command, new NotFoundMessageBToken());
       MessagesByCommand.Add(GetDataMessage.Command, new GetDataMessageBToken());
-      MessagesByCommand.Add(BlockMessage.Command, new BlockMessageBToken(BlockchainBToken));
+      MessagesByCommand.Add(BlockMessage.Command, new BlockMessageBToken(BufferReceive));
     }
 
     internal override bool CanDeliverBlock(Header header)

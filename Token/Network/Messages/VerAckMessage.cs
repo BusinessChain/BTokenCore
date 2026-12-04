@@ -11,7 +11,7 @@ internal partial class Network
 
 
     internal VerAckMessage()
-      : base(Array.Empty<byte>(), MAX_LEVEL_DOS, AMOUNT_DRAIN_DOS_PER_10_MINUTES)
+      : base(0, MAX_LEVEL_DOS, AMOUNT_DRAIN_DOS_PER_10_MINUTES)
     { }
 
     internal override async Task Run(Peer peer)
