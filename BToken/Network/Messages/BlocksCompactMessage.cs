@@ -7,15 +7,14 @@ internal partial class NetworkBToken : Network
     internal const string Command = "compacts";
 
     internal const int COUNT_MAX_BLOCKS_COMPACT = 2000;
-    internal const int SIZE_BUFFER_PAYLOAD = 4_000_000;
 
     const int MAX_LEVEL_DOS = 1;
     const int AMOUNT_DRAIN_DOS_PER_10_MINUTES = 1;
 
 
-    internal BlocksCompactMessage()
+    internal BlocksCompactMessage(int sizeBlockMax)
       : base(
-          SIZE_BUFFER_PAYLOAD,
+          sizeBlockMax + VarInt.GetBytes(COUNT_MAX_BLOCKS_COMPACT).Length,
           MAX_LEVEL_DOS,
           AMOUNT_DRAIN_DOS_PER_10_MINUTES)
     {

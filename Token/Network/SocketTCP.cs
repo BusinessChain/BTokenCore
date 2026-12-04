@@ -72,16 +72,16 @@ public partial class CommunicationTCP : ICommunication
       {
         byte[] checksum = Crypto.ComputeHash256(payload.AsSpan(0, lengthDataPayload));
 
-        byte[] message = [
+        byte[] header = [
           .. MagicBytes,
           .. Encoding.ASCII.GetBytes(commandString.PadRight(SIZE_COMMAND, '\0')),
           .. BitConverter.GetBytes(lengthDataPayload),
-          .. checksum[..SIZE_CHECKSUM],
-          .. payload[..lengthDataPayload]];
+          .. checksum[..SIZE_CHECKSUM]];
 
         using CancellationTokenSource cancellation = new(TimeSpan.FromSeconds(TIMEOUT_SEND_SECONDS));
 
-        await NetworkStream.WriteAsync(message, cancellation.Token).ConfigureAwait(false);
+        await NetworkStream.WriteAsync(header, cancellation.Token).ConfigureAwait(false);
+        await NetworkStream.WriteAsync(payload.AsMemory(0, lengthDataPayload), cancellation.Token).ConfigureAwait(false);
       }
       catch
       {

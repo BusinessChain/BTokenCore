@@ -17,7 +17,7 @@ internal partial class NetworkBToken : Network
 
       byte[] payload = await blockchainBToken.RunLocked(() => isSegment
         ? blockchainBToken.GetSegmentSweptByBlock(inventory.Hash)
-        : blockchainBToken.GetBlocksCompactSerialized(inventory.Hash, BlocksCompactMessage.COUNT_MAX_BLOCKS_COMPACT, BlocksCompactMessage.SIZE_BUFFER_PAYLOAD));
+        : blockchainBToken.GetBlocksCompactSerialized(inventory.Hash, BlocksCompactMessage.COUNT_MAX_BLOCKS_COMPACT, peer.MessagesByCommand[BlocksCompactMessage.Command].LengthPayloadMax));
 
       if (payload == null)
       {
