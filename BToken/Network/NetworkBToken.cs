@@ -21,7 +21,7 @@ internal partial class NetworkBToken : Network
         SeedAddresses = seedAddresses,
         NetworkServicesLocal = Configuration.NODE_NETWORK,
         NetworkServicesRemote = Configuration.NODE_NETWORK,
-        CountMaxInboundConnections = 32,
+        CountMaxInboundConnections = 250,
         EnableRelay = true
       })
   {
