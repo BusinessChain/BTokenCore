@@ -14,23 +14,35 @@ internal partial class NetworkBToken : Network
 
       BlockchainBToken blockchainBToken = ((PeerBToken)peer).BlockchainBToken;
       bool isSegment = inventory.Type == Inventory.InventoryType.MSG_SEGMENT_SWEEP;
+      SemaphoreSlim semaphoreSegmentsSent = ((NetworkBToken)peer.Network).SemaphoreSegmentsSent;
 
-      byte[] payload = peer.Network.ConfigurationNetwork.IsClient
-        ? null
-        : await blockchainBToken.RunLocked(() => isSegment
-          ? blockchainBToken.GetSegmentSweptByBlock(inventory.Hash)
-          : blockchainBToken.GetBlocksCompactSerialized(inventory.Hash, BlocksCompactMessage.COUNT_MAX_BLOCKS_COMPACT, peer.MessagesByCommand[BlocksCompactMessage.Command].LengthPayloadMax));
+      if (isSegment)
+        await semaphoreSegmentsSent.WaitAsync();
 
-      if (payload == null)
+      try
       {
-        await SendInventories(peer, NotFoundMessage.Command, [inventory]);
-        return;
+        byte[] payload = peer.Network.ConfigurationNetwork.IsClient
+          ? null
+          : await blockchainBToken.RunLocked(() => isSegment
+            ? blockchainBToken.GetSegmentSweptByBlock(inventory.Hash)
+            : blockchainBToken.GetBlocksCompactSerialized(inventory.Hash, BlocksCompactMessage.COUNT_MAX_BLOCKS_COMPACT, peer.MessagesByCommand[BlocksCompactMessage.Command].LengthPayloadMax));
+
+        if (payload == null)
+        {
+          await SendInventories(peer, NotFoundMessage.Command, [inventory]);
+          return;
+        }
+
+        if ((isSegment ? HashesAccountsServed : HashesBlocksCompactServed).Add(inventory.Hash))
+          DOSMonitor.Decrement(1);
+
+        await peer.SocketCommunication.SendMessage(isSegment ? AccountsMessage.CommandSegment : BlocksCompactMessage.Command, payload.Length, payload);
       }
-
-      if ((isSegment ? HashesAccountsServed : HashesBlocksCompactServed).Add(inventory.Hash))
-        DOSMonitor.Decrement(1);
-
-      await peer.SocketCommunication.SendMessage(isSegment ? AccountsMessage.CommandSegment : BlocksCompactMessage.Command, payload.Length, payload);
+      finally
+      {
+        if (isSegment)
+          semaphoreSegmentsSent.Release();
+      }
     }
   }
 }

@@ -9,6 +9,9 @@ internal partial class NetworkBToken : Network
   const string ID_CLIENT = "client";
   ILiteCollection<BsonDocument> SettingsStored;
 
+  const int COUNT_MAX_SEGMENTS_SENT = 8;
+  SemaphoreSlim SemaphoreSegmentsSent = new(COUNT_MAX_SEGMENTS_SENT);
+
 
   internal NetworkBToken(
     BlockchainBToken blockchain,
