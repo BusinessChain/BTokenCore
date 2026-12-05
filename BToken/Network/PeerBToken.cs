@@ -29,6 +29,7 @@ internal partial class NetworkBToken : Network
 
     internal (uint Start, uint End) RangeTXReceived = RangeTXMessage.RANGE_WHOLE;
     internal (uint Start, uint End) RangeTXSent = RangeTXMessage.RANGE_WHOLE;
+    int SlotOutbound = -1;
 
 
     internal PeerBToken(
@@ -128,23 +129,32 @@ internal partial class NetworkBToken : Network
       if (Network.ConfigurationNetwork.IsClient)
       {
         NetworkBToken networkBToken = (NetworkBToken)Network;
-        int indexPeer;
-        int countPeers;
+        int countParts = Network.ConfigurationNetwork.CountMaxOutboundConnections;
+        int countPartsCovered = 0;
 
         lock (networkBToken.LOCK_Peers)
-        {
-          indexPeer = networkBToken.Peers.IndexOf(this);
-          countPeers = networkBToken.Peers.Count;
-        }
+          if (networkBToken.Peers.Contains(this))
+          {
+            List<int> slotsOccupied = networkBToken.Peers
+              .OfType<PeerBToken>()
+              .Where(p => p != this && p.SlotOutbound >= 0)
+              .Select(p => p.SlotOutbound)
+              .ToList();
 
-        if (indexPeer >= 0)
-        {
-          (uint Start, uint End) range = RangeTXMessage.RANGE_WHOLE;
+            if (SlotOutbound < 0)
+              SlotOutbound = Enumerable.Range(0, countParts).First(s => !slotsOccupied.Contains(s));
 
-          if (countPeers > 2)
-            range = (
-              (uint)(((ulong)indexPeer << 32) / (ulong)countPeers),
-              (uint)(((ulong)(indexPeer + 2) << 32) / (ulong)countPeers - 1));
+            int distanceSlotNext = Enumerable.Range(1, countParts)
+              .First(d => d == countParts || slotsOccupied.Contains((SlotOutbound + d) % countParts));
+
+            countPartsCovered = Math.Min(distanceSlotNext + 1, countParts);
+          }
+
+        if (countPartsCovered > 0)
+        {
+          (uint Start, uint End) range = (
+            (uint)(((ulong)SlotOutbound << 32) / (ulong)countParts),
+            (uint)(((ulong)(SlotOutbound + countPartsCovered) << 32) / (ulong)countParts - 1));
 
           if (range != RangeTXSent)
           {
