@@ -1,8 +1,13 @@
+using LiteDB;
+
 namespace BTokenCore;
 
 internal partial class NetworkBToken : Network
 {
   BlockchainBToken BlockchainBToken;
+
+  const string ID_CLIENT = "client";
+  ILiteCollection<BsonDocument> SettingsStored;
 
 
   internal NetworkBToken(
@@ -22,11 +27,36 @@ internal partial class NetworkBToken : Network
         NetworkServicesLocal = Configuration.NODE_NETWORK,
         NetworkServicesRemote = Configuration.NODE_NETWORK,
         CountMaxInboundConnections = 250,
-        EnableRelay = true,
-        IsClient = OperatingSystem.IsAndroid()
+        EnableRelay = true
       })
   {
     BlockchainBToken = blockchain;
+
+    SettingsStored = Node.OpenDatabase("BTokenSettings").GetCollection<BsonDocument>("settingsNetwork");
+    ConfigurationNetwork.IsClient = GetIsClientStored() ?? OperatingSystem.IsAndroid();
+  }
+
+  bool? GetIsClientStored()
+  {
+    return SettingsStored.FindById(ID_CLIENT)?["isClient"].AsBoolean;
+  }
+
+  internal void SetClientNextStart(bool isClient)
+  {
+    SettingsStored.Upsert(new BsonDocument
+    {
+      ["_id"] = ID_CLIENT,
+      ["isClient"] = isClient
+    });
+  }
+
+  internal Dictionary<string, object> GetSnapshotClient()
+  {
+    return new Dictionary<string, object>
+    {
+      ["isClient"] = ConfigurationNetwork.IsClient,
+      ["isClientNextStart"] = GetIsClientStored() ?? ConfigurationNetwork.IsClient
+    };
   }
 
   internal override void SendTX(byte[] tXRaw)

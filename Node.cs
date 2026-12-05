@@ -35,7 +35,7 @@ public partial class Node
     MinerBToken = new(BlockchainBToken, NetworkBToken, BlockchainBitcoin, NetworkBitcoin, AnchorerBitcoin);
   }
 
-  static LiteDatabase OpenDatabase(string nameToken)
+  internal static LiteDatabase OpenDatabase(string nameToken)
   {
     Directory.CreateDirectory(nameToken);
 

@@ -144,6 +144,10 @@ public partial class Node
             result = await GetBalanceAccount(ReadIDAccount(parameters, "address")).ConfigureAwait(false);
             break;
 
+          case "setClient":
+            Node.NetworkBToken.SetClientNextStart(ReadBool(parameters, "isClient"));
+            break;
+
           case "getSnapshotState":
             result = await GetSnapshotState(
               ReadInt32(parameters, "secondsAgeMax"),
@@ -205,6 +209,16 @@ public partial class Node
         throw new ProtocolException($"The parameter {property} is out of range.", property);
 
       return (int)value;
+    }
+
+    static bool ReadBool(JsonElement element, string property)
+    {
+      JsonElement parameter = GetParameter(element, property, property);
+
+      if (parameter.ValueKind != JsonValueKind.True && parameter.ValueKind != JsonValueKind.False)
+        throw new ProtocolException($"The parameter {property} must be true or false.", property);
+
+      return parameter.GetBoolean();
     }
 
     static string ReadString(JsonElement element, string property, string prefix = "")
@@ -300,6 +314,7 @@ public partial class Node
           ["Bitcoin"] = Node.NetworkBitcoin.GetSnapshotState(),
           ["BToken"] = Node.NetworkBToken.GetSnapshotState()
         },
+        ["clientBToken"] = Node.NetworkBToken.GetSnapshotClient(),
         ["blockchains"] = await Node.BlockchainBToken.RunLocked(() =>
         {
           Dictionary<string, object> snapshotBitcoin = Node.BlockchainBitcoin.GetSnapshotState(secondsAgeMax);
