@@ -29,10 +29,12 @@ internal partial class NetworkBToken : Network
 
       int secondsWait = BitConverter.ToInt32(Payload, 0);
 
-      if (peer.StateCurrent != Peer.StateProtocol.AccountsDownload || secondsWait < 0)
+      PeerBToken peerBToken = (PeerBToken)peer;
+
+      if (!peerBToken.IsPartRequested() || secondsWait < 0)
         throw new ProtocolException($"Received unrequested {Command} message.");
 
-      ((BlockMessageBToken)peer.MessagesByCommand[BlockMessage.Command]).DelayRequestSegment((PeerBToken)peer, secondsWait);
+      ((BlockMessageBToken)peer.MessagesByCommand[BlockMessage.Command]).DelayRequest(peerBToken, secondsWait);
 
       DOSMonitor.Decrement(1);
     }

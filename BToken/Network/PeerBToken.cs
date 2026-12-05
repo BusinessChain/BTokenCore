@@ -12,12 +12,7 @@ internal partial class NetworkBToken : Network
     internal byte[] HashBlockAnnounced;
 
     internal Inventory InventoryRequested;
-    internal int IndexSegmentRequested;
-
-    internal byte[] HashSegmentSlot;
-    internal DateTime TimeSlotSegmentStart;
-    internal double RateSegment;
-    internal double SecondsRoundTripSegment;
+    internal int IndexPartRequested;
 
     internal Dictionary<byte[], DateTime> HashesTXRequested = new(new EqualityComparerByteArray());
 
@@ -43,10 +38,9 @@ internal partial class NetworkBToken : Network
     {
       BlockchainBToken = network.BlockchainBToken;
 
-      MessagesByCommand.Add(AccountsMessage.CommandSegment, new AccountsMessage());
-      MessagesByCommand.Add(GetSegmentPartMessage.Command, new GetSegmentPartMessage());
+      MessagesByCommand.Add(PartMessage.Command, new PartMessage());
+      MessagesByCommand.Add(GetPartMessage.Command, new GetPartMessage());
       MessagesByCommand.Add(SlotWaitMessage.Command, new SlotWaitMessage());
-      MessagesByCommand.Add(BlocksCompactMessage.Command, new BlocksCompactMessage(BlockchainBToken.SizeBlockMax));
       MessagesByCommand.Add(TXMessage.Command, new TXMessageBToken());
       MessagesByCommand.Add(FeeFilterMessage.Command, new FeeFilterMessage());
       MessagesByCommand.Add(RangeTXMessage.Command, new RangeTXMessage());
@@ -55,7 +49,12 @@ internal partial class NetworkBToken : Network
       MessagesByCommand.Add(VerAckMessage.Command, new VerAckMessage());
       MessagesByCommand.Add(NotFoundMessage.Command, new NotFoundMessageBToken());
       MessagesByCommand.Add(GetDataMessage.Command, new GetDataMessageBToken());
-      MessagesByCommand.Add(BlockMessage.Command, new BlockMessageBToken(BufferReceive));
+      MessagesByCommand.Add(BlockMessage.Command, new BlockMessageBToken());
+    }
+
+    internal bool IsPartRequested()
+    {
+      return StateCurrent is StateProtocol.AccountsDownload or StateProtocol.BlockDownload or StateProtocol.BlocksCompactDownload;
     }
 
     internal override bool CanDeliverBlock(Header header)

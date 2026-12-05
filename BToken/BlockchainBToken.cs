@@ -30,6 +30,9 @@ internal partial class BlockchainBToken : Blockchain
   protected ILiteCollection<BsonDocument> BlocksRolledBack;
   const string NAME_FIELD_HEIGHT = "height";
 
+  Header HeaderBlockNewest;
+  byte[] BlockNewest;
+
   internal Miner MinerBToken;
 
 
@@ -141,6 +144,9 @@ internal partial class BlockchainBToken : Blockchain
 
     BlocksStored.Upsert(CreateDocumentBlockStored(block));
 
+    HeaderBlockNewest = block.Header;
+    BlockNewest = block.Buffer[..block.LengthDataPayload];
+
     if (!Synchronizer.IsAccountsAtTip())
       return;
 
@@ -164,6 +170,14 @@ internal partial class BlockchainBToken : Blockchain
   internal byte[] GetSegmentSweptByBlock(byte[] hashBlock)
   {
     return Synchronizer.GetSegmentSweptByBlock(hashBlock);
+  }
+
+  internal byte[] GetBlockNewest(byte[] hash)
+  {
+    if (HeaderBlockNewest != ChainRoot.HeaderTipBlockchain || !HeaderBlockNewest.Hash.IsAllBytesEqual(hash))
+      return null;
+
+    return BlockNewest;
   }
 
   internal byte[] GetBlocksCompactSerialized(byte[] hash, int countBlocksCompactMax, int sizeBlocksCompactMax)

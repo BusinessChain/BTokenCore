@@ -9,11 +9,15 @@ internal partial class NetworkBToken : Network
   const string ID_CLIENT = "client";
   ILiteCollection<BsonDocument> SettingsStored;
 
-  const int COUNT_MAX_SEGMENTS_SENT = 8;
-  const int SECONDS_SLOT_SEGMENT = 5;
+  const int COUNT_SLOTS = 8;
+  const int SECONDS_SLOT = 5;
+  SchedulerSlots SchedulerSegments = new();
+  SchedulerSlots SchedulerBlocks = new();
 
-  const int COUNT_BYTES_MAX_PART = BlockchainBToken.SIZE_BLOCK_MAX - AccountsMessage.LENGTH_HEADER;
+  const int COUNT_BYTES_MAX_PART = BlockchainBToken.SIZE_BLOCK_MAX - PartMessage.LENGTH_HEADER;
   const int COUNT_BYTES_PART_FIRST = 16 * 1024;
+
+  const int COUNT_MAX_BLOCKS_COMPACT = 2000;
 
 
   internal NetworkBToken(
@@ -37,7 +41,7 @@ internal partial class NetworkBToken : Network
       })
   {
     BlockchainBToken = blockchain;
-    BlockchainBToken.OnBlockRolledBack += DropSegmentsSlotRolledBack;
+    BlockchainBToken.OnBlockRolledBack += SchedulerSegments.DropItemsRolledBack;
 
     SettingsStored = Node.OpenDatabase("BTokenSettings").GetCollection<BsonDocument>("settingsNetwork");
     ConfigurationNetwork.IsClient = GetIsClientStored() ?? OperatingSystem.IsAndroid();

@@ -4,94 +4,147 @@ internal partial class NetworkBToken : Network
 {
   class BlockMessageBToken : BlockMessage
   {
-    HashSet<byte[]> HashesBlocksCompactReceived = new(new EqualityComparerByteArray());
+    class SlotRequested
+    {
+      internal Inventory Inventory;
+      internal DateTime TimeStart;
+    }
+
+    SlotRequested SlotSegmentRequested = new();
+    SlotRequested SlotBlockRequested = new();
+    double RatePart;
+    double SecondsRoundTripPart;
 
     bool IsSlotWaitAnnounced;
 
+    Inventory InventoryItem;
+    Header HeaderItem;
+    byte[] BufferItem;
+    int IndexItem;
 
-    internal BlockMessageBToken(byte[] bufferReceive)
-      : base(bufferReceive)
+
+    internal BlockMessageBToken()
+      : base([])
     { }
 
-    internal void RefundInventoryTokenReceived(Inventory inventory)
+    internal override Task Run(Peer peer)
     {
-      if (HashesBlocksCompactReceived.Add(inventory.Hash))
-        DOSMonitorRequests.Decrement(1);
+      throw new ProtocolException($"Received {Command} message, but BToken peers send blocks only in parts.");
     }
 
-    internal void DelayRequestSegment(PeerBToken peer, int secondsWait)
+    SlotRequested GetSlotRequested(Inventory.InventoryType type)
+    {
+      return type == Inventory.InventoryType.MSG_SEGMENT_SWEEP ? SlotSegmentRequested : SlotBlockRequested;
+    }
+
+    internal void DelayRequest(PeerBToken peer, int secondsWait)
     {
       if (IsSlotWaitAnnounced)
-        throw new ProtocolException($"Received a second {SlotWaitMessage.Command} message for the same segment request.");
+        throw new ProtocolException($"Received a second {SlotWaitMessage.Command} message for the same {GetPartMessage.Command} request.");
 
       IsSlotWaitAnnounced = true;
       TimeRequest = TimeRequest.AddSeconds(secondsWait);
-      peer.TimeSlotSegmentStart = DateTime.MinValue;
+      GetSlotRequested(peer.InventoryRequested.Type).TimeStart = DateTime.MinValue;
     }
 
-    internal void RegisterPartSegmentReceived(PeerBToken peer, int countBytes)
+    internal void RegisterPartReceived(PeerBToken peer, int countBytes)
     {
       DOSMonitorRequests.Decrement(1);
 
       DateTime now = DateTime.UtcNow;
       double secondsPart = (now - TimeRequest).TotalSeconds;
+      SlotRequested slot = GetSlotRequested(peer.InventoryRequested.Type);
 
-      if (peer.TimeSlotSegmentStart == DateTime.MinValue)
-        peer.TimeSlotSegmentStart = now;
+      if (slot.TimeStart == DateTime.MinValue)
+        slot.TimeStart = now;
 
       if (IsSlotWaitAnnounced || secondsPart <= 0)
         return;
 
-      peer.RateSegment = countBytes / secondsPart;
+      RatePart = countBytes / secondsPart;
 
       if (countBytes <= COUNT_BYTES_PART_FIRST)
-        peer.SecondsRoundTripSegment = secondsPart;
+        SecondsRoundTripPart = secondsPart;
+    }
+
+    internal async Task AddPartItem(PeerBToken peer, int lengthItem, byte[] buffer, int indexBuffer, int countBytes)
+    {
+      if (IndexItem == 0)
+        BufferItem = new byte[lengthItem];
+
+      if (BufferItem.Length != lengthItem)
+        IndexItem = 0;
+      else
+      {
+        Array.Copy(buffer, indexBuffer, BufferItem, IndexItem, countBytes);
+        IndexItem += countBytes;
+
+        if (IndexItem == lengthItem)
+        {
+          BlockchainBToken blockchainBToken = peer.BlockchainBToken;
+
+          if (InventoryItem.Type == Inventory.InventoryType.MSG_BLOCK)
+          {
+            Block block = new(BufferItem) { Header = HeaderItem };
+
+            await blockchainBToken.RunLocked(() => blockchainBToken.ReceiveBlock(block));
+
+            TimeDeliveredLast = DateTime.UtcNow;
+          }
+          else
+            await InsertBlocksCompact(blockchainBToken);
+
+          InventoryItem = null;
+          BufferItem = null;
+          IndexItem = 0;
+        }
+      }
+
+      await RequestBlockNext(peer);
+    }
+
+    async Task InsertBlocksCompact(BlockchainBToken blockchainBToken)
+    {
+      byte[] hashTip = InventoryItem.Hash;
+      int index = 0;
+      int countBlocksCompact = VarInt.GetInt(BufferItem, ref index);
+
+      if (countBlocksCompact > COUNT_MAX_BLOCKS_COMPACT)
+        throw new ProtocolException($"Too many compact blocks {countBlocksCompact} in the batch above block {hashTip.ToHexString()}.");
+
+      List<(Header header, List<TXOutputTokenAnchor> anchors)> blocksCompact = new();
+
+      for (int i = 0; i < countBlocksCompact; i++)
+      {
+        Header header = blockchainBToken.Parser.ParseHeader(BufferItem, ref index);
+        blocksCompact.Add((header, Blockchain.ParserToken.ParseAnchors(BufferItem, ref index)));
+      }
+
+      if (index != BufferItem.Length)
+        throw new ProtocolException($"The batch above block {hashTip.ToHexString()} has {BufferItem.Length - index} bytes beyond its compact blocks.");
+
+      await blockchainBToken.RunLocked(() => blockchainBToken.InsertBlocksCompact(hashTip, blocksCompact));
     }
 
     protected override async Task<bool> TryRequestItemNext(Peer peer)
     {
-      if (peer.Connection == Peer.ConnectionType.INBOUND)
-        return await base.TryRequestItemNext(peer);
-
       PeerBToken peerBToken = (PeerBToken)peer;
       BlockchainBToken blockchainBToken = peerBToken.BlockchainBToken;
 
-      Inventory inventoryBlocksCompact = await blockchainBToken.RunLocked(() =>
-        blockchainBToken.FetchHeaderBlockCompactNext(h => !peer.HashesRefused.Contains(h.Hash)) is Header headerTip
-          ? new Inventory(Inventory.InventoryType.MSG_BLOCKS_COMPACT, headerTip.Hash)
-          : null);
+      await blockchainBToken.RunLocked(() => FetchItemBlockNext(peerBToken));
 
-      if (inventoryBlocksCompact != null)
-      {
-        NetworkMessage messageResponse = peer.MessagesByCommand[BlocksCompactMessage.Command];
-        messageResponse.Payload = new byte[messageResponse.LengthPayloadMax];
-
-        SetInventoryRequested(peerBToken, inventoryBlocksCompact, Peer.StateProtocol.BlocksCompactDownload);
-
-        await SendInventories(peer, GetDataMessage.Command, [inventoryBlocksCompact]);
-
-        return true;
-      }
-
-      if (await base.TryRequestItemNext(peer))
+      if (InventoryItem != null && await TryRequestPart(peerBToken, InventoryItem, IndexItem))
         return true;
 
-      double secondsSlotLeft = SECONDS_SLOT_SEGMENT - (DateTime.UtcNow - peerBToken.TimeSlotSegmentStart).TotalSeconds;
-      int countBytes = COUNT_BYTES_PART_FIRST;
-
-      if (secondsSlotLeft > 0 && peerBToken.RateSegment > 0)
-      {
-        countBytes = (int)Math.Min(COUNT_BYTES_MAX_PART, peerBToken.RateSegment * (secondsSlotLeft - peerBToken.SecondsRoundTripSegment));
-
-        if (countBytes < COUNT_BYTES_PART_FIRST)
-          return false;
-      }
+      if (peer.Connection == Peer.ConnectionType.INBOUND
+        || SlotSegmentRequested.Inventory != null && GetCountBytesPart(SlotSegmentRequested.Inventory) == 0)
+        return false;
 
       (Header headerSweep, int indexStart) = await blockchainBToken.RunLocked(() =>
       {
-        (Header header, int indexStart) partSlot = peerBToken.HashSegmentSlot == null
+        (Header header, int indexStart) partSlot = SlotSegmentRequested.Inventory == null
           ? (null, 0)
-          : blockchainBToken.FetchPartSweepMissingNext(peer.GetIP(), h => h.Hash.IsAllBytesEqual(peerBToken.HashSegmentSlot) && !peer.HashesRefused.Contains(h.Hash));
+          : blockchainBToken.FetchPartSweepMissingNext(peer.GetIP(), h => h.Hash.IsAllBytesEqual(SlotSegmentRequested.Inventory.Hash) && !peer.HashesRefused.Contains(h.Hash));
 
         return partSlot.header != null
           ? partSlot
@@ -101,28 +154,77 @@ internal partial class NetworkBToken : Network
       if (headerSweep == null)
         return false;
 
-      if (secondsSlotLeft <= 0 || !headerSweep.Hash.IsAllBytesEqual(peerBToken.HashSegmentSlot))
-      {
-        countBytes = COUNT_BYTES_PART_FIRST;
-        peerBToken.HashSegmentSlot = headerSweep.Hash;
-        peerBToken.TimeSlotSegmentStart = DateTime.MinValue;
-      }
-
-      SetInventoryRequested(peerBToken, new Inventory(Inventory.InventoryType.MSG_SEGMENT_SWEEP, headerSweep.Hash), Peer.StateProtocol.AccountsDownload);
-      peerBToken.IndexSegmentRequested = indexStart;
-
-      await GetSegmentPartMessage.SendGetSegmentPart(peer, headerSweep.Hash, indexStart, countBytes);
-
-      return true;
+      return await TryRequestPart(peerBToken, new Inventory(Inventory.InventoryType.MSG_SEGMENT_SWEEP, headerSweep.Hash), indexStart);
     }
 
-    void SetInventoryRequested(PeerBToken peer, Inventory inventory, Peer.StateProtocol state)
+    void FetchItemBlockNext(PeerBToken peer)
     {
-      peer.InventoryRequested = inventory;
+      BlockchainBToken blockchainBToken = peer.BlockchainBToken;
 
+      Header headerBlocksCompact = peer.Connection == Peer.ConnectionType.OUTBOUND
+        ? blockchainBToken.FetchHeaderBlockCompactNext(h => !peer.HashesRefused.Contains(h.Hash))
+        : null;
+
+      bool isItemWanted = InventoryItem?.Type == Inventory.InventoryType.MSG_BLOCKS_COMPACT
+        ? HeaderItem == headerBlocksCompact
+        : InventoryItem != null && peer.CanDeliverBlock(HeaderItem);
+
+      if (isItemWanted)
+        return;
+
+      HeaderItem = headerBlocksCompact ?? blockchainBToken.FetchHeaderBlockMissingNext(peer.CanDeliverBlock);
+
+      InventoryItem = HeaderItem == null
+        ? null
+        : new Inventory(headerBlocksCompact != null ? Inventory.InventoryType.MSG_BLOCKS_COMPACT : Inventory.InventoryType.MSG_BLOCK, HeaderItem.Hash);
+
+      BufferItem = null;
+      IndexItem = 0;
+    }
+
+    int GetCountBytesPart(Inventory inventory)
+    {
+      SlotRequested slot = GetSlotRequested(inventory.Type);
+      double secondsSlotLeft = SECONDS_SLOT - (DateTime.UtcNow - slot.TimeStart).TotalSeconds;
+
+      if (secondsSlotLeft <= 0 || !inventory.IsEqual(slot.Inventory))
+      {
+        slot.Inventory = inventory;
+        slot.TimeStart = DateTime.MinValue;
+        return COUNT_BYTES_PART_FIRST;
+      }
+
+      if (RatePart <= 0)
+        return COUNT_BYTES_PART_FIRST;
+
+      int countBytes = (int)Math.Min(COUNT_BYTES_MAX_PART, RatePart * (secondsSlotLeft - SecondsRoundTripPart));
+
+      return countBytes < COUNT_BYTES_PART_FIRST ? 0 : countBytes;
+    }
+
+    async Task<bool> TryRequestPart(PeerBToken peer, Inventory inventory, int indexStart)
+    {
+      int countBytes = GetCountBytesPart(inventory);
+
+      if (countBytes == 0)
+        return false;
+
+      peer.InventoryRequested = inventory;
+      peer.IndexPartRequested = indexStart;
+      peer.StateCurrent = inventory.Type switch
+      {
+        Inventory.InventoryType.MSG_BLOCK => Peer.StateProtocol.BlockDownload,
+        Inventory.InventoryType.MSG_BLOCKS_COMPACT => Peer.StateProtocol.BlocksCompactDownload,
+        _ => Peer.StateProtocol.AccountsDownload
+      };
+
+      BlockDownload.Header = inventory.Type == Inventory.InventoryType.MSG_BLOCK ? HeaderItem : null;
       TimeRequest = DateTime.UtcNow;
       IsSlotWaitAnnounced = false;
-      peer.StateCurrent = state;
+
+      await GetPartMessage.SendGetPart(peer, inventory, indexStart, countBytes);
+
+      return true;
     }
   }
 }

@@ -4,6 +4,7 @@ using System.Linq;
 using System.Text;
 using System.Net;
 using System.Net.Sockets;
+using System.Security.Cryptography;
 
 
 namespace BTokenCore;
@@ -64,24 +65,30 @@ public partial class CommunicationTCP : ICommunication
       NetworkStream = TcpClient.GetStream();
     }
 
-    public async Task SendMessage(string commandString, int lengthDataPayload, byte[] payload)
+    public async Task SendMessage(string commandString, int lengthDataPayload, byte[] payload, ReadOnlyMemory<byte> payloadAppended = default)
     {
       await SemaphoreSendMessage.WaitAsync().ConfigureAwait(false);
 
       try
       {
-        byte[] checksum = Crypto.ComputeHash256(payload.AsSpan(0, lengthDataPayload));
+        using IncrementalHash hashPayload = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+
+        hashPayload.AppendData(payload, 0, lengthDataPayload);
+        hashPayload.AppendData(payloadAppended.Span);
+
+        byte[] checksum = SHA256.HashData(hashPayload.GetHashAndReset());
 
         byte[] header = [
           .. MagicBytes,
           .. Encoding.ASCII.GetBytes(commandString.PadRight(SIZE_COMMAND, '\0')),
-          .. BitConverter.GetBytes(lengthDataPayload),
+          .. BitConverter.GetBytes(lengthDataPayload + payloadAppended.Length),
           .. checksum[..SIZE_CHECKSUM]];
 
         using CancellationTokenSource cancellation = new(TimeSpan.FromSeconds(TIMEOUT_SEND_SECONDS));
 
         await NetworkStream.WriteAsync(header, cancellation.Token).ConfigureAwait(false);
         await NetworkStream.WriteAsync(payload.AsMemory(0, lengthDataPayload), cancellation.Token).ConfigureAwait(false);
+        await NetworkStream.WriteAsync(payloadAppended, cancellation.Token).ConfigureAwait(false);
       }
       catch
       {

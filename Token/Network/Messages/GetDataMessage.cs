@@ -54,26 +54,7 @@ internal partial class Network
           }
         }
         else if (inventory.Type == Inventory.InventoryType.MSG_BLOCK)
-        {
-          DOSMonitor.Increment(1);
-
-          Block blockUpload = await peer.Network.Blockchain.RunLocked(() =>
-          {
-            Block block = peer.Network.IsItemServable(inventory.Hash) ? peer.Network.Blockchain.GetBlock(inventory.Hash) : null;
-
-            if (block != null && RefundBlockServed(ref HeaderBlockDownloadedTip, block.Header))
-              DOSMonitor.Decrement(1);
-
-            return block;
-          });
-
-          if (blockUpload != null)
-            await peer.SocketCommunication.SendMessage(BlockMessage.Command, blockUpload.LengthDataPayload, blockUpload.Buffer);
-          else
-            await SendInventories(peer, NotFoundMessage.Command, [inventory]);
-        }
-        else if (inventory.Type == Inventory.InventoryType.MSG_BLOCKS_COMPACT)
-          await ServeInventoryToken(peer, inventory);
+          await ServeBlock(peer, inventory);
       }
 
       if (inventoriesTXNotFound.Count > 0)
@@ -89,7 +70,24 @@ internal partial class Network
       return true;
     }
 
-    protected virtual async Task ServeInventoryToken(Peer peer, Inventory inventory)
-    { }
+    protected virtual async Task ServeBlock(Peer peer, Inventory inventory)
+    {
+      DOSMonitor.Increment(1);
+
+      Block blockUpload = await peer.Network.Blockchain.RunLocked(() =>
+      {
+        Block block = peer.Network.IsItemServable(inventory.Hash) ? peer.Network.Blockchain.GetBlock(inventory.Hash) : null;
+
+        if (block != null && RefundBlockServed(ref HeaderBlockDownloadedTip, block.Header))
+          DOSMonitor.Decrement(1);
+
+        return block;
+      });
+
+      if (blockUpload != null)
+        await peer.SocketCommunication.SendMessage(BlockMessage.Command, blockUpload.LengthDataPayload, blockUpload.Buffer);
+      else
+        await SendInventories(peer, NotFoundMessage.Command, [inventory]);
+    }
   }
 }

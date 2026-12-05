@@ -105,7 +105,7 @@ internal abstract partial class Network
     return false;
   }
 
-  bool IsItemServable(byte[] hash)
+  protected bool IsItemServable(byte[] hash)
   {
     if (!ConfigurationNetwork.IsClient)
       return true;

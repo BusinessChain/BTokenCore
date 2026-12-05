@@ -3,7 +3,7 @@
 internal interface ISocketCommunication
 {
   internal Task Start(byte[] magicBytes);
-  internal Task SendMessage(string commandString, int lengthDataPayload, byte[] payload);
+  internal Task SendMessage(string commandString, int lengthDataPayload, byte[] payload, ReadOnlyMemory<byte> payloadAppended = default);
   internal Task<string> ReceiveCommandMessageNext();
   internal Task<int> ReceivePayloadNext(byte[] buffer, int lengthPayloadMax);
   internal void Dispose();

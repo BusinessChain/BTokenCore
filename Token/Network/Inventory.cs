@@ -27,6 +27,11 @@ internal partial class Network
       Hash = hash;
     }
 
+    internal bool IsEqual(Inventory inventory)
+    {
+      return inventory != null && Type == inventory.Type && Hash.IsAllBytesEqual(inventory.Hash);
+    }
+
     internal byte[] GetBytes()
     {
       return [.. BitConverter.GetBytes((uint)Type), .. Hash];
