@@ -424,6 +424,21 @@ internal partial class BlockchainBToken : Blockchain
       return TXBundlesSortedByFee.Max.FeePerByte + FEE_PER_BYTE_INCREMENT;
     }
 
+    internal double GetFeePerByteBlockNext()
+    {
+      long countBytes = 0;
+
+      foreach (TXBundle tXBundle in TXBundlesSortedByFee)
+      {
+        countBytes += tXBundle.CountBytes;
+
+        if (countBytes > SIZE_BLOCK_MAX)
+          return tXBundle.FeePerByte + FEE_PER_BYTE_INCREMENT;
+      }
+
+      return 0;
+    }
+
     internal IEnumerable<TXBToken> GetTXsRanked()
     {
       foreach (TXBundle tXBundle in TXBundlesSortedByFee)

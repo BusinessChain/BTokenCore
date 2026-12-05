@@ -285,6 +285,11 @@ internal partial class BlockchainBToken : Blockchain
     return TXPool.GetFeePerByteMin();
   }
 
+  internal double GetFeePerByteBlockNext()
+  {
+    return TXPool.GetFeePerByteBlockNext();
+  }
+
   internal Block CreateBlockNext(byte[] iDAccountCoinbase)
   {
     int height = ChainRoot.HeaderTipBlockchain.Height + 1;

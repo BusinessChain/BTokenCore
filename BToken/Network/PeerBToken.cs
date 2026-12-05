@@ -24,7 +24,8 @@ internal partial class NetworkBToken : Network
       TXMessage.AMOUNT_DRAIN_DOS_PER_10_MINUTES);
 
     internal double FeeFilterReceived;
-    double FeeFilterSent;
+    internal double? FeePerByteBlockNextReceived;
+    (double FeeFilter, double FeePerByteBlockNext)? FeesSent;
     DateTime TimeFeeFilterNext;
 
     internal (uint Start, uint End) RangeTXReceived = RangeTXMessage.RANGE_WHOLE;
@@ -118,12 +119,13 @@ internal partial class NetworkBToken : Network
 
       if (DateTime.UtcNow >= TimeFeeFilterNext)
       {
-        double feeFilter = await BlockchainBToken.RunLocked(BlockchainBToken.GetFeePerByteMin);
+        (double FeeFilter, double FeePerByteBlockNext) fees = await BlockchainBToken.RunLocked(() =>
+          (BlockchainBToken.GetFeePerByteMin(), BlockchainBToken.GetFeePerByteBlockNext()));
 
-        if (feeFilter != FeeFilterSent)
+        if (fees != FeesSent)
         {
-          await FeeFilterMessage.SendFeeFilter(this, feeFilter);
-          FeeFilterSent = feeFilter;
+          await FeeFilterMessage.SendFeeFilter(this, fees.FeeFilter, fees.FeePerByteBlockNext);
+          FeesSent = fees;
         }
 
         TimeFeeFilterNext = DateTime.UtcNow.AddSeconds(

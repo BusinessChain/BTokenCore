@@ -107,8 +107,26 @@ internal partial class NetworkBToken : Network
     return new Dictionary<string, object>
     {
       ["isClient"] = ConfigurationNetwork.IsClient,
-      ["isClientNextStart"] = GetIsClientStored() ?? ConfigurationNetwork.IsClient
+      ["isClientNextStart"] = GetIsClientStored() ?? ConfigurationNetwork.IsClient,
+      ["feePerByteEstimate"] = GetFeePerByteEstimate()
     };
+  }
+
+  double? GetFeePerByteEstimate()
+  {
+    List<double> feesReported;
+
+    lock (LOCK_Peers)
+      feesReported = Peers
+        .Select(p => ((PeerBToken)p).FeePerByteBlockNextReceived)
+        .OfType<double>()
+        .Order()
+        .ToList();
+
+    if (feesReported.Count == 0)
+      return null;
+
+    return (feesReported[(feesReported.Count - 1) / 2] + feesReported[feesReported.Count / 2]) / 2;
   }
 
   internal override void SendTX(byte[] tXRaw)
