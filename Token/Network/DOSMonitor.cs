@@ -35,6 +35,14 @@ internal partial class Network
       return true;
     }
 
+    internal void SetLimits(int maxLevel, int amountDrainPer10Minutes)
+    {
+      Drain();
+
+      MaxLevel = maxLevel;
+      AmountDrainPer10Minutes = amountDrainPer10Minutes;
+    }
+
     internal void Decrement(int amount)
     {
       Level = Math.Max(0, Level - amount);

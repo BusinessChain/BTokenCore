@@ -20,6 +20,12 @@ internal partial class NetworkBToken : Network
       if (index != LengthDataPayload)
         throw new ProtocolException($"Length {index} of parsed TX not equal to payload length {LengthDataPayload}.");
 
+      Dictionary<byte[], DateTime> hashesTXRequested = ((PeerBToken)peer).HashesTXRequested;
+
+      lock (hashesTXRequested)
+        if (!hashesTXRequested.Remove(tX.Hash))
+          throw new ProtocolException($"Received unrequested {Command} message.");
+
       try
       {
         await blockchainBToken.RunLocked(() => blockchainBToken.AddTX(tX));
@@ -31,11 +37,6 @@ internal partial class NetworkBToken : Network
       }
       catch (ProtocolException)
       { }
-
-      Dictionary<byte[], DateTime> hashesTXRequested = ((PeerBToken)peer).HashesTXRequested;
-
-      lock (hashesTXRequested)
-        hashesTXRequested.Remove(tX.Hash);
     }
   }
 }

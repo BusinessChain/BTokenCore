@@ -10,13 +10,15 @@ internal partial class NetworkBToken : Network
 
       int inventoryCount = VarInt.GetInt(Payload, ref startIndex);
 
+      (uint Start, uint End) rangeTXSent = ((PeerBToken)peer).RangeTXSent;
+
       List<byte[]> hashesTX = new();
 
       for (int i = 0; i < inventoryCount; i++)
       {
         Inventory inventory = Inventory.Parse(Payload, ref startIndex);
 
-        if (inventory.Type == Inventory.InventoryType.MSG_TX)
+        if (inventory.Type == Inventory.InventoryType.MSG_TX && RangeTXMessage.IsHashInRange(inventory.Hash, rangeTXSent))
           hashesTX.Add(inventory.Hash);
       }
 

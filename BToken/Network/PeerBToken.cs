@@ -25,6 +25,9 @@ internal partial class NetworkBToken : Network
     double FeeFilterSent;
     DateTime TimeFeeFilterNext;
 
+    internal (uint Start, uint End) RangeTXReceived = RangeTXMessage.RANGE_WHOLE;
+    internal (uint Start, uint End) RangeTXSent = RangeTXMessage.RANGE_WHOLE;
+
 
     internal PeerBToken(
       NetworkBToken network,
@@ -38,6 +41,7 @@ internal partial class NetworkBToken : Network
       MessagesByCommand.Add(BlocksCompactMessage.Command, new BlocksCompactMessage(BlockchainBToken.SizeBlockMax));
       MessagesByCommand.Add(TXMessage.Command, new TXMessageBToken());
       MessagesByCommand.Add(FeeFilterMessage.Command, new FeeFilterMessage());
+      MessagesByCommand.Add(RangeTXMessage.Command, new RangeTXMessage());
       MessagesByCommand.Add(HeadersMessage.Command, new HeadersMessageBToken());
       MessagesByCommand.Add(InvMessage.Command, new InvMessageBToken());
       MessagesByCommand.Add(VerAckMessage.Command, new VerAckMessage());
@@ -72,6 +76,38 @@ internal partial class NetworkBToken : Network
 
         TimeFeeFilterNext = DateTime.UtcNow.AddSeconds(
           -TIMESPAN_MEAN_FEEFILTER_SECONDS * Math.Log(1 - Random.Shared.NextDouble()));
+      }
+
+      if (Network.ConfigurationNetwork.IsClient)
+      {
+        NetworkBToken networkBToken = (NetworkBToken)Network;
+        int indexPeer;
+        int countPeers;
+
+        lock (networkBToken.LOCK_Peers)
+        {
+          indexPeer = networkBToken.Peers.IndexOf(this);
+          countPeers = networkBToken.Peers.Count;
+        }
+
+        if (indexPeer >= 0)
+        {
+          (uint Start, uint End) range = (
+            (uint)(((ulong)indexPeer << 32) / (ulong)countPeers),
+            (uint)(((ulong)(indexPeer + 1) << 32) / (ulong)countPeers - 1));
+
+          if (range != RangeTXSent)
+          {
+            await RangeTXMessage.SendRangeTX(this, range);
+            RangeTXSent = range;
+
+            double shareRange = (range.End - range.Start + 1.0) / (1UL << 32);
+
+            MessagesByCommand[TXMessage.Command].DOSMonitor.SetLimits(
+              (int)(TXMessage.MAX_LEVEL_DOS * shareRange),
+              (int)(TXMessage.AMOUNT_DRAIN_DOS_PER_10_MINUTES * shareRange));
+          }
+        }
       }
 
       if (DateTime.UtcNow < TimeInvNext)

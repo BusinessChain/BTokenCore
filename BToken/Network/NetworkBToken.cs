@@ -55,6 +55,9 @@ internal partial class NetworkBToken : Network
     lock (LOCK_Peers)
       foreach (PeerBToken peer in Peers)
       {
+        if (!RangeTXMessage.IsHashInRange(tX.Hash, peer.RangeTXReceived))
+          continue;
+
         lock (peer.HashesTXRequested)
           if (peer.HashesTXRequested.ContainsKey(tX.Hash))
             continue;
