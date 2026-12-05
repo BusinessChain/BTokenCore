@@ -44,6 +44,7 @@ internal partial class Network
     internal Dictionary<byte[], (int countRefusals, DateTime timeRefusedLast)> HashesBlockRefused = new(new EqualityComparerByteArray());
 
     internal TaskCompletionSource HandshakeCompleted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    internal CancellationTokenSource CancellationHandshake = new();
 
 
     protected Peer(
@@ -61,6 +62,7 @@ internal partial class Network
         { PongMessage.Command, new PongMessage() },
         { AddressMessage.Command, new AddressMessage() },
         { GetAddrMessage.Command, new GetAddrMessage() },
+        { QueueWaitMessage.Command, new QueueWaitMessage() },
         { UnknownMessage.Command, new UnknownMessage() }
       };
 
@@ -85,13 +87,15 @@ internal partial class Network
     {
       await SocketCommunication.Start(Network.ConfigurationNetwork.MagicBytes);
 
+      CancellationHandshake.CancelAfter(TimeSpan.FromSeconds(TIMEOUT_REQUEST_SECONDS));
+
       StartMessageReceiver();
       StartHeartbeat();
 
       if (Connection == ConnectionType.OUTBOUND)
         await VersionMessage.SendVersion(this, heightBlockchainTip);
 
-      await HandshakeCompleted.Task.WaitAsync(TimeSpan.FromSeconds(TIMEOUT_REQUEST_SECONDS));
+      await HandshakeCompleted.Task.WaitAsync(CancellationHandshake.Token);
 
       TimeConnected = DateTime.UtcNow;
 
