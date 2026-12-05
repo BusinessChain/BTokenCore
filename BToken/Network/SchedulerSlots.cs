@@ -41,6 +41,17 @@ internal partial class NetworkBToken : Network
 
         slot = new Slot { Peer = peer, Inventory = inventory };
 
+        int indexQueued = QueueSlots.FindIndex(s => s.Peer == peer);
+
+        if (indexQueued >= 0)
+        {
+          QueueSlots[indexQueued].Granted.TrySetCanceled();
+          QueueSlots[indexQueued] = slot;
+          secondsWait = GetSecondsWait(indexQueued + 1);
+
+          return slot;
+        }
+
         if (QueueSlots.Count == 0)
         {
           if (Slots.Count == COUNT_SLOTS)

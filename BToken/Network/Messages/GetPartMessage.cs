@@ -67,21 +67,41 @@ internal partial class NetworkBToken : Network
       }
 
       SchedulerSlots.Slot slot = scheduler.TakeSlot((PeerBToken)peer, inventory, out int secondsWait);
-      bool isQueued = secondsWait > 0;
 
-      if (!isQueued)
-        DOSMonitor.Decrement(1);
+      if (secondsWait == 0)
+      {
+        await ServePart(peer, scheduler, slot, inventory, indexStart, countBytesMax);
+        return;
+      }
+
+      CancellationTokenRegistration registration = peer.CancellationDisposed.Token.Register(() => scheduler.ReleaseSlot(slot));
+
+      await SlotWaitMessage.SendSlotWait(peer, secondsWait);
+
+      ServePartQueued(peer, scheduler, slot, registration, inventory, indexStart, countBytesMax);
+    }
+
+    async Task ServePartQueued(Peer peer, SchedulerSlots scheduler, SchedulerSlots.Slot slot, CancellationTokenRegistration registration, Inventory inventory, int indexStart, int countBytesMax)
+    {
+      using (registration)
+        try
+        {
+          await slot.Granted.Task;
+          await ServePart(peer, scheduler, slot, inventory, indexStart, countBytesMax);
+        }
+        catch
+        {
+          if (!slot.Granted.Task.IsCanceled)
+            peer.Dispose();
+        }
+    }
+
+    async Task ServePart(Peer peer, SchedulerSlots scheduler, SchedulerSlots.Slot slot, Inventory inventory, int indexStart, int countBytesMax)
+    {
+      BlockchainBToken blockchainBToken = ((NetworkBToken)peer.Network).BlockchainBToken;
 
       try
       {
-        if (isQueued)
-        {
-          using CancellationTokenRegistration registration = peer.CancellationDisposed.Token.Register(() => scheduler.ReleaseSlot(slot));
-
-          await SlotWaitMessage.SendSlotWait(peer, secondsWait);
-          await slot.Granted.Task;
-        }
-
         peer.CancellationDisposed.Token.ThrowIfCancellationRequested();
 
         byte[] item = slot.Item ?? await blockchainBToken.RunLocked(() => slot.Item = inventory.Type switch
@@ -95,10 +115,9 @@ internal partial class NetworkBToken : Network
         {
           scheduler.ReleaseSlot(slot);
           await SendInventories(peer, NotFoundMessage.Command, [inventory]);
-          return;
         }
-
-        await scheduler.SendPart(slot, item, indexStart, countBytesMax);
+        else
+          await scheduler.SendPart(slot, item, indexStart, countBytesMax);
       }
       catch
       {
@@ -106,8 +125,7 @@ internal partial class NetworkBToken : Network
         throw;
       }
 
-      if (isQueued)
-        DOSMonitor.Decrement(1);
+      DOSMonitor.Decrement(1);
     }
   }
 }
