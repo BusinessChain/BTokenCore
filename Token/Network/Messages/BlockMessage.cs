@@ -20,10 +20,10 @@ internal partial class Network
     Header HeaderBlockReceivedLast;
 
 
-    internal BlockMessage(byte[] bufferReceive)
-      : base(bufferReceive.Length, MAX_LEVEL_DOS, AMOUNT_DRAIN_DOS_PER_10_MINUTES)
+    internal BlockMessage(int lengthPayloadMax)
+      : base(lengthPayloadMax, MAX_LEVEL_DOS, AMOUNT_DRAIN_DOS_PER_10_MINUTES)
     {
-      BlockDownload = new(bufferReceive);
+      BlockDownload = new([]);
     }
 
     internal override async Task Run(Peer peer)
@@ -31,6 +31,7 @@ internal partial class Network
       if (BlockDownload?.Header == null)
         throw new ProtocolException($"Received unrequested block message.");
 
+      BlockDownload.Buffer = Payload;
       BlockDownload.LengthDataPayload = LengthDataPayload;
 
       await peer.Network.Blockchain.RunLocked(() =>

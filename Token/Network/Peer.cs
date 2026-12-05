@@ -1,4 +1,6 @@
-﻿namespace BTokenCore;
+﻿using System.Buffers;
+
+namespace BTokenCore;
 
 internal partial class Network
 {
@@ -12,8 +14,6 @@ internal partial class Network
     internal Network Network;
 
     internal ISocketCommunication SocketCommunication;
-
-    internal byte[] BufferReceive;
 
     internal enum ConnectionType { OUTBOUND, INBOUND };
     internal ConnectionType Connection;
@@ -53,7 +53,6 @@ internal partial class Network
       ConnectionType connection)
     {
       Network = network;
-      BufferReceive = new byte[network.Blockchain.SizeBlockMax];
 
       MessagesByCommand = new()
       {
@@ -130,13 +129,28 @@ internal partial class Network
               commandMessage,
               MessagesByCommand[UnknownMessage.Command]);
 
-            message.Payload ??= BufferReceive;
+            int lengthPayload = await SocketCommunication.ReceiveLengthPayloadNext();
+            int lengthPayloadMax = message.GetLengthPayloadMax();
 
-            message.LengthDataPayload = await SocketCommunication.ReceivePayloadNext(message.Payload, message.LengthPayloadMax);
+            if (lengthPayload < 0 || lengthPayload > lengthPayloadMax)
+              throw new ProtocolException($"Payload length {lengthPayload} of {commandMessage} message exceeds limit {lengthPayloadMax}.");
 
-            message.IncrementDOSMonitor();
+            message.Payload = ArrayPool<byte>.Shared.Rent(lengthPayload);
 
-            await message.Run(this);
+            try
+            {
+              await SocketCommunication.ReceivePayloadNext(message.Payload, lengthPayload);
+              message.LengthDataPayload = lengthPayload;
+
+              message.IncrementDOSMonitor();
+
+              await message.Run(this);
+            }
+            finally
+            {
+              ArrayPool<byte>.Shared.Return(message.Payload);
+              message.Payload = null;
+            }
           }
           finally
           {

@@ -17,6 +17,11 @@ internal partial class Network
       DOSMonitor = new DOSMonitor(maxLevelDoS, amountDrainDoSPer10Minutes);
     }
 
+    internal virtual int GetLengthPayloadMax()
+    {
+      return LengthPayloadMax;
+    }
+
     internal virtual void IncrementDOSMonitor()
     {
       DOSMonitor.Increment(1);

@@ -24,7 +24,7 @@ internal partial class NetworkBToken : Network
 
 
     internal BlockMessageBToken()
-      : base([])
+      : base(0)
     { }
 
     internal override Task Run(Peer peer)

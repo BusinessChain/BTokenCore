@@ -19,7 +19,7 @@ internal partial class NetworkBitcoin : Network
       MessagesByCommand.Add(VerAckMessage.Command, new VerAckMessageBitcoin());
       MessagesByCommand.Add(NotFoundMessage.Command, new NotFoundMessage());
       MessagesByCommand.Add(GetDataMessage.Command, new GetDataMessage());
-      MessagesByCommand.Add(BlockMessage.Command, new BlockMessage(BufferReceive));
+      MessagesByCommand.Add(BlockMessage.Command, new BlockMessage(network.Blockchain.SizeBlockMax));
     }
 
     internal override bool CanDeliverBlock(Header header)
