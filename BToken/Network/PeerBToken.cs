@@ -139,16 +139,19 @@ internal partial class NetworkBToken : Network
 
         if (indexPeer >= 0)
         {
-          (uint Start, uint End) range = (
-            (uint)(((ulong)indexPeer << 32) / (ulong)countPeers),
-            (uint)(((ulong)(indexPeer + 1) << 32) / (ulong)countPeers - 1));
+          (uint Start, uint End) range = RangeTXMessage.RANGE_WHOLE;
+
+          if (countPeers > 2)
+            range = (
+              (uint)(((ulong)indexPeer << 32) / (ulong)countPeers),
+              (uint)(((ulong)(indexPeer + 2) << 32) / (ulong)countPeers - 1));
 
           if (range != RangeTXSent)
           {
             await RangeTXMessage.SendRangeTX(this, range);
             RangeTXSent = range;
 
-            double shareRange = (range.End - range.Start + 1.0) / (1UL << 32);
+            double shareRange = ((uint)(range.End - range.Start) + 1.0) / (1UL << 32);
 
             MessagesByCommand[TXMessage.Command].DOSMonitor.SetLimits(
               (int)(TXMessage.MAX_LEVEL_DOS * shareRange),

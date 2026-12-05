@@ -21,7 +21,10 @@ internal partial class NetworkBToken : Network
     {
       uint position = BitConverter.ToUInt32(hash, 0);
 
-      return range.Start <= position && position <= range.End;
+      if (range.Start <= range.End)
+        return range.Start <= position && position <= range.End;
+
+      return range.Start <= position || position <= range.End;
     }
 
     internal static async Task SendRangeTX(Peer peer, (uint Start, uint End) range)
