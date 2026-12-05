@@ -4,7 +4,7 @@ internal partial class NetworkBToken : Network
 {
   class BlockMessageBToken : BlockMessage
   {
-    HashSet<byte[]> HashesAccountsReceived = new(new EqualityComparerByteArray());
+    Dictionary<byte[], int> IndexesEndSegmentReceived = new(new EqualityComparerByteArray());
     HashSet<byte[]> HashesBlocksCompactReceived = new(new EqualityComparerByteArray());
 
 
@@ -14,11 +14,13 @@ internal partial class NetworkBToken : Network
 
     internal void RefundInventoryTokenReceived(Inventory inventory)
     {
-      HashSet<byte[]> hashesReceived = inventory.Type == Inventory.InventoryType.MSG_SEGMENT_SWEEP
-        ? HashesAccountsReceived
-        : HashesBlocksCompactReceived;
+      if (HashesBlocksCompactReceived.Add(inventory.Hash))
+        DOSMonitorRequests.Decrement(1);
+    }
 
-      if (hashesReceived.Add(inventory.Hash))
+    internal void RefundPartSegmentReceived(byte[] hashBlock, int indexStart, int indexEnd)
+    {
+      if (GetSegmentPartMessage.RefundPartSegment(IndexesEndSegmentReceived, hashBlock, indexStart, indexEnd))
         DOSMonitorRequests.Decrement(1);
     }
 
@@ -36,35 +38,40 @@ internal partial class NetworkBToken : Network
           : null);
 
       if (inventoryBlocksCompact != null)
-        return await RequestInventoryToken(peerBToken, inventoryBlocksCompact, Peer.StateProtocol.BlocksCompactDownload, BlocksCompactMessage.Command);
+      {
+        NetworkMessage messageResponse = peer.MessagesByCommand[BlocksCompactMessage.Command];
+        messageResponse.Payload = new byte[messageResponse.LengthPayloadMax];
+
+        SetInventoryRequested(peerBToken, inventoryBlocksCompact, Peer.StateProtocol.BlocksCompactDownload);
+
+        await SendInventories(peer, GetDataMessage.Command, [inventoryBlocksCompact]);
+
+        return true;
+      }
 
       if (await base.TryRequestItemNext(peer))
         return true;
 
-      Inventory inventoryAccountsMissing = await blockchainBToken.RunLocked(() =>
-        blockchainBToken.FetchHeaderSweepMissingNext(h => !peer.HashesRefused.Contains(h.Hash)) is Header headerSweep
-          ? new Inventory(Inventory.InventoryType.MSG_SEGMENT_SWEEP, headerSweep.Hash)
-          : null);
+      (Header headerSweep, int indexStart) = await blockchainBToken.RunLocked(() =>
+        blockchainBToken.FetchPartSweepMissingNext(peer.GetIP(), h => !peer.HashesRefused.Contains(h.Hash)));
 
-      if (inventoryAccountsMissing == null)
+      if (headerSweep == null)
         return false;
 
-      return await RequestInventoryToken(peerBToken, inventoryAccountsMissing, Peer.StateProtocol.AccountsDownload, AccountsMessage.CommandSegment);
+      SetInventoryRequested(peerBToken, new Inventory(Inventory.InventoryType.MSG_SEGMENT_SWEEP, headerSweep.Hash), Peer.StateProtocol.AccountsDownload);
+      peerBToken.IndexSegmentRequested = indexStart;
+
+      await GetSegmentPartMessage.SendGetSegmentPart(peer, headerSweep.Hash, indexStart);
+
+      return true;
     }
 
-    async Task<bool> RequestInventoryToken(PeerBToken peer, Inventory inventory, Peer.StateProtocol state, string commandResponse)
+    void SetInventoryRequested(PeerBToken peer, Inventory inventory, Peer.StateProtocol state)
     {
-      NetworkMessage messageResponse = peer.MessagesByCommand[commandResponse];
-      messageResponse.Payload = new byte[messageResponse.LengthPayloadMax];
-
       peer.InventoryRequested = inventory;
 
       TimeRequest = DateTime.UtcNow;
       peer.StateCurrent = state;
-
-      await SendInventories(peer, GetDataMessage.Command, [inventory]);
-
-      return true;
     }
   }
 }

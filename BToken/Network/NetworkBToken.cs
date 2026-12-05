@@ -12,6 +12,8 @@ internal partial class NetworkBToken : Network
   const int COUNT_MAX_SEGMENTS_SENT = 8;
   SemaphoreSlim SemaphoreSegmentsSent = new(COUNT_MAX_SEGMENTS_SENT);
 
+  const int COUNT_BYTES_MAX_PART = BlockchainBToken.SIZE_BLOCK_MAX - AccountsMessage.LENGTH_HEADER;
+
 
   internal NetworkBToken(
     BlockchainBToken blockchain,

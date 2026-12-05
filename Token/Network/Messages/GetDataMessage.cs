@@ -72,7 +72,7 @@ internal partial class Network
           else
             await SendInventories(peer, NotFoundMessage.Command, [inventory]);
         }
-        else if (inventory.Type == Inventory.InventoryType.MSG_SEGMENT_SWEEP || inventory.Type == Inventory.InventoryType.MSG_BLOCKS_COMPACT)
+        else if (inventory.Type == Inventory.InventoryType.MSG_BLOCKS_COMPACT)
           await ServeInventoryToken(peer, inventory);
       }
 

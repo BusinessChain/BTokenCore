@@ -21,7 +21,7 @@ internal abstract partial class Network
   HashSet<string> IPsHandshakeOutbound = new();
   protected HashSet<byte[]> HashesOwn = new(new EqualityComparerByteArray());
 
-  HashSet<string> IPAddresses = new();
+  protected HashSet<string> IPAddresses = new();
   const int COUNT_MAX_IP_ADDRESSES = 10_000;
 
   const int COUNT_PEERS_PROTECTED_PER_CRITERION = 4;

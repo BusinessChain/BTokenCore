@@ -7,7 +7,7 @@ internal partial class BlockchainBToken : Blockchain
 {
   internal byte[] IDToken;
 
-  const int SIZE_BLOCK_MAX = 1 << 20;
+  internal const int SIZE_BLOCK_MAX = 1 << 20;
 
   const long COUNT_BYTES_MAX_POOL = 100 * SIZE_BLOCK_MAX;
 
@@ -195,14 +195,14 @@ internal partial class BlockchainBToken : Blockchain
     return [.. VarInt.GetBytes(blocksCompact.Count), .. blocksCompact.SelectMany(c => c)];
   }
 
-  internal Header FetchHeaderSweepMissingNext(Func<Header, bool> canSupplierDeliver)
+  internal (Header header, int indexStart) FetchPartSweepMissingNext(string iPPeer, Func<Header, bool> canSupplierDeliver)
   {
-    return Synchronizer.FetchHeaderSweepMissingNext(canSupplierDeliver);
+    return Synchronizer.FetchPartSweepMissingNext(iPPeer, canSupplierDeliver);
   }
 
-  internal void AddSegmentDownload(byte[] hashBlock, byte[] buffer, int length)
+  internal bool TryAddPartSweep(byte[] hashBlock, int indexStart, int lengthSegment, byte[] buffer, int indexBuffer, int countBytes, string iPPeer)
   {
-    Synchronizer.AddSegmentDownload(hashBlock, buffer, length);
+    return Synchronizer.TryAddPartSweep(hashBlock, indexStart, lengthSegment, buffer, indexBuffer, countBytes, iPPeer);
   }
 
   internal void AddTX(TX tX, string iPPeerRelaying)

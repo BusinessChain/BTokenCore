@@ -8,7 +8,7 @@ internal abstract partial class Blockchain
   internal const string NAME_FIELD_ID = "_id";
   protected const string NAME_FIELD_BLOCK_BYTES = "blockBytes";
   const string NAME_FIELD_TXS_WALLET = "tXsWallet";
-  const int SECONDS_DELAY_REQUEST_HEDGED = 5;
+  protected const int SECONDS_DELAY_REQUEST_HEDGED = 5;
   internal const int BITCOIN_REORG_MARGIN = 6;
   const int COUNT_HEADERS_SNAPSHOT_MIN = 10;
 

@@ -12,6 +12,7 @@ internal partial class NetworkBToken : Network
     internal byte[] HashBlockAnnounced;
 
     internal Inventory InventoryRequested;
+    internal int IndexSegmentRequested;
 
     internal Dictionary<byte[], DateTime> HashesTXRequested = new(new EqualityComparerByteArray());
 
@@ -38,6 +39,7 @@ internal partial class NetworkBToken : Network
       BlockchainBToken = network.BlockchainBToken;
 
       MessagesByCommand.Add(AccountsMessage.CommandSegment, new AccountsMessage());
+      MessagesByCommand.Add(GetSegmentPartMessage.Command, new GetSegmentPartMessage());
       MessagesByCommand.Add(BlocksCompactMessage.Command, new BlocksCompactMessage(BlockchainBToken.SizeBlockMax));
       MessagesByCommand.Add(TXMessage.Command, new TXMessageBToken());
       MessagesByCommand.Add(FeeFilterMessage.Command, new FeeFilterMessage());
