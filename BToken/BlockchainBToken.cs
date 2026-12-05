@@ -253,8 +253,11 @@ internal partial class BlockchainBToken : Blockchain
     return TXPool.TXsByHash.ContainsKey(hash);
   }
 
-  internal List<byte[]> GetHashesTXNotInPool(List<byte[]> hashes)
+  internal List<byte[]> GetHashesTXToRequest(List<byte[]> hashes)
   {
+    if (!Synchronizer.IsAccountsAtTip())
+      return new();
+
     return hashes.Where(h => !IsTXInPool(h)).ToList();
   }
 
