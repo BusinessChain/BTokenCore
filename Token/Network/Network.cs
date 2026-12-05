@@ -217,10 +217,18 @@ internal abstract partial class Network
 
         lock (LOCK_Peers)
         {
-          if (Peers.Concat(PeersHandshakeInbound).Select(p => p.GetIP()).Concat(QueueInbound.Select(s => s.GetIP())).Contains(iP))
+          if (Peers.Concat(PeersHandshakeInbound).Any(p => p.GetIP().Equals(iP)))
             throw new ProtocolException("Inbound request rejected.");
 
-          QueueInbound.Add(socketCommunication);
+          int indexQueued = QueueInbound.FindIndex(s => s.GetIP().Equals(iP));
+
+          if (indexQueued < 0)
+            QueueInbound.Add(socketCommunication);
+          else
+          {
+            QueueInbound[indexQueued].Dispose();
+            QueueInbound[indexQueued] = socketCommunication;
+          }
         }
 
         AdmitPeersInbound();
