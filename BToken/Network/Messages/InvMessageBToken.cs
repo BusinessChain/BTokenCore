@@ -10,7 +10,7 @@ internal partial class NetworkBToken : Network
 
       int inventoryCount = VarInt.GetInt(Payload, ref startIndex);
 
-      (uint Start, uint End) rangeTXSent = ((PeerBToken)peer).RangeTXSent;
+      PeerBToken peerBToken = (PeerBToken)peer;
 
       List<byte[]> hashesTX = new();
 
@@ -18,15 +18,21 @@ internal partial class NetworkBToken : Network
       {
         Inventory inventory = Inventory.Parse(Payload, ref startIndex);
 
-        if (inventory.Type == Inventory.InventoryType.MSG_TX && RangeTXMessage.IsHashInRange(inventory.Hash, rangeTXSent))
+        if (inventory.Type != Inventory.InventoryType.MSG_TX)
+          continue;
+
+        lock (peerBToken.HashesTXQueued)
+          peerBToken.HashesTXQueued.Remove(inventory.Hash);
+
+        if (RangeTXMessage.IsHashInRange(inventory.Hash, peerBToken.RangeTXSent))
           hashesTX.Add(inventory.Hash);
       }
 
-      BlockchainBToken blockchainBToken = ((PeerBToken)peer).BlockchainBToken;
+      BlockchainBToken blockchainBToken = peerBToken.BlockchainBToken;
 
       List<byte[]> hashesTXToRequest = await blockchainBToken.RunLocked(() => blockchainBToken.GetHashesTXToRequest(hashesTX));
 
-      await ((PeerBToken)peer).RequestTXs(hashesTXToRequest);
+      await peerBToken.RequestTXs(hashesTXToRequest);
     }
   }
 }

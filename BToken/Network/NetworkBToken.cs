@@ -134,10 +134,16 @@ internal partial class NetworkBToken : Network
 
   void QueueTXForRelay(TX tX)
   {
+    List<PeerBToken> peersAnnouncing = new();
+
+    lock (LOCK_DownloadsTX)
+      if (DownloadsTX.TryGetValue(tX.Hash, out DownloadTX downloadTX))
+        peersAnnouncing.AddRange(downloadTX.Announcers.Select(a => a.Peer));
+
     lock (LOCK_Peers)
       foreach (PeerBToken peer in Peers)
       {
-        if (!RangeTXMessage.IsHashInRange(tX.Hash, peer.RangeTXReceived))
+        if (!RangeTXMessage.IsHashInRange(tX.Hash, peer.RangeTXReceived) || peersAnnouncing.Contains(peer))
           continue;
 
         lock (peer.HashesTXRequested)
