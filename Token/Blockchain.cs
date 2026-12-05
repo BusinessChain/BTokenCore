@@ -469,6 +469,11 @@ internal abstract partial class Blockchain
         : null);
   }
 
+  internal bool IsBlockMissing(Header header)
+  {
+    return ChainRoot.FindInTree(chain => chain.GetHeadersBlockMissing(header.Height).Contains(header) ? chain : null) != null;
+  }
+
   protected static Header FetchHeaderMissingNext(
     IEnumerable<Header> headersMissing,
     Dictionary<byte[], (Header header, DateTime timeRequestLast)> headersAwaited,

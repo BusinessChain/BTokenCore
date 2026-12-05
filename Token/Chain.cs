@@ -262,7 +262,7 @@ internal partial class Blockchain
         canSupplierDeliverBlock);
     }
 
-    IEnumerable<Header> GetHeadersBlockMissing(int heightTarget)
+    internal IEnumerable<Header> GetHeadersBlockMissing(int heightTarget)
     {
       int heightBlockNext = HeaderTipBlockchain != null
         ? HeaderTipBlockchain.Height + 1 : HeaderRoot.Height;

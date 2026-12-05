@@ -10,6 +10,8 @@ internal partial class NetworkBToken : Network
       internal DateTime TimeStart;
     }
 
+    const int COUNT_MAX_DOWNLOADERS_INBOUND = 8;
+
     SlotRequested SlotSegmentRequested = new();
     SlotRequested SlotBlockRequested = new();
     double RatePart;
@@ -171,12 +173,27 @@ internal partial class NetworkBToken : Network
 
       bool isItemWanted = InventoryItem?.Type == Inventory.InventoryType.MSG_BLOCKS_COMPACT
         ? HeaderItem == headerBlocksCompact
-        : InventoryItem != null && peer.CanDeliverBlock(HeaderItem);
+        : InventoryItem != null && peer.CanDeliverBlock(HeaderItem) && blockchainBToken.IsBlockMissing(HeaderItem);
 
       if (isItemWanted)
         return;
 
-      HeaderItem = headerBlocksCompact ?? blockchainBToken.FetchHeaderBlockMissingNext(peer.CanDeliverBlock);
+      NetworkBToken network = (NetworkBToken)peer.Network;
+
+      Func<Header, bool> canDeliverBlock = peer.Connection == Peer.ConnectionType.OUTBOUND
+        ? peer.CanDeliverBlock
+        : h =>
+        {
+          if (!peer.CanDeliverBlock(h))
+            return false;
+
+          lock (network.LOCK_Peers)
+            return network.Peers.Count(p => p != peer
+              && p.Connection == Peer.ConnectionType.INBOUND
+              && ((BlockMessageBToken)p.MessagesByCommand[Command]).HeaderItem == h) < COUNT_MAX_DOWNLOADERS_INBOUND;
+        };
+
+      HeaderItem = headerBlocksCompact ?? blockchainBToken.FetchHeaderBlockMissingNext(canDeliverBlock);
 
       InventoryItem = HeaderItem == null
         ? null
