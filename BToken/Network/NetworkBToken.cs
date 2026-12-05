@@ -193,6 +193,17 @@ internal partial class NetworkBToken : Network
         }
   }
 
+  void DisconnectPeers(List<string> iPs)
+  {
+    lock (LOCK_Peers)
+    {
+      IPAddresses.ExceptWith(iPs);
+
+      foreach (Peer peer in Peers.Where(p => iPs.Contains(p.GetIP())).ToList())
+        peer.Dispose();
+    }
+  }
+
   protected override void RemovePeer(Peer peer)
   {
     base.RemovePeer(peer);

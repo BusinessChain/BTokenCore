@@ -33,6 +33,8 @@ internal partial class BlockchainBToken : Blockchain
   Header HeaderBlockNewest;
   byte[] BlockNewest;
 
+  Dictionary<Header, ItemPartial> BlocksPartial = new();
+
   internal Miner MinerBToken;
 
 
@@ -214,9 +216,55 @@ internal partial class BlockchainBToken : Blockchain
     return Synchronizer.FetchPartSweepMissingNext(iPPeer, canSupplierDeliver);
   }
 
-  internal bool TryAddPartSweep(byte[] hashBlock, int indexStart, int lengthSegment, byte[] buffer, int indexBuffer, int countBytes, string iPPeer)
+  internal List<string> TryAddPartSweep(byte[] hashBlock, int indexStart, int lengthSegment, byte[] buffer, int indexBuffer, int countBytes, string iPPeer)
   {
     return Synchronizer.TryAddPartSweep(hashBlock, indexStart, lengthSegment, buffer, indexBuffer, countBytes, iPPeer);
+  }
+
+  internal bool CanPeerFetchBlock(Header header, string iPPeer)
+  {
+    return !BlocksPartial.TryGetValue(header, out ItemPartial blockPartial) || blockPartial.CanPeerFetch(iPPeer, isPeerPreferred: true);
+  }
+
+  internal int FetchPartBlock(Header header, string iPPeer)
+  {
+    foreach (Header headerPartial in BlocksPartial.Keys.Where(h => !IsBlockMissing(h)).ToList())
+      BlocksPartial.Remove(headerPartial);
+
+    if (!BlocksPartial.TryGetValue(header, out ItemPartial blockPartial))
+      BlocksPartial.Add(header, blockPartial = new ItemPartial { Header = header });
+
+    return blockPartial.Fetch(iPPeer);
+  }
+
+  internal bool TryAddPartBlock(Header header, int indexStart, int lengthBlock, byte[] buffer, int indexBuffer, int countBytes, string iPPeer, out List<string> iPsCulprit)
+  {
+    iPsCulprit = [];
+
+    if (!BlocksPartial.TryGetValue(header, out ItemPartial blockPartial)
+      || !blockPartial.TryAddPart(indexStart, lengthBlock, buffer, indexBuffer, countBytes, iPPeer)
+      || !blockPartial.IsComplete())
+      return false;
+
+    bool isBlockValid = blockPartial.TryFinish(
+      bufferBlock =>
+      {
+        try
+        {
+          ReceiveBlock(new Block(bufferBlock) { Header = header });
+          return true;
+        }
+        catch (ProtocolException)
+        {
+          return false;
+        }
+      },
+      out iPsCulprit);
+
+    if (isBlockValid)
+      BlocksPartial.Remove(header);
+
+    return isBlockValid;
   }
 
   internal void AddTX(TX tX, string iPPeerRelaying)

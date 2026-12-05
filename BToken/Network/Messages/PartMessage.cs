@@ -73,22 +73,20 @@ internal partial class NetworkBToken : Network
 
       DOSMonitor.Decrement(1);
 
-      if (inventory.Type != Inventory.InventoryType.MSG_SEGMENT_SWEEP)
+      if (inventory.Type == Inventory.InventoryType.MSG_BLOCKS_COMPACT)
+        await blockMessage.AddPartBlocksCompact(peerBToken, lengthItem, Payload, index, countBytes);
+      else
       {
-        await blockMessage.AddPartItem(peerBToken, lengthItem, Payload, index, countBytes);
-        return;
-      }
+        BlockchainBToken blockchainBToken = peerBToken.BlockchainBToken;
 
-      BlockchainBToken blockchainBToken = peerBToken.BlockchainBToken;
+        List<string> iPsCulprit = inventory.Type == Inventory.InventoryType.MSG_BLOCK
+          ? await blockMessage.AddPartBlock(peerBToken, indexStart, lengthItem, Payload, index, countBytes)
+          : await blockchainBToken.RunLocked(() => blockchainBToken.TryAddPartSweep(inventory.Hash, indexStart, lengthItem, Payload, index, countBytes, peer.GetIP()));
 
-      if (!await blockchainBToken.RunLocked(() => blockchainBToken.TryAddPartSweep(inventory.Hash, indexStart, lengthItem, Payload, index, countBytes, peer.GetIP())))
-      {
-        NetworkBToken network = (NetworkBToken)peer.Network;
+        ((NetworkBToken)peer.Network).DisconnectPeers(iPsCulprit);
 
-        lock (network.LOCK_Peers)
-          network.IPAddresses.Remove(peer.GetIP());
-
-        throw new ProtocolException($"Segment for block {inventory.Hash.ToHexString()} does not match its HashAccounts.");
+        if (iPsCulprit.Contains(peer.GetIP()))
+          return;
       }
 
       await blockMessage.RequestBlockNext(peer);

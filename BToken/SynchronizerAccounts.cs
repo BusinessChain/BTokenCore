@@ -6,24 +6,12 @@ internal partial class BlockchainBToken : Blockchain
 {
   protected class SynchronizerAccounts
   {
-    class SweepPartial
-    {
-      internal Header Header;
-      internal byte[] Segment;
-      internal int LengthSegment;
-      internal int IndexEnd;
-      internal HashSet<string> IPsPeers = new();
-      internal bool IsSinglePeer;
-      internal string IPPeerSingle;
-      internal DateTime TimeRequestLast;
-    }
-
     BlockchainBToken Blockchain;
 
     Header HeaderAccountsReplayed;
 
     (byte[] segment, Header header)[] SweepsDownload = new (byte[], Header)[COUNT_SEGMENTS];
-    SweepPartial[] SweepsPartial = new SweepPartial[COUNT_SEGMENTS];
+    ItemPartial[] SweepsPartial = new ItemPartial[COUNT_SEGMENTS];
     Dictionary<byte[], (Header header, DateTime timeRequestLast)> HeadersSweepAwaited = new(new EqualityComparerByteArray());
     HashSet<string> IPsPeersProven = new();
 
@@ -109,30 +97,16 @@ internal partial class BlockchainBToken : Blockchain
       int indexSegment = header.Height % COUNT_SEGMENTS;
 
       if (SweepsPartial[indexSegment]?.Header != header)
-        SweepsPartial[indexSegment] = new SweepPartial { Header = header };
+        SweepsPartial[indexSegment] = new ItemPartial { Header = header };
 
-      SweepPartial sweep = SweepsPartial[indexSegment];
-
-      if (sweep.IsSinglePeer && sweep.IPPeerSingle != iPPeer)
-        sweep = SweepsPartial[indexSegment] = new SweepPartial { Header = header, IsSinglePeer = true, IPPeerSingle = iPPeer };
-
-      sweep.TimeRequestLast = DateTime.UtcNow;
-
-      return (header, sweep.IndexEnd);
+      return (header, SweepsPartial[indexSegment].Fetch(iPPeer));
     }
 
     bool CanPeerFetchSweep(Header header, string iPPeer)
     {
-      SweepPartial sweep = SweepsPartial[header.Height % COUNT_SEGMENTS];
+      ItemPartial sweep = SweepsPartial[header.Height % COUNT_SEGMENTS];
 
-      if (sweep?.Header != header || !sweep.IsSinglePeer || sweep.IPPeerSingle == iPPeer)
-        return true;
-
-      TimeSpan timeIdle = DateTime.UtcNow - sweep.TimeRequestLast;
-
-      return sweep.IPPeerSingle == null
-        ? IPsPeersProven.Contains(iPPeer) || timeIdle >= TimeSpan.FromSeconds(SECONDS_DELAY_REQUEST_HEDGED)
-        : timeIdle >= TimeSpan.FromSeconds(Network.TIMEOUT_REQUEST_SECONDS);
+      return sweep?.Header != header || sweep.CanPeerFetch(iPPeer, IPsPeersProven.Contains(iPPeer));
     }
 
     bool IsWindowStoredForAccountsExchange()
@@ -149,61 +123,41 @@ internal partial class BlockchainBToken : Blockchain
           yield return header;
     }
 
-    internal bool TryAddPartSweep(byte[] hashBlock, int indexStart, int lengthSegment, byte[] buffer, int indexBuffer, int countBytes, string iPPeer)
+    internal List<string> TryAddPartSweep(byte[] hashBlock, int indexStart, int lengthSegment, byte[] buffer, int indexBuffer, int countBytes, string iPPeer)
     {
       if (Blockchain.Accounts.Exists()
         || !Blockchain.ChainRoot.TryGetHeader(hashBlock, out Header header)
         || header.Height > Blockchain.ChainRoot.HeaderTipBlockchain.Height)
-        return true;
+        return [];
 
       int indexSegment = header.Height % COUNT_SEGMENTS;
-      SweepPartial sweep = SweepsPartial[indexSegment];
+      ItemPartial sweep = SweepsPartial[indexSegment];
 
-      if (sweep?.Header != header || indexStart != sweep.IndexEnd || sweep.IsSinglePeer && sweep.IPPeerSingle != iPPeer)
-        return true;
+      if (sweep?.Header != header || !sweep.TryAddPart(indexStart, lengthSegment, buffer, indexBuffer, countBytes, iPPeer))
+        return [];
 
       HeadersSweepAwaited.Remove(hashBlock);
 
-      sweep.IPsPeers.Add(iPPeer);
+      if (!sweep.IsComplete())
+        return [];
 
-      if (indexStart == 0)
+      if (!sweep.TryFinish(segment => SHA256.HashData(segment).IsAllBytesEqual(((HeaderBToken)header).HashAccounts), out List<string> iPsCulprit))
+        return iPsCulprit;
+
+      IPsPeersProven.UnionWith(sweep.GetIPsPeers());
+      SweepsPartial[indexSegment] = null;
+
+      if (!DatabaseAccounts.IsSegmentValid(sweep.Buffer, indexSegment))
       {
-        sweep.Segment = [];
-        sweep.LengthSegment = lengthSegment;
+        Blockchain.RejectBlock(header, new ProtocolException($"Segment {indexSegment} committed by block {header.Hash.ToHexString()} is invalid."));
+        Blockchain.UpdateTipBlockchain(Blockchain.ChainRoot);
+        return iPsCulprit;
       }
 
-      if (lengthSegment == sweep.LengthSegment)
-      {
-        sweep.Segment = sweep.Segment.WriteGrowing(indexStart, buffer, indexBuffer, countBytes, lengthSegment);
-        sweep.IndexEnd += countBytes;
+      SweepsDownload[indexSegment] = (sweep.Buffer, header);
 
-        if (sweep.IndexEnd < lengthSegment)
-          return true;
-
-        if (SHA256.HashData(sweep.Segment).IsAllBytesEqual(((HeaderBToken)header).HashAccounts))
-        {
-          IPsPeersProven.UnionWith(sweep.IPsPeers);
-          SweepsPartial[indexSegment] = null;
-
-          if (!DatabaseAccounts.IsSegmentValid(sweep.Segment, indexSegment))
-          {
-            Blockchain.RejectBlock(header, new ProtocolException($"Segment {indexSegment} committed by block {header.Hash.ToHexString()} is invalid."));
-            Blockchain.UpdateTipBlockchain(Blockchain.ChainRoot);
-            return true;
-          }
-
-          SweepsDownload[indexSegment] = (sweep.Segment, header);
-
-          TryInstallSweeps();
-          return true;
-        }
-      }
-
-      bool isPeerCulprit = sweep.IPsPeers.Count == 1;
-
-      SweepsPartial[indexSegment] = new SweepPartial { Header = header, IsSinglePeer = !isPeerCulprit, TimeRequestLast = DateTime.UtcNow };
-
-      return !isPeerCulprit;
+      TryInstallSweeps();
+      return iPsCulprit;
     }
 
     void TryInstallSweeps()

@@ -70,7 +70,18 @@ internal partial class NetworkBToken : Network
         SecondsRoundTripPart = secondsPart;
     }
 
-    internal async Task AddPartItem(PeerBToken peer, int lengthItem, byte[] buffer, int indexBuffer, int countBytes)
+    internal async Task<List<string>> AddPartBlock(PeerBToken peer, int indexStart, int lengthBlock, byte[] buffer, int indexBuffer, int countBytes)
+    {
+      BlockchainBToken blockchainBToken = peer.BlockchainBToken;
+      List<string> iPsCulprit = null;
+
+      if (await blockchainBToken.RunLocked(() => blockchainBToken.TryAddPartBlock(HeaderItem, indexStart, lengthBlock, buffer, indexBuffer, countBytes, peer.GetIP(), out iPsCulprit)))
+        TimeDeliveredLast = DateTime.UtcNow;
+
+      return iPsCulprit;
+    }
+
+    internal async Task AddPartBlocksCompact(PeerBToken peer, int lengthItem, byte[] buffer, int indexBuffer, int countBytes)
     {
       if (IndexItem == 0)
       {
@@ -79,34 +90,22 @@ internal partial class NetworkBToken : Network
       }
 
       if (LengthItem != lengthItem)
-        IndexItem = 0;
-      else
       {
-        BufferItem = BufferItem.WriteGrowing(IndexItem, buffer, indexBuffer, countBytes, LengthItem);
-        IndexItem += countBytes;
-
-        if (IndexItem == lengthItem)
-        {
-          BlockchainBToken blockchainBToken = peer.BlockchainBToken;
-
-          if (InventoryItem.Type == Inventory.InventoryType.MSG_BLOCK)
-          {
-            Block block = new(BufferItem) { Header = HeaderItem };
-
-            await blockchainBToken.RunLocked(() => blockchainBToken.ReceiveBlock(block));
-
-            TimeDeliveredLast = DateTime.UtcNow;
-          }
-          else
-            await InsertBlocksCompact(blockchainBToken);
-
-          InventoryItem = null;
-          BufferItem = null;
-          IndexItem = 0;
-        }
+        IndexItem = 0;
+        return;
       }
 
-      await RequestBlockNext(peer);
+      BufferItem = BufferItem.WriteGrowing(IndexItem, buffer, indexBuffer, countBytes, LengthItem);
+      IndexItem += countBytes;
+
+      if (IndexItem < lengthItem)
+        return;
+
+      await InsertBlocksCompact(peer.BlockchainBToken);
+
+      InventoryItem = null;
+      BufferItem = null;
+      IndexItem = 0;
     }
 
     async Task InsertBlocksCompact(BlockchainBToken blockchainBToken)
@@ -137,9 +136,9 @@ internal partial class NetworkBToken : Network
       PeerBToken peerBToken = (PeerBToken)peer;
       BlockchainBToken blockchainBToken = peerBToken.BlockchainBToken;
 
-      await blockchainBToken.RunLocked(() => FetchItemBlockNext(peerBToken));
+      int indexStartItem = await blockchainBToken.RunLocked(() => FetchItemBlockNext(peerBToken));
 
-      if (InventoryItem != null && await TryRequestPart(peerBToken, InventoryItem, IndexItem))
+      if (InventoryItem != null && await TryRequestPart(peerBToken, InventoryItem, indexStartItem))
         return true;
 
       if (peer.Connection == Peer.ConnectionType.INBOUND
@@ -163,35 +162,41 @@ internal partial class NetworkBToken : Network
       return await TryRequestPart(peerBToken, new Inventory(Inventory.InventoryType.MSG_SEGMENT_SWEEP, headerSweep.Hash), indexStart);
     }
 
-    void FetchItemBlockNext(PeerBToken peer)
+    int FetchItemBlockNext(PeerBToken peer)
     {
       BlockchainBToken blockchainBToken = peer.BlockchainBToken;
+      string iPPeer = peer.GetIP();
 
       Header headerBlocksCompact = peer.Connection == Peer.ConnectionType.OUTBOUND
         ? blockchainBToken.FetchHeaderBlockCompactNext(h => !peer.HashesRefused.Contains(h.Hash))
         : null;
 
-      bool isItemWanted = InventoryItem?.Type == Inventory.InventoryType.MSG_BLOCKS_COMPACT
-        ? HeaderItem == headerBlocksCompact
-        : InventoryItem != null && peer.CanDeliverBlock(HeaderItem) && blockchainBToken.IsBlockMissing(HeaderItem);
-
-      if (isItemWanted)
-        return;
+      if (InventoryItem?.Type == Inventory.InventoryType.MSG_BLOCKS_COMPACT)
+      {
+        if (HeaderItem == headerBlocksCompact)
+          return IndexItem;
+      }
+      else if (InventoryItem != null
+        && peer.CanDeliverBlock(HeaderItem)
+        && blockchainBToken.IsBlockMissing(HeaderItem)
+        && blockchainBToken.CanPeerFetchBlock(HeaderItem, iPPeer))
+        return blockchainBToken.FetchPartBlock(HeaderItem, iPPeer);
 
       NetworkBToken network = (NetworkBToken)peer.Network;
 
-      Func<Header, bool> canDeliverBlock = peer.Connection == Peer.ConnectionType.OUTBOUND
-        ? peer.CanDeliverBlock
-        : h =>
-        {
-          if (!peer.CanDeliverBlock(h))
-            return false;
+      Func<Header, bool> canDeliverBlock = h =>
+      {
+        if (!peer.CanDeliverBlock(h) || !blockchainBToken.CanPeerFetchBlock(h, iPPeer))
+          return false;
 
-          lock (network.LOCK_Peers)
-            return network.Peers.Count(p => p != peer
-              && p.Connection == Peer.ConnectionType.INBOUND
-              && ((BlockMessageBToken)p.MessagesByCommand[Command]).HeaderItem == h) < COUNT_MAX_DOWNLOADERS_INBOUND;
-        };
+        if (peer.Connection == Peer.ConnectionType.OUTBOUND)
+          return true;
+
+        lock (network.LOCK_Peers)
+          return network.Peers.Count(p => p != peer
+            && p.Connection == Peer.ConnectionType.INBOUND
+            && ((BlockMessageBToken)p.MessagesByCommand[Command]).HeaderItem == h) < COUNT_MAX_DOWNLOADERS_INBOUND;
+      };
 
       HeaderItem = headerBlocksCompact ?? blockchainBToken.FetchHeaderBlockMissingNext(canDeliverBlock);
 
@@ -201,6 +206,8 @@ internal partial class NetworkBToken : Network
 
       BufferItem = null;
       IndexItem = 0;
+
+      return InventoryItem?.Type == Inventory.InventoryType.MSG_BLOCK ? blockchainBToken.FetchPartBlock(HeaderItem, iPPeer) : 0;
     }
 
     int GetCountBytesPart(Inventory inventory)

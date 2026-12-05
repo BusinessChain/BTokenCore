@@ -279,7 +279,7 @@ internal abstract partial class Blockchain
     (Header header, DateTime timeRequestLast) itemAwaited = default;
 
     Chain chainAwaiting = ChainRoot.FindInTree(chain =>
-      chain.HeadersAwaitingBlock.Remove(blockReceived.Header.Hash, out itemAwaited) ? chain : null);
+      chain.HeadersAwaitingBlock.TryGetValue(blockReceived.Header.Hash, out itemAwaited) ? chain : null);
 
     if (chainAwaiting == null)
       return;
@@ -292,6 +292,7 @@ internal abstract partial class Blockchain
     };
 
     Parser.ParseBlock(block, verifySignatures: true);
+    chainAwaiting.HeadersAwaitingBlock.Remove(headerAwaited.Hash);
     chainAwaiting.BlocksQueued.Add(headerAwaited.Height, block);
 
     UpdateTipBlockchain(chainAwaiting);
