@@ -29,17 +29,25 @@ internal partial class NetworkBToken : Network
       if (inventory.Type == Inventory.InventoryType.MSG_TX)
       {
         startIndex = startIndexInventories;
-        bool isRequestAnswered = false;
+        List<byte[]> hashesTXAnswered = new();
 
         Dictionary<byte[], DateTime> hashesTXRequested = ((PeerBToken)peer).HashesTXRequested;
 
         lock (hashesTXRequested)
           for (int i = 0; i < inventoryCount; i++)
-            if (hashesTXRequested.Remove(Inventory.Parse(Payload, ref startIndex).Hash))
-              isRequestAnswered = true;
+          {
+            byte[] hashTX = Inventory.Parse(Payload, ref startIndex).Hash;
 
-        if (isRequestAnswered)
+            if (hashesTXRequested.Remove(hashTX))
+              hashesTXAnswered.Add(hashTX);
+          }
+
+        if (hashesTXAnswered.Count > 0)
+        {
           DOSMonitor.Decrement(1);
+
+          ((NetworkBToken)peer.Network).LeaveDownloadsTX((PeerBToken)peer, hashesTXAnswered);
+        }
 
         return;
       }

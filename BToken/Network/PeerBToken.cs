@@ -66,11 +66,50 @@ internal partial class NetworkBToken : Network
       return base.CanDeliverBlock(header) && (isAnnouncedByPeer || hasBlockHadTimeToSpread && Connection == ConnectionType.OUTBOUND);
     }
 
+    internal async Task RequestTXs(List<byte[]> hashesTXAnnounced)
+    {
+      NetworkBToken networkBToken = (NetworkBToken)Network;
+      List<byte[]> hashesTXToRequest = new();
+
+      lock (networkBToken.LOCK_DownloadsTX)
+      {
+        foreach (byte[] hashTX in hashesTXAnnounced)
+        {
+          if (!networkBToken.DownloadsTX.TryGetValue(hashTX, out DownloadTX downloadTX))
+          {
+            downloadTX = new();
+            networkBToken.DownloadsTX.Add(hashTX, downloadTX);
+          }
+
+          if (!downloadTX.Announcers.Any(a => a.Peer == this))
+            downloadTX.Announcers.Add((this, DateTime.UtcNow));
+        }
+
+        foreach (KeyValuePair<byte[], DownloadTX> download in networkBToken.DownloadsTX)
+          if (download.Value.TryRequestFrom(this))
+            hashesTXToRequest.Add(download.Key);
+      }
+
+      if (hashesTXToRequest.Count == 0)
+        return;
+
+      lock (HashesTXRequested)
+        foreach (byte[] hashTX in hashesTXToRequest)
+          HashesTXRequested.TryAdd(hashTX, DateTime.UtcNow);
+
+      await NetworkMessage.SendInventories(
+        this,
+        GetDataMessage.Command,
+        hashesTXToRequest.Select(h => new Inventory(Inventory.InventoryType.MSG_TX, h)).ToList());
+    }
+
     protected override async Task RelayTXs()
     {
       lock (HashesTXRequested)
         if (HashesTXRequested.Values.Any(t => DateTime.UtcNow - t > TimeSpan.FromSeconds(TIMEOUT_REQUEST_SECONDS)))
           throw new ProtocolException($"Peer did not answer a TX request within {TIMEOUT_REQUEST_SECONDS} seconds.");
+
+      await RequestTXs(new());
 
       if (DateTime.UtcNow >= TimeFeeFilterNext)
       {

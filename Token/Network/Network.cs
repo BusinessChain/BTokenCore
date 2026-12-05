@@ -110,6 +110,12 @@ internal abstract partial class Network
     return false;
   }
 
+  protected virtual void RemovePeer(Peer peer)
+  {
+    lock (LOCK_Peers)
+      Peers.Remove(peer);
+  }
+
   protected bool IsItemServable(byte[] hash)
   {
     if (!ConfigurationNetwork.IsClient)

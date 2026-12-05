@@ -164,8 +164,7 @@ internal partial class Network
         Dispose();
         HandshakeCompleted.TrySetCanceled();
 
-        lock (Network.LOCK_Peers)
-          Network.Peers.Remove(this);
+        Network.RemovePeer(this);
       }
     }
 

@@ -20,6 +20,43 @@ internal partial class NetworkBToken : Network
 
   const int COUNT_MAX_BLOCKS_COMPACT = 2000;
 
+  const int SECONDS_DELAY_REQUEST_TX_INBOUND = 2;
+  const int SECONDS_HEDGE_REQUEST_TX = 3;
+
+  object LOCK_DownloadsTX = new();
+  Dictionary<byte[], DownloadTX> DownloadsTX = new(new EqualityComparerByteArray());
+
+  class DownloadTX
+  {
+    internal List<(PeerBToken Peer, DateTime TimeAnnounced)> Announcers = new();
+    internal List<PeerBToken> PeersRequested = new();
+    internal DateTime TimeRequestLast;
+
+    internal bool TryRequestFrom(PeerBToken peer)
+    {
+      if (PeersRequested.Count > 0 && DateTime.UtcNow - TimeRequestLast < TimeSpan.FromSeconds(SECONDS_HEDGE_REQUEST_TX))
+        return false;
+
+      List<(PeerBToken Peer, DateTime TimeAnnounced)> candidates = Announcers
+        .Where(a => !PeersRequested.Contains(a.Peer) && !a.Peer.IsDisposed)
+        .ToList();
+
+      DateTime timeAnnouncedInboundLatest = DateTime.UtcNow.AddSeconds(-SECONDS_DELAY_REQUEST_TX_INBOUND);
+
+      PeerBToken peerCandidate =
+        candidates.FirstOrDefault(a => a.Peer.Connection == Peer.ConnectionType.OUTBOUND).Peer
+        ?? candidates.FirstOrDefault(a => a.TimeAnnounced <= timeAnnouncedInboundLatest).Peer;
+
+      if (peerCandidate != peer)
+        return false;
+
+      PeersRequested.Add(peer);
+      TimeRequestLast = DateTime.UtcNow;
+
+      return true;
+    }
+  }
+
 
   internal NetworkBToken(
     BlockchainBToken blockchain,
@@ -110,6 +147,27 @@ internal partial class NetworkBToken : Network
         lock (peer.HashesTXQueued)
           peer.HashesTXQueued.Add(tX.Hash);
       }
+  }
+
+  void LeaveDownloadsTX(PeerBToken peer, IEnumerable<byte[]> hashesTX)
+  {
+    lock (LOCK_DownloadsTX)
+      foreach (byte[] hashTX in hashesTX.ToList())
+        if (DownloadsTX.TryGetValue(hashTX, out DownloadTX downloadTX))
+        {
+          downloadTX.Announcers.RemoveAll(a => a.Peer == peer);
+          downloadTX.PeersRequested.Remove(peer);
+
+          if (downloadTX.Announcers.Count == 0)
+            DownloadsTX.Remove(hashTX);
+        }
+  }
+
+  protected override void RemovePeer(Peer peer)
+  {
+    base.RemovePeer(peer);
+
+    LeaveDownloadsTX((PeerBToken)peer, DownloadsTX.Keys);
   }
 
   protected override Peer CreatePeer(

@@ -37,6 +37,11 @@ internal partial class NetworkBToken : Network
       }
       catch (ProtocolException)
       { }
+
+      NetworkBToken networkBToken = (NetworkBToken)peer.Network;
+
+      lock (networkBToken.LOCK_DownloadsTX)
+        networkBToken.DownloadsTX.Remove(tX.Hash);
     }
   }
 }

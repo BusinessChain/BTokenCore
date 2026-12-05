@@ -26,17 +26,7 @@ internal partial class NetworkBToken : Network
 
       List<byte[]> hashesTXToRequest = await blockchainBToken.RunLocked(() => blockchainBToken.GetHashesTXToRequest(hashesTX));
 
-      Dictionary<byte[], DateTime> hashesTXRequested = ((PeerBToken)peer).HashesTXRequested;
-
-      lock (hashesTXRequested)
-        foreach (byte[] hashTX in hashesTXToRequest)
-          hashesTXRequested.TryAdd(hashTX, DateTime.UtcNow);
-
-      if (hashesTXToRequest.Count > 0)
-        await SendInventories(
-          peer,
-          GetDataMessage.Command,
-          hashesTXToRequest.Select(h => new Inventory(Inventory.InventoryType.MSG_TX, h)).ToList());
+      await ((PeerBToken)peer).RequestTXs(hashesTXToRequest);
     }
   }
 }
