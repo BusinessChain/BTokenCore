@@ -4,8 +4,9 @@ internal partial class NetworkBToken : Network
 {
   class BlockMessageBToken : BlockMessage
   {
-    Dictionary<byte[], int> IndexesEndSegmentReceived = new(new EqualityComparerByteArray());
     HashSet<byte[]> HashesBlocksCompactReceived = new(new EqualityComparerByteArray());
+
+    bool IsSlotWaitAnnounced;
 
 
     internal BlockMessageBToken(byte[] bufferReceive)
@@ -18,10 +19,33 @@ internal partial class NetworkBToken : Network
         DOSMonitorRequests.Decrement(1);
     }
 
-    internal void RefundPartSegmentReceived(byte[] hashBlock, int indexStart, int indexEnd)
+    internal void DelayRequestSegment(PeerBToken peer, int secondsWait)
     {
-      if (GetSegmentPartMessage.RefundPartSegment(IndexesEndSegmentReceived, hashBlock, indexStart, indexEnd))
-        DOSMonitorRequests.Decrement(1);
+      if (IsSlotWaitAnnounced)
+        throw new ProtocolException($"Received a second {SlotWaitMessage.Command} message for the same segment request.");
+
+      IsSlotWaitAnnounced = true;
+      TimeRequest = TimeRequest.AddSeconds(secondsWait);
+      peer.TimeSlotSegmentStart = DateTime.MinValue;
+    }
+
+    internal void RegisterPartSegmentReceived(PeerBToken peer, int countBytes)
+    {
+      DOSMonitorRequests.Decrement(1);
+
+      DateTime now = DateTime.UtcNow;
+      double secondsPart = (now - TimeRequest).TotalSeconds;
+
+      if (peer.TimeSlotSegmentStart == DateTime.MinValue)
+        peer.TimeSlotSegmentStart = now;
+
+      if (IsSlotWaitAnnounced || secondsPart <= 0)
+        return;
+
+      peer.RateSegment = countBytes / secondsPart;
+
+      if (countBytes <= COUNT_BYTES_PART_FIRST)
+        peer.SecondsRoundTripSegment = secondsPart;
     }
 
     protected override async Task<bool> TryRequestItemNext(Peer peer)
@@ -52,16 +76,42 @@ internal partial class NetworkBToken : Network
       if (await base.TryRequestItemNext(peer))
         return true;
 
+      double secondsSlotLeft = SECONDS_SLOT_SEGMENT - (DateTime.UtcNow - peerBToken.TimeSlotSegmentStart).TotalSeconds;
+      int countBytes = COUNT_BYTES_PART_FIRST;
+
+      if (secondsSlotLeft > 0 && peerBToken.RateSegment > 0)
+      {
+        countBytes = (int)Math.Min(COUNT_BYTES_MAX_PART, peerBToken.RateSegment * (secondsSlotLeft - peerBToken.SecondsRoundTripSegment));
+
+        if (countBytes < COUNT_BYTES_PART_FIRST)
+          return false;
+      }
+
       (Header headerSweep, int indexStart) = await blockchainBToken.RunLocked(() =>
-        blockchainBToken.FetchPartSweepMissingNext(peer.GetIP(), h => !peer.HashesRefused.Contains(h.Hash)));
+      {
+        (Header header, int indexStart) partSlot = peerBToken.HashSegmentSlot == null
+          ? (null, 0)
+          : blockchainBToken.FetchPartSweepMissingNext(peer.GetIP(), h => h.Hash.IsAllBytesEqual(peerBToken.HashSegmentSlot) && !peer.HashesRefused.Contains(h.Hash));
+
+        return partSlot.header != null
+          ? partSlot
+          : blockchainBToken.FetchPartSweepMissingNext(peer.GetIP(), h => !peer.HashesRefused.Contains(h.Hash));
+      });
 
       if (headerSweep == null)
         return false;
 
+      if (secondsSlotLeft <= 0 || !headerSweep.Hash.IsAllBytesEqual(peerBToken.HashSegmentSlot))
+      {
+        countBytes = COUNT_BYTES_PART_FIRST;
+        peerBToken.HashSegmentSlot = headerSweep.Hash;
+        peerBToken.TimeSlotSegmentStart = DateTime.MinValue;
+      }
+
       SetInventoryRequested(peerBToken, new Inventory(Inventory.InventoryType.MSG_SEGMENT_SWEEP, headerSweep.Hash), Peer.StateProtocol.AccountsDownload);
       peerBToken.IndexSegmentRequested = indexStart;
 
-      await GetSegmentPartMessage.SendGetSegmentPart(peer, headerSweep.Hash, indexStart);
+      await GetSegmentPartMessage.SendGetSegmentPart(peer, headerSweep.Hash, indexStart, countBytes);
 
       return true;
     }
@@ -71,6 +121,7 @@ internal partial class NetworkBToken : Network
       peer.InventoryRequested = inventory;
 
       TimeRequest = DateTime.UtcNow;
+      IsSlotWaitAnnounced = false;
       peer.StateCurrent = state;
     }
   }

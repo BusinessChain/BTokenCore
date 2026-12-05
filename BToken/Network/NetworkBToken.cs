@@ -10,9 +10,10 @@ internal partial class NetworkBToken : Network
   ILiteCollection<BsonDocument> SettingsStored;
 
   const int COUNT_MAX_SEGMENTS_SENT = 8;
-  SemaphoreSlim SemaphoreSegmentsSent = new(COUNT_MAX_SEGMENTS_SENT);
+  const int SECONDS_SLOT_SEGMENT = 5;
 
   const int COUNT_BYTES_MAX_PART = BlockchainBToken.SIZE_BLOCK_MAX - AccountsMessage.LENGTH_HEADER;
+  const int COUNT_BYTES_PART_FIRST = 16 * 1024;
 
 
   internal NetworkBToken(
@@ -36,6 +37,7 @@ internal partial class NetworkBToken : Network
       })
   {
     BlockchainBToken = blockchain;
+    BlockchainBToken.OnBlockRolledBack += DropSegmentsSlotRolledBack;
 
     SettingsStored = Node.OpenDatabase("BTokenSettings").GetCollection<BsonDocument>("settingsNetwork");
     ConfigurationNetwork.IsClient = GetIsClientStored() ?? OperatingSystem.IsAndroid();

@@ -14,6 +14,11 @@ internal partial class NetworkBToken : Network
     internal Inventory InventoryRequested;
     internal int IndexSegmentRequested;
 
+    internal byte[] HashSegmentSlot;
+    internal DateTime TimeSlotSegmentStart;
+    internal double RateSegment;
+    internal double SecondsRoundTripSegment;
+
     internal Dictionary<byte[], DateTime> HashesTXRequested = new(new EqualityComparerByteArray());
 
     internal HashSet<byte[]> HashesTXQueued = new(new EqualityComparerByteArray());
@@ -40,6 +45,7 @@ internal partial class NetworkBToken : Network
 
       MessagesByCommand.Add(AccountsMessage.CommandSegment, new AccountsMessage());
       MessagesByCommand.Add(GetSegmentPartMessage.Command, new GetSegmentPartMessage());
+      MessagesByCommand.Add(SlotWaitMessage.Command, new SlotWaitMessage());
       MessagesByCommand.Add(BlocksCompactMessage.Command, new BlocksCompactMessage(BlockchainBToken.SizeBlockMax));
       MessagesByCommand.Add(TXMessage.Command, new TXMessageBToken());
       MessagesByCommand.Add(FeeFilterMessage.Command, new FeeFilterMessage());

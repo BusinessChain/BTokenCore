@@ -28,7 +28,7 @@ internal partial class Network
       if (IsPongPending)
       {
         if (DateTime.UtcNow - TimePingSent > TimeSpan.FromSeconds(TIMEOUT_PONG_SECONDS))
-          peer.SocketCommunication.Dispose();
+          peer.Dispose();
       }
       else if (DateTime.UtcNow - TimePingSent > TimeSpan.FromSeconds(INTERVAL_PING_SECONDS))
       {

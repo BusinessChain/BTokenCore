@@ -58,7 +58,7 @@ internal partial class NetworkBToken : Network
 
       BlockMessageBToken blockMessage = (BlockMessageBToken)peer.MessagesByCommand[BlockMessage.Command];
 
-      blockMessage.RefundPartSegmentReceived(hashBlock, indexStart, indexStart + countBytes);
+      blockMessage.RegisterPartSegmentReceived(peerBToken, countBytes);
 
       DOSMonitor.Decrement(1);
 

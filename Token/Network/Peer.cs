@@ -31,6 +31,7 @@ internal partial class Network
     internal StateProtocol StateCurrent = StateProtocol.Handshake;
 
     internal bool IsDisposed;
+    internal CancellationTokenSource CancellationDisposed = new();
 
     internal DateTime TimeConnected;
 
@@ -103,6 +104,12 @@ internal partial class Network
       return SocketCommunication.GetIP();
     }
 
+    internal void Dispose()
+    {
+      SocketCommunication.Dispose();
+      CancellationDisposed.Cancel();
+    }
+
     async Task StartMessageReceiver()
     {
       try
@@ -136,7 +143,7 @@ internal partial class Network
       finally
       {
         IsDisposed = true;
-        SocketCommunication.Dispose();
+        Dispose();
         HandshakeCompleted.TrySetCanceled();
 
         lock (Network.LOCK_Peers)
@@ -175,10 +182,10 @@ internal partial class Network
                 await blockMessage.RequestBlockNext(this);
               else if (StateCurrent == StateProtocol.HeaderDownload
                 && DateTime.UtcNow - TimeRequestHeaders > TimeSpan.FromSeconds(TIMEOUT_REQUEST_SECONDS))
-                SocketCommunication.Dispose();
+                Dispose();
             }
             else if (DateTime.UtcNow - blockMessage.TimeRequest > TimeSpan.FromSeconds(TIMEOUT_REQUEST_SECONDS))
-              SocketCommunication.Dispose();
+              Dispose();
           }
           finally
           {
@@ -187,7 +194,7 @@ internal partial class Network
         }
         catch
         {
-          SocketCommunication.Dispose();
+          Dispose();
         }
       }
     }

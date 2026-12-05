@@ -54,7 +54,7 @@ internal abstract partial class Network
       CancellationStop.Cancel();
 
       foreach (Peer peer in Peers.ToList())
-        peer.SocketCommunication.Dispose();
+        peer.Dispose();
     }
   }
 
@@ -259,7 +259,7 @@ internal abstract partial class Network
     if (peersEvictable.Count == 0)
       throw new ProtocolException("Inbound request rejected, no inbound peer evictable.");
 
-    peersEvictable[Random.Shared.Next(peersEvictable.Count)].SocketCommunication.Dispose();
+    peersEvictable[Random.Shared.Next(peersEvictable.Count)].Dispose();
   }
 
   async Task StartPeerInbound(Peer peer)
@@ -274,7 +274,7 @@ internal abstract partial class Network
     }
     catch
     {
-      peer.SocketCommunication.Dispose();
+      peer.Dispose();
     }
     finally
     {
