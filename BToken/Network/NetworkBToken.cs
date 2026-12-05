@@ -143,7 +143,13 @@ internal partial class NetworkBToken : Network
     lock (LOCK_Peers)
       foreach (PeerBToken peer in Peers)
       {
-        if (!RangeTXMessage.IsHashInRange(tX.Hash, peer.RangeTXReceived) || peersAnnouncing.Contains(peer))
+        HashSet<byte[]> iDsAccountReceived = peer.IDsAccountReceived;
+
+        bool isTXWanted = iDsAccountReceived == null
+          ? RangeTXMessage.IsHashInRange(tX.Hash, peer.RangeTXReceived)
+          : AccountsMessage.IsTXMatching(tX, iDsAccountReceived);
+
+        if (!isTXWanted || peersAnnouncing.Contains(peer))
           continue;
 
         lock (peer.HashesTXRequested)

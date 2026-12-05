@@ -262,6 +262,11 @@ internal partial class BlockchainBToken : Blockchain
       TimerMining = null;
     }
 
+    internal bool IsMining()
+    {
+      return TimerMining != null;
+    }
+
     internal void SetWithdrawalAuto(byte[] iDAccountTarget, long fee, long level)
     {
       if (level <= 0)

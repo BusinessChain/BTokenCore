@@ -16,7 +16,7 @@ internal partial class BlockchainBToken : Blockchain
   const long SUPPLY_MAX = 2 * BLOCK_REWARD_INITIAL * PERIOD_HALVENING_BLOCK_REWARD;
 
   const int COUNT_BITS_INDEX_SEGMENT = 11;
-  const int COUNT_SEGMENTS = 1 << COUNT_BITS_INDEX_SEGMENT;
+  internal const int COUNT_SEGMENTS = 1 << COUNT_BITS_INDEX_SEGMENT;
   const int COUNT_MAX_BLOCKS_STORED = COUNT_SEGMENTS + BITCOIN_REORG_MARGIN;
 
   Blockchain BlockchainParent;

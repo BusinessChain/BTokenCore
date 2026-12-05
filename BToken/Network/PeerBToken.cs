@@ -31,6 +31,9 @@ internal partial class NetworkBToken : Network
     internal (uint Start, uint End) RangeTXSent = RangeTXMessage.RANGE_WHOLE;
     int SlotOutbound = -1;
 
+    internal HashSet<byte[]> IDsAccountReceived;
+    internal HashSet<byte[]> IDsAccountSent;
+
 
     internal PeerBToken(
       NetworkBToken network,
@@ -46,6 +49,7 @@ internal partial class NetworkBToken : Network
       MessagesByCommand.Add(TXMessage.Command, new TXMessageBToken());
       MessagesByCommand.Add(FeeFilterMessage.Command, new FeeFilterMessage());
       MessagesByCommand.Add(RangeTXMessage.Command, new RangeTXMessage());
+      MessagesByCommand.Add(AccountsMessage.Command, new AccountsMessage());
       MessagesByCommand.Add(HeadersMessage.Command, new HeadersMessageBToken());
       MessagesByCommand.Add(InvMessage.Command, new InvMessageBToken());
       MessagesByCommand.Add(VerAckMessage.Command, new VerAckMessage());
@@ -152,21 +156,36 @@ internal partial class NetworkBToken : Network
 
         if (countPartsCovered > 0)
         {
+          (bool isMining, List<byte[]> iDsAccount) = await BlockchainBToken.RunLocked(() =>
+            (BlockchainBToken.MinerBToken.IsMining(), BlockchainBToken.MinerBToken.Wallet.GetHash160sKey()));
+
           (uint Start, uint End) range = (
             (uint)(((ulong)SlotOutbound << 32) / (ulong)countParts),
             (uint)(((ulong)(SlotOutbound + countPartsCovered) << 32) / (ulong)countParts - 1));
 
-          if (range != RangeTXSent)
+          double shareTX = 0;
+
+          if (isMining && (range != RangeTXSent || IDsAccountSent != null))
           {
             await RangeTXMessage.SendRangeTX(this, range);
             RangeTXSent = range;
+            IDsAccountSent = null;
 
-            double shareRange = ((uint)(range.End - range.Start) + 1.0) / (1UL << 32);
-
-            MessagesByCommand[TXMessage.Command].DOSMonitor.SetLimits(
-              (int)(TXMessage.MAX_LEVEL_DOS * shareRange),
-              (int)(TXMessage.AMOUNT_DRAIN_DOS_PER_10_MINUTES * shareRange));
+            shareTX = ((uint)(range.End - range.Start) + 1.0) / (1UL << 32);
           }
+          else if (!isMining && (IDsAccountSent == null || !IDsAccountSent.SetEquals(iDsAccount)))
+          {
+            await NetworkMessage.SendItems(this, AccountsMessage.Command, iDsAccount);
+            RangeTXSent = RangeTXMessage.RANGE_WHOLE;
+            IDsAccountSent = new(iDsAccount, new EqualityComparerByteArray());
+
+            shareTX = 1.0 / countParts;
+          }
+
+          if (shareTX > 0)
+            MessagesByCommand[TXMessage.Command].DOSMonitor.SetLimits(
+              (int)(TXMessage.MAX_LEVEL_DOS * shareTX),
+              (int)(TXMessage.AMOUNT_DRAIN_DOS_PER_10_MINUTES * shareTX));
         }
       }
 

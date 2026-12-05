@@ -40,6 +40,7 @@ internal partial class NetworkBToken : Network
         throw new ProtocolException($"Length {LengthDataPayload} of rangetx payload not equal to {SIZE_BUFFER_PAYLOAD}.");
 
       ((PeerBToken)peer).RangeTXReceived = (BitConverter.ToUInt32(Payload, 0), BitConverter.ToUInt32(Payload, 4));
+      ((PeerBToken)peer).IDsAccountReceived = null;
     }
   }
 }
