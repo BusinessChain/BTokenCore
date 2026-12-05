@@ -38,7 +38,7 @@ internal partial class BlockchainBToken : Blockchain
 
     long CountBytesTXs;
 
-    internal Dictionary<byte[], (TXBToken tX, int sequenceNumberTX)> TXsByHash = new(new EqualityComparerByteArray());
+    internal Dictionary<byte[], (TXBToken tX, int sequenceNumberTX, string iPPeerRelaying)> TXsByHash = new(new EqualityComparerByteArray());
 
     Dictionary<byte[], (List<TXBundle> tXBundles, Account account)> TXsByIDAccountSource = new(new EqualityComparerByteArray());
 
@@ -69,7 +69,7 @@ internal partial class BlockchainBToken : Blockchain
       CountBytesMaxPool = countBytesMaxPool;
     }
 
-    internal void AddTX(TX tX)
+    internal void AddTX(TX tX, string iPPeerRelaying)
     {
       TXBToken tXBToken = tX as TXBToken;
 
@@ -103,7 +103,7 @@ internal partial class BlockchainBToken : Blockchain
 
       TXsByIDAccountSource[tXBToken.IDAccountSource] = accountInPool;
 
-      InsertTX(tXBToken, isFromBlockRolledBack: false);
+      InsertTX(tXBToken, iPPeerRelaying, isFromBlockRolledBack: false);
 
       foreach (byte[] iDCreated in iDsCreated)
         SetCreationPending(iDCreated, isCreationPending: true);
@@ -132,7 +132,7 @@ internal partial class BlockchainBToken : Blockchain
     internal void ReturnTXs(Block block)
     {
       for (int i = block.TXs.Count - 1; i > 0; i--)
-        InsertTX((TXBToken)block.TXs[i], isFromBlockRolledBack: true);
+        InsertTX((TXBToken)block.TXs[i], iPPeerRelaying: null, isFromBlockRolledBack: true);
 
       RemoveTXsLockTimeInvalid(block.Header.Height);
 
@@ -271,7 +271,7 @@ internal partial class BlockchainBToken : Blockchain
         TXsByIDAccountSource.Remove(tXBundleFirst.IDAccountSource);
     }
 
-    void InsertTX(TXBToken tX, bool isFromBlockRolledBack)
+    void InsertTX(TXBToken tX, string iPPeerRelaying, bool isFromBlockRolledBack)
     {
       CountBytesTXs += tX.CountBytes;
 
@@ -280,11 +280,11 @@ internal partial class BlockchainBToken : Blockchain
 
       if (!isFromBlockRolledBack)
       {
-        TXsByHash.Add(tX.Hash, (tX, SequenceNumberTX++));
+        TXsByHash.Add(tX.Hash, (tX, SequenceNumberTX++, iPPeerRelaying));
         return;
       }
 
-      TXsByHash.Add(tX.Hash, (tX, --SequenceNumberTXLowest));
+      TXsByHash.Add(tX.Hash, (tX, --SequenceNumberTXLowest, iPPeerRelaying));
 
       if (!TXsByIDAccountSource.TryGetValue(tX.IDAccountSource, out (List<TXBundle> tXBundles, Account account) accountInPool))
         accountInPool = (new List<TXBundle>(), null);
@@ -297,7 +297,7 @@ internal partial class BlockchainBToken : Blockchain
     internal void RemoveTXs(Block block)
     {
       foreach (TX tXConfirmed in block.TXs)
-        if (TXsByHash.TryGetValue(tXConfirmed.Hash, out (TXBToken tX, int sequenceNumberTX) tXsByHashItem))
+        if (TXsByHash.TryGetValue(tXConfirmed.Hash, out (TXBToken tX, int sequenceNumberTX, string iPPeerRelaying) tXsByHashItem))
           RemoveTXFromIndexes(tXsByHashItem.tX);
 
       CountsAccountNext = null;

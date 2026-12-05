@@ -28,7 +28,7 @@ internal partial class NetworkBToken : Network
 
       try
       {
-        await blockchainBToken.RunLocked(() => blockchainBToken.AddTX(tX));
+        await blockchainBToken.RunLocked(() => blockchainBToken.AddTX(tX, peer.GetIP()));
 
         TimeDeliveredLast = DateTime.UtcNow;
 

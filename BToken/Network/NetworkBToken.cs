@@ -66,7 +66,7 @@ internal partial class NetworkBToken : Network
     TX tX = BlockchainBToken.Parser.ParseTX(tXRaw, ref index, isCoinbase: false, verifySignatures: true);
 
     if (!BlockchainBToken.IsTXInPool(tX.Hash))
-      BlockchainBToken.AddTX(tX);
+      BlockchainBToken.AddTX(tX, iPPeerRelaying: null);
 
     lock (LOCK_Peers)
       HashesOwn.Add(tX.Hash);

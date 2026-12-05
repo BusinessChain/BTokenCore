@@ -205,12 +205,12 @@ internal partial class BlockchainBToken : Blockchain
     Synchronizer.AddSegmentDownload(hashBlock, buffer, length);
   }
 
-  internal void AddTX(TX tX)
+  internal void AddTX(TX tX, string iPPeerRelaying)
   {
     if (!Synchronizer.IsAccountsAtTip())
       throw new ProtocolException($"TX {tX.Hash.ToHexString()} cannot be verified without account database.");
 
-    TXPool.AddTX(tX);
+    TXPool.AddTX(tX, iPPeerRelaying);
   }
 
   internal override void Load()
@@ -242,7 +242,7 @@ internal partial class BlockchainBToken : Blockchain
 
   internal override TX GetTX(byte[] hash)
   {
-    if (TXPool.TXsByHash.TryGetValue(hash, out (TXBToken tX, int sequenceNumberTX) tXsByHashItem))
+    if (TXPool.TXsByHash.TryGetValue(hash, out (TXBToken tX, int sequenceNumberTX, string iPPeerRelaying) tXsByHashItem))
       return tXsByHashItem.tX;
 
     return null;
@@ -358,7 +358,21 @@ internal partial class BlockchainBToken : Blockchain
 
   internal List<Dictionary<string, object>> GetSnapshotTXPool(int countTXs)
   {
-    return TXPool.GetTXsRanked().Take(countTXs).Select(t => t.GetSnapshotState()).ToList();
+    List<Dictionary<string, object>> snapshotsTX = new();
+
+    foreach (TXBToken tX in TXPool.GetTXsRanked().Take(countTXs))
+    {
+      Dictionary<string, object> snapshotTX = tX.GetSnapshotState();
+
+      string iPPeerRelaying = TXPool.TXsByHash[tX.Hash].iPPeerRelaying;
+
+      if (iPPeerRelaying != null)
+        snapshotTX["ipPeerRelaying"] = iPPeerRelaying;
+
+      snapshotsTX.Add(snapshotTX);
+    }
+
+    return snapshotsTX;
   }
 
   Block FindBlockAwaitingAnchor(byte[] hash)
