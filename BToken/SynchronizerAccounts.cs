@@ -10,6 +10,7 @@ internal partial class BlockchainBToken : Blockchain
     {
       internal Header Header;
       internal byte[] Segment;
+      internal int LengthSegment;
       internal int IndexEnd;
       internal HashSet<string> IPsPeers = new();
       internal bool IsSinglePeer;
@@ -166,11 +167,14 @@ internal partial class BlockchainBToken : Blockchain
       sweep.IPsPeers.Add(iPPeer);
 
       if (indexStart == 0)
-        sweep.Segment = new byte[lengthSegment];
-
-      if (lengthSegment == sweep.Segment.Length)
       {
-        Array.Copy(buffer, indexBuffer, sweep.Segment, indexStart, countBytes);
+        sweep.Segment = [];
+        sweep.LengthSegment = lengthSegment;
+      }
+
+      if (lengthSegment == sweep.LengthSegment)
+      {
+        sweep.Segment = sweep.Segment.WriteGrowing(indexStart, buffer, indexBuffer, countBytes, lengthSegment);
         sweep.IndexEnd += countBytes;
 
         if (sweep.IndexEnd < lengthSegment)

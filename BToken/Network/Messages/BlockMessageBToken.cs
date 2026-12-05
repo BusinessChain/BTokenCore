@@ -20,6 +20,7 @@ internal partial class NetworkBToken : Network
     Inventory InventoryItem;
     Header HeaderItem;
     byte[] BufferItem;
+    int LengthItem;
     int IndexItem;
 
 
@@ -70,13 +71,16 @@ internal partial class NetworkBToken : Network
     internal async Task AddPartItem(PeerBToken peer, int lengthItem, byte[] buffer, int indexBuffer, int countBytes)
     {
       if (IndexItem == 0)
-        BufferItem = new byte[lengthItem];
+      {
+        BufferItem = [];
+        LengthItem = lengthItem;
+      }
 
-      if (BufferItem.Length != lengthItem)
+      if (LengthItem != lengthItem)
         IndexItem = 0;
       else
       {
-        Array.Copy(buffer, indexBuffer, BufferItem, IndexItem, countBytes);
+        BufferItem = BufferItem.WriteGrowing(IndexItem, buffer, indexBuffer, countBytes, LengthItem);
         IndexItem += countBytes;
 
         if (IndexItem == lengthItem)
