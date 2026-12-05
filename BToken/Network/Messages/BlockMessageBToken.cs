@@ -211,6 +211,7 @@ internal partial class NetworkBToken : Network
 
       peer.InventoryRequested = inventory;
       peer.IndexPartRequested = indexStart;
+      peer.CountBytesPartRequested = countBytes;
       peer.StateCurrent = inventory.Type switch
       {
         Inventory.InventoryType.MSG_BLOCK => Peer.StateProtocol.BlockDownload,

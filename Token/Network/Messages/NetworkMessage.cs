@@ -17,7 +17,7 @@ internal partial class Network
       DOSMonitor = new DOSMonitor(maxLevelDoS, amountDrainDoSPer10Minutes);
     }
 
-    internal virtual int GetLengthPayloadMax()
+    internal virtual int GetLengthPayloadMax(Peer peer)
     {
       return LengthPayloadMax;
     }

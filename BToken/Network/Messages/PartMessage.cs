@@ -14,11 +14,18 @@ internal partial class NetworkBToken : Network
 
 
     internal PartMessage()
-      : base(
-          LENGTH_HEADER + COUNT_BYTES_MAX_PART,
-          MAX_LEVEL_DOS,
-          AMOUNT_DRAIN_DOS_PER_10_MINUTES)
+      : base(0, MAX_LEVEL_DOS, AMOUNT_DRAIN_DOS_PER_10_MINUTES)
     { }
+
+    internal override int GetLengthPayloadMax(Peer peer)
+    {
+      PeerBToken peerBToken = (PeerBToken)peer;
+
+      if (!peerBToken.IsPartRequested())
+        return 0;
+
+      return LENGTH_HEADER + peerBToken.CountBytesPartRequested;
+    }
 
     internal static async Task<int> SendPart(Peer peer, Inventory inventory, byte[] item, int indexStart, int countBytesMax)
     {

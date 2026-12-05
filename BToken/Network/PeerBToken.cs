@@ -13,6 +13,7 @@ internal partial class NetworkBToken : Network
 
     internal Inventory InventoryRequested;
     internal int IndexPartRequested;
+    internal int CountBytesPartRequested;
 
     internal Dictionary<byte[], DateTime> HashesTXRequested = new(new EqualityComparerByteArray());
 

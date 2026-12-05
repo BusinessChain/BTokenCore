@@ -130,7 +130,7 @@ internal partial class Network
               MessagesByCommand[UnknownMessage.Command]);
 
             int lengthPayload = await SocketCommunication.ReceiveLengthPayloadNext();
-            int lengthPayloadMax = message.GetLengthPayloadMax();
+            int lengthPayloadMax = message.GetLengthPayloadMax(this);
 
             if (lengthPayload < 0 || lengthPayload > lengthPayloadMax)
               throw new ProtocolException($"Payload length {lengthPayload} of {commandMessage} message exceeds limit {lengthPayloadMax}.");
