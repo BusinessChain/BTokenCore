@@ -13,6 +13,7 @@ internal partial class NetworkBToken : Network
   const int SECONDS_SLOT = 5;
   SchedulerSlots SchedulerSegments = new();
   SchedulerSlots SchedulerBlocks = new();
+  int SecondsWaitMax;
 
   const int COUNT_BYTES_MAX_PART = BlockchainBToken.SIZE_BLOCK_MAX - PartMessage.LENGTH_HEADER;
   const int COUNT_BYTES_PART_FIRST = 16 * 1024;
@@ -42,6 +43,9 @@ internal partial class NetworkBToken : Network
   {
     BlockchainBToken = blockchain;
     BlockchainBToken.OnBlockRolledBack += SchedulerSegments.DropItemsRolledBack;
+
+    SecondsWaitMax = SchedulerSlots.GetSecondsWait(
+      ConfigurationNetwork.CountMaxInboundConnections + ConfigurationNetwork.CountMaxOutboundConnections - COUNT_SLOTS);
 
     SettingsStored = Node.OpenDatabase("BTokenSettings").GetCollection<BsonDocument>("settingsNetwork");
     ConfigurationNetwork.IsClient = GetIsClientStored() ?? OperatingSystem.IsAndroid();

@@ -54,10 +54,15 @@ internal partial class NetworkBToken : Network
         }
 
         QueueSlots.Add(slot);
-        secondsWait = ((QueueSlots.Count - 1) / COUNT_SLOTS + 1) * SECONDS_SLOT;
+        secondsWait = GetSecondsWait(QueueSlots.Count);
 
         return slot;
       }
+    }
+
+    internal static int GetSecondsWait(int countSlotsQueued)
+    {
+      return ((countSlotsQueued - 1) / COUNT_SLOTS + 1) * SECONDS_SLOT;
     }
 
     void EndSlot(Slot slot)
