@@ -17,16 +17,13 @@ internal abstract partial class Network
 
   protected object LOCK_Peers = new();
   protected List<Peer> Peers = new();
-  List<Peer> PeersHandshakeInbound = new();
-  List<ISocketCommunication> QueueInbound = new();
   HashSet<string> IPsHandshakeOutbound = new();
   protected HashSet<byte[]> HashesOwn = new(new EqualityComparerByteArray());
 
   protected HashSet<string> IPAddresses = new();
   const int COUNT_MAX_IP_ADDRESSES = 10_000;
 
-  const int COUNT_PEERS_PROTECTED_PER_CRITERION = 4;
-  const int SECONDS_GRACE_EVICTION = 600;
+  protected ModuleInbound Inbound;
 
 
   protected Network(
@@ -43,13 +40,16 @@ internal abstract partial class Network
 
   internal void Start()
   {
+    Inbound = CreateModuleInbound();
+
     StartPeerConnectorOutbound();
 
-    if (!ConfigurationNetwork.IsClient && ConfigurationNetwork.CountMaxInboundConnections > 0)
-    {
-      StartPeerConnectorInbound();
-      StartAdmitterInbound();
-    }
+    Inbound?.Start();
+  }
+
+  protected virtual ModuleInbound CreateModuleInbound()
+  {
+    return null;
   }
 
   internal void Stop()
@@ -204,167 +204,6 @@ internal abstract partial class Network
     {
       lock (LOCK_Peers)
         IPsHandshakeOutbound.Remove(iP);
-    }
-  }
-
-  async Task StartPeerConnectorInbound()
-  {
-    Communication.StartListenerCommunicationInbound(ConfigurationNetwork.Port);
-
-    while (true)
-    {
-      ISocketCommunication socketCommunication = null;
-
-      try
-      {
-        socketCommunication = await Communication.AcceptSocketCommunicationInbound();
-
-        string iP = socketCommunication.GetIP();
-
-        lock (LOCK_Peers)
-        {
-          if (Peers.Concat(PeersHandshakeInbound).Any(p => p.GetIP().Equals(iP)))
-            throw new ProtocolException("Inbound request rejected.");
-
-          int indexQueued = QueueInbound.FindIndex(s => s.GetIP().Equals(iP));
-
-          if (indexQueued < 0)
-            QueueInbound.Add(socketCommunication);
-          else
-          {
-            QueueInbound[indexQueued].Dispose();
-            QueueInbound[indexQueued] = socketCommunication;
-          }
-        }
-
-        AdmitPeersInbound();
-
-        int secondsWait;
-
-        lock (LOCK_Peers)
-        {
-          int indexQueue = QueueInbound.IndexOf(socketCommunication);
-
-          if (indexQueue < 0)
-            continue;
-
-          secondsWait = GetSecondsWaitQueueInbound(indexQueue);
-        }
-
-        QueueWaitMessage.SendQueueWait(socketCommunication, ConfigurationNetwork.MagicBytes, secondsWait);
-      }
-      catch
-      {
-        socketCommunication?.Dispose();
-      }
-    }
-  }
-
-  async Task StartAdmitterInbound()
-  {
-    while (!CancellationStop.IsCancellationRequested)
-    {
-      AdmitPeersInbound();
-
-      await Task.Delay(1000).ConfigureAwait(false);
-    }
-  }
-
-  void AdmitPeersInbound()
-  {
-    while (true)
-    {
-      Peer peer;
-
-      lock (LOCK_Peers)
-      {
-        if (QueueInbound.Count == 0)
-          return;
-
-        if (Peers.Count(p => p.Connection == Peer.ConnectionType.INBOUND) + PeersHandshakeInbound.Count >= ConfigurationNetwork.CountMaxInboundConnections)
-        {
-          List<Peer> peersEvictable = GetPeersInboundUnprotected()
-            .Where(p => DateTime.UtcNow - p.TimeConnected >= TimeSpan.FromSeconds(SECONDS_GRACE_EVICTION))
-            .ToList();
-
-          if (peersEvictable.Count == 0)
-            return;
-
-          Peer peerEvicted = peersEvictable[Random.Shared.Next(peersEvictable.Count)];
-
-          Peers.Remove(peerEvicted);
-          peerEvicted.Dispose();
-        }
-
-        peer = CreatePeer(QueueInbound[0], Peer.ConnectionType.INBOUND);
-        QueueInbound.RemoveAt(0);
-        PeersHandshakeInbound.Add(peer);
-      }
-
-      StartPeerInbound(peer);
-    }
-  }
-
-  int GetSecondsWaitQueueInbound(int indexQueue)
-  {
-    List<DateTime> timesGraceEnd = GetPeersInboundUnprotected()
-      .Select(p => p.TimeConnected.AddSeconds(SECONDS_GRACE_EVICTION))
-      .Order()
-      .ToList();
-
-    if (timesGraceEnd.Count == 0)
-      return int.MaxValue;
-
-    DateTime timeAdmission = timesGraceEnd[indexQueue % timesGraceEnd.Count]
-      .AddSeconds(indexQueue / timesGraceEnd.Count * SECONDS_GRACE_EVICTION);
-
-    return (int)Math.Ceiling(Math.Max(0, (timeAdmission - DateTime.UtcNow).TotalSeconds));
-  }
-
-  List<Peer> GetPeersInboundUnprotected()
-  {
-    List<Peer> peersCandidate = Peers.Where(p => p.Connection == Peer.ConnectionType.INBOUND).ToList();
-
-    List<Peer> peersBlockDelivered = peersCandidate
-      .Where(p => ((BlockMessage)p.MessagesByCommand[BlockMessage.Command]).TimeDeliveredLast > DateTime.MinValue)
-      .ToList();
-
-    List<Peer> peersTXDelivered = peersCandidate
-      .Where(p => ((TXMessage)p.MessagesByCommand[TXMessage.Command]).TimeDeliveredLast > DateTime.MinValue)
-      .ToList();
-
-    HashSet<Peer> peersProtected = peersBlockDelivered
-      .OrderByDescending(p => ((BlockMessage)p.MessagesByCommand[BlockMessage.Command]).TimeDeliveredLast)
-      .Take(COUNT_PEERS_PROTECTED_PER_CRITERION)
-      .Concat(peersTXDelivered
-        .OrderByDescending(p => ((TXMessage)p.MessagesByCommand[TXMessage.Command]).TimeDeliveredLast)
-        .Take(COUNT_PEERS_PROTECTED_PER_CRITERION))
-      .Concat(peersBlockDelivered.Union(peersTXDelivered)
-        .OrderBy(p => p.TimeConnected)
-        .Take(COUNT_PEERS_PROTECTED_PER_CRITERION))
-      .ToHashSet();
-
-    return peersCandidate.Except(peersProtected).ToList();
-  }
-
-  async Task StartPeerInbound(Peer peer)
-  {
-    try
-    {
-      await peer.Start(await Blockchain.RunLocked(Blockchain.GetHeight));
-
-      lock (LOCK_Peers)
-        if (!peer.IsDisposed)
-          Peers.Add(peer);
-    }
-    catch
-    {
-      peer.Dispose();
-    }
-    finally
-    {
-      lock (LOCK_Peers)
-        PeersHandshakeInbound.Remove(peer);
     }
   }
 

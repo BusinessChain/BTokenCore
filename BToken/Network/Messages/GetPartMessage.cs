@@ -40,23 +40,21 @@ internal partial class NetworkBToken : Network
       NetworkBToken network = (NetworkBToken)peer.Network;
       BlockchainBToken blockchainBToken = network.BlockchainBToken;
 
-      SchedulerSlots scheduler = inventory.Type switch
-      {
-        Inventory.InventoryType.MSG_SEGMENT_SWEEP => network.SchedulerSegments,
-        Inventory.InventoryType.MSG_BLOCK or Inventory.InventoryType.MSG_BLOCKS_COMPACT => network.SchedulerBlocks,
-        _ => throw new ProtocolException($"{Command} message requests inventory type {inventory.Type}, which is not sent in parts.")
-      };
+      byte[] blockNewest = inventory.Type == Inventory.InventoryType.MSG_BLOCK
+        ? await blockchainBToken.RunLocked(() => blockchainBToken.GetBlockNewest(inventory.Hash))
+        : null;
 
-      if (inventory.Type == Inventory.InventoryType.MSG_BLOCK ? !network.IsItemServable(inventory.Hash) : network.ConfigurationNetwork.IsClient)
+      bool isBlockNewestServable = blockNewest != null && indexStart >= 0 && indexStart < blockNewest.Length;
+
+      if (inventory.Type == Inventory.InventoryType.MSG_BLOCK && !network.IsItemServable(inventory.Hash)
+        || peer.Connection == Peer.ConnectionType.OUTBOUND && !isBlockNewestServable)
       {
         DOSMonitor.Decrement(1);
         await SendInventories(peer, NotFoundMessage.Command, [inventory]);
         return;
       }
 
-      if (inventory.Type == Inventory.InventoryType.MSG_BLOCK
-        && await blockchainBToken.RunLocked(() => blockchainBToken.GetBlockNewest(inventory.Hash)) is byte[] blockNewest
-        && indexStart >= 0 && indexStart < blockNewest.Length)
+      if (isBlockNewestServable)
       {
         if (!inventory.Hash.IsAllBytesEqual(HashBlockNewestServed) || indexStart >= IndexEndBlockNewestServed)
           DOSMonitor.Decrement(1);
@@ -65,6 +63,15 @@ internal partial class NetworkBToken : Network
         IndexEndBlockNewestServed = indexStart + await PartMessage.SendPart(peer, inventory, blockNewest, indexStart, countBytesMax);
         return;
       }
+
+      ModuleInboundBToken moduleInbound = (ModuleInboundBToken)network.Inbound;
+
+      SchedulerSlots scheduler = inventory.Type switch
+      {
+        Inventory.InventoryType.MSG_SEGMENT_SWEEP => moduleInbound.SchedulerSegments,
+        Inventory.InventoryType.MSG_BLOCK or Inventory.InventoryType.MSG_BLOCKS_COMPACT => moduleInbound.SchedulerBlocks,
+        _ => throw new ProtocolException($"{Command} message requests inventory type {inventory.Type}, which is not sent in parts.")
+      };
 
       SchedulerSlots.Slot slot = scheduler.TakeSlot((PeerBToken)peer, inventory, out int secondsWait);
 
