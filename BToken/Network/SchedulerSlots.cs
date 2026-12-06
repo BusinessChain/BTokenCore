@@ -71,6 +71,12 @@ internal partial class NetworkBToken : Network
       }
     }
 
+    internal List<string> GetIPsSlotsActive()
+    {
+      lock (LOCK_Slots)
+        return Slots.Where(s => !s.IsElapsed).Select(s => s.Peer.GetIP()).ToList();
+    }
+
     internal static int GetSecondsWait(int countSlotsQueued)
     {
       return ((countSlotsQueued - 1) / COUNT_SLOTS + 1) * SECONDS_SLOT;

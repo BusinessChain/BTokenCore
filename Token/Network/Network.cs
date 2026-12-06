@@ -85,6 +85,11 @@ internal abstract partial class Network
       }).ToList();
   }
 
+  internal Dictionary<string, object> GetSnapshotInbound()
+  {
+    return Inbound?.GetSnapshotState();
+  }
+
   void HandleBlockInserted(Block block)
   {
     if (!block.Header.IsParentNewest())

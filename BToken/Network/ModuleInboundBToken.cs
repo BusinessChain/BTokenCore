@@ -16,5 +16,15 @@ internal partial class NetworkBToken : Network
     {
       network.BlockchainBToken.OnBlockRolledBack += SchedulerSegments.DropItemsRolledBack;
     }
+
+    internal override Dictionary<string, object> GetSnapshotState()
+    {
+      Dictionary<string, object> snapshotState = base.GetSnapshotState();
+
+      snapshotState["slotsSegments"] = SchedulerSegments.GetIPsSlotsActive();
+      snapshotState["slotsBlocks"] = SchedulerBlocks.GetIPsSlotsActive();
+
+      return snapshotState;
+    }
   }
 }

@@ -27,6 +27,15 @@ internal partial class Network
       StartAdmitterInbound();
     }
 
+    internal virtual Dictionary<string, object> GetSnapshotState()
+    {
+      lock (Network.LOCK_Peers)
+        return new Dictionary<string, object>
+        {
+          ["queue"] = QueueInbound.Select(s => s.GetIP()).ToList()
+        };
+    }
+
     async Task StartPeerConnectorInbound()
     {
       Network.Communication.StartListenerCommunicationInbound(Network.ConfigurationNetwork.Port);
