@@ -24,6 +24,8 @@ internal partial class NetworkBToken : Network
   List<BlockchainBToken.ItemWanted> ItemsWanted = new();
   Dictionary<(Inventory.InventoryType type, Header header), ItemPartial> ItemsPartial = new();
   HashSet<string> IPsPeersProven = new();
+  const int COUNT_MAX_BLOCKS_ASSEMBLED = 16;
+  List<(byte[] hash, List<(string iPPeer, int length)> parts)> BlocksAssembled = new();
 
   object LOCK_DownloadsTX = new();
   Dictionary<byte[], DownloadTX> DownloadsTX = new(new EqualityComparerByteArray());
@@ -260,8 +262,30 @@ internal partial class NetworkBToken : Network
       if (isItemValid.Value && inventory.Type == Inventory.InventoryType.MSG_SEGMENT_SWEEP)
         IPsPeersProven.UnionWith(item.GetIPsPeers());
 
+      if (isItemValid.Value && inventory.Type == Inventory.InventoryType.MSG_BLOCK)
+      {
+        BlocksAssembled.Add((item.Header.Hash, item.GetParts()));
+
+        if (BlocksAssembled.Count > COUNT_MAX_BLOCKS_ASSEMBLED)
+          BlocksAssembled.RemoveAt(0);
+      }
+
       return (isItemValid, item.Finish(isItemValid.Value));
     }
+  }
+
+  internal List<Dictionary<string, object>> GetSnapshotBlocksAssembled()
+  {
+    lock (LOCK_Assembly)
+      return BlocksAssembled.Select(b => new Dictionary<string, object>
+      {
+        ["hash"] = b.hash.ToHexString(),
+        ["parts"] = b.parts.Select(p => new Dictionary<string, object>
+        {
+          ["ip"] = p.iPPeer,
+          ["length"] = p.length
+        }).ToList()
+      }).ToList();
   }
 
   void DisconnectPeers(List<string> iPs)

@@ -84,6 +84,11 @@ internal partial class NetworkBToken : Network
       return IndexEnd == Length || Parts[^1].length != Length;
     }
 
+    internal List<(string iPPeer, int length)> GetParts()
+    {
+      return Parts.Select(p => (p.iPPeer, p.indexEnd - p.indexStart)).ToList();
+    }
+
     internal IEnumerable<string> GetIPsPeers()
     {
       return Parts.Select(p => p.iPPeer).Distinct();
