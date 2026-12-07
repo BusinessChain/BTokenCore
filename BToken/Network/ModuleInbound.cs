@@ -71,7 +71,12 @@ internal partial class NetworkBToken : Network
             int indexQueued = QueueInbound.FindIndex(s => s.GetIP().Equals(iP));
 
             if (indexQueued < 0)
+            {
+              if (QueueInbound.Count >= CountMaxConnections)
+                throw new ProtocolException("Inbound request rejected.");
+
               QueueInbound.Add(socketCommunication);
+            }
             else
             {
               QueueInbound[indexQueued].Dispose();
