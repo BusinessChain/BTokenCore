@@ -11,6 +11,7 @@ internal abstract partial class Blockchain
   internal const int SECONDS_DELAY_REQUEST_HEDGED = 5;
   internal const int BITCOIN_REORG_MARGIN = 6;
   const int COUNT_HEADERS_SNAPSHOT_MIN = 10;
+  const int COUNT_MAX_BLOCKS_REJECTED = 16;
 
   internal readonly string NameToken;
 
@@ -26,6 +27,8 @@ internal abstract partial class Blockchain
   protected ILiteCollection<BsonDocument> BlocksCompact;
 
   SemaphoreSlim SemaphoreBlockchain;
+
+  List<byte[]> HashesBlockRejected = new();
 
   internal event Action<Block> OnBlockInserted;
   internal event Action<Block> OnBlockRolledBack;
@@ -372,6 +375,11 @@ internal abstract partial class Blockchain
       $"Block {header.Hash.ToHexString()} at height {header.Height} was rejected: {exception.Message} " +
       $"If the network builds on it, the local database may be corrupt.");
 
+    HashesBlockRejected.Add(header.Hash);
+
+    if (HashesBlockRejected.Count > COUNT_MAX_BLOCKS_REJECTED)
+      HashesBlockRejected.RemoveAt(0);
+
     RollBack(heightAfterRollBack: header.Height - 1);
 
     ChainRoot.CutOff(header);
@@ -460,7 +468,8 @@ internal abstract partial class Blockchain
         ["hash"] = ChainRoot.HeaderTipBlockchain.Hash.ToHexString(),
         ["height"] = ChainRoot.HeaderTipBlockchain.Height
       },
-      ["headers"] = snapshotsHeader
+      ["headers"] = snapshotsHeader,
+      ["blocksRejected"] = HashesBlockRejected.Select(h => h.ToHexString()).ToList()
     };
   }
 

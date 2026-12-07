@@ -317,6 +317,7 @@ public partial class Node
         ["clientBToken"] = Node.NetworkBToken.GetSnapshotClient(),
         ["inboundBToken"] = Node.NetworkBToken.GetSnapshotInbound(),
         ["blocksAssembledBToken"] = Node.NetworkBToken.GetSnapshotBlocksAssembled(),
+        ["blocksRejectedNetworkBToken"] = Node.NetworkBToken.GetSnapshotBlocksRejected(),
         ["blockchains"] = await Node.BlockchainBToken.RunLocked(() =>
         {
           Dictionary<string, object> snapshotBitcoin = Node.BlockchainBitcoin.GetSnapshotState(secondsAgeMax);

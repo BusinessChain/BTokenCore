@@ -24,8 +24,9 @@ internal partial class NetworkBToken : Network
   List<BlockchainBToken.ItemWanted> ItemsWanted = new();
   Dictionary<(Inventory.InventoryType type, Header header), ItemPartial> ItemsPartial = new();
   HashSet<string> IPsPeersProven = new();
-  const int COUNT_MAX_BLOCKS_ASSEMBLED = 16;
+  const int COUNT_MAX_BLOCKS_RECORDED = 16;
   List<(byte[] hash, List<(string iPPeer, int length)> parts)> BlocksAssembled = new();
+  List<(byte[] hash, List<(string iPPeer, int length)> parts)> BlocksRejected = new();
 
   ModuleInbound Inbound;
 
@@ -266,7 +267,10 @@ internal partial class NetworkBToken : Network
         return (null, []);
 
       if (!item.TryStartJudging(out bufferItem))
+      {
+        RecordBlock(inventory.Type, isItemValid: false, item);
         return (false, item.Finish(isItemValid: false));
+      }
     }
 
     bool? isItemValid = await BlockchainBToken.RunLocked(() => BlockchainBToken.JudgeItem(inventory.Type, item.Header, bufferItem));
@@ -279,22 +283,39 @@ internal partial class NetworkBToken : Network
       if (isItemValid.Value && inventory.Type == Inventory.InventoryType.MSG_SEGMENT_SWEEP)
         IPsPeersProven.UnionWith(item.GetIPsPeers());
 
-      if (isItemValid.Value && inventory.Type == Inventory.InventoryType.MSG_BLOCK)
-      {
-        BlocksAssembled.Add((item.Header.Hash, item.GetParts()));
-
-        if (BlocksAssembled.Count > COUNT_MAX_BLOCKS_ASSEMBLED)
-          BlocksAssembled.RemoveAt(0);
-      }
+      RecordBlock(inventory.Type, isItemValid.Value, item);
 
       return (isItemValid, item.Finish(isItemValid.Value));
     }
   }
 
+  void RecordBlock(Inventory.InventoryType type, bool isItemValid, ItemPartial item)
+  {
+    if (type != Inventory.InventoryType.MSG_BLOCK)
+      return;
+
+    List<(byte[] hash, List<(string iPPeer, int length)> parts)> blocks = isItemValid ? BlocksAssembled : BlocksRejected;
+
+    blocks.Add((item.Header.Hash, item.GetParts()));
+
+    if (blocks.Count > COUNT_MAX_BLOCKS_RECORDED)
+      blocks.RemoveAt(0);
+  }
+
   internal List<Dictionary<string, object>> GetSnapshotBlocksAssembled()
   {
+    return GetSnapshotBlocks(BlocksAssembled);
+  }
+
+  internal List<Dictionary<string, object>> GetSnapshotBlocksRejected()
+  {
+    return GetSnapshotBlocks(BlocksRejected);
+  }
+
+  List<Dictionary<string, object>> GetSnapshotBlocks(List<(byte[] hash, List<(string iPPeer, int length)> parts)> blocks)
+  {
     lock (LOCK_Assembly)
-      return BlocksAssembled.Select(b => new Dictionary<string, object>
+      return blocks.Select(b => new Dictionary<string, object>
       {
         ["hash"] = b.hash.ToHexString(),
         ["parts"] = b.parts.Select(p => new Dictionary<string, object>
