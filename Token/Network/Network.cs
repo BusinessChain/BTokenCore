@@ -52,8 +52,6 @@ internal abstract partial class Network
     }
   }
 
-  internal abstract void SendTX(byte[] tXRaw);
-
   internal bool IsPeerConnected()
   {
     lock (LOCK_Peers)

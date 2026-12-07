@@ -2,6 +2,9 @@ namespace BTokenCore;
 
 internal partial class NetworkBitcoin : Network
 {
+  internal BlockchainBitcoin.AnchorerBitcoin Anchorer;
+
+
   internal NetworkBitcoin(
     BlockchainBitcoin blockchain,
     ICommunication communication)
@@ -25,11 +28,17 @@ internal partial class NetworkBitcoin : Network
       })
   { }
 
-  internal override void SendTX(byte[] tXRaw)
+  internal bool SendTX(TX tX)
   {
     lock (LOCK_Peers)
-      foreach (Peer peer in Peers)
-        peer.SocketCommunication.SendMessage(TXMessage.Command, tXRaw.Length, tXRaw);
+    {
+      List<Peer> peersAccepting = Peers.Where(p => tX.Fee * 1000 / tX.TXRaw.Length >= ((PeerBitcoin)p).FeeFilter).ToList();
+
+      foreach (Peer peer in peersAccepting)
+        peer.SocketCommunication.SendMessage(TXMessage.Command, tX.TXRaw.Length, tX.TXRaw);
+
+      return peersAccepting.Count > 0;
+    }
   }
 
   protected override Peer CreatePeer(

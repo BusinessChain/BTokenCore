@@ -386,6 +386,9 @@ internal partial class BlockchainBToken : Blockchain
       bool isReanchor = CountAnchorsRound > 0 && !header.HashPrevious.IsAllBytesEqual(HashTipRound);
       int countAnchors = isReanchor ? CountAnchorsRound : Math.Max(1, countAnchorsMissed);
 
+      if (AnchorerParent.IsAnchorUnsentPending())
+        FeeAnchor += AnchorerParent.GetStepFeeRaise();
+
       int countAnchorsSent = 0;
 
       while (countAnchorsSent < countAnchors && TryAnchorBlock(block, FeeAnchor))

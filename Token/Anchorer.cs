@@ -8,7 +8,6 @@ internal abstract partial class Blockchain
   internal abstract class Anchorer
   {
     protected Blockchain Blockchain;
-    protected Network Network;
     internal Wallet Wallet;
 
     protected ILiteCollection<BsonDocument> AnchorsStored;
@@ -17,12 +16,12 @@ internal abstract partial class Blockchain
     const string NAME_FIELD_FEE = "fee";
     const string NAME_FIELD_HEIGHT_CONFIRMED = "heightConfirmed";
     const string NAME_FIELD_TIME_SENT = "timeSent";
+    protected const string NAME_FIELD_IS_SENT = "isSent";
 
 
-    protected Anchorer(Blockchain blockchain, Network network, LiteDatabase liteDatabase)
+    protected Anchorer(Blockchain blockchain, LiteDatabase liteDatabase)
     {
       Blockchain = blockchain;
-      Network = network;
       Wallet = new Wallet(blockchain.NameToken);
 
       AnchorsStored = liteDatabase.GetCollection<BsonDocument>("anchors");
@@ -50,6 +49,7 @@ internal abstract partial class Blockchain
 
           Dictionary<string, object> snapshotAnchor = anchor.GetSnapshotState();
           snapshotAnchor["heightConfirmed"] = heightConfirmed;
+          snapshotAnchor["isSent"] = documentAnchor[NAME_FIELD_IS_SENT].AsBoolean;
           snapshotAnchor["isMissed"] = heightConfirmed == 0 ? IsAnchorMissed(anchor) : heightConfirmed != anchor.LockTime + 1;
 
           return snapshotAnchor;
@@ -125,7 +125,7 @@ internal abstract partial class Blockchain
       return tX;
     }
 
-    protected void InsertAnchor(TX tXAnchor)
+    protected void InsertAnchor(TX tXAnchor, bool isSent)
     {
       AnchorsStored.Insert(new BsonDocument
       {
@@ -133,8 +133,19 @@ internal abstract partial class Blockchain
         [NAME_FIELD_TX_RAW] = tXAnchor.TXRaw,
         [NAME_FIELD_FEE] = tXAnchor.Fee,
         [NAME_FIELD_HEIGHT_CONFIRMED] = 0,
-        [NAME_FIELD_TIME_SENT] = DateTime.UtcNow.Ticks
+        [NAME_FIELD_TIME_SENT] = DateTime.UtcNow.Ticks,
+        [NAME_FIELD_IS_SENT] = isSent
       });
+    }
+
+    protected List<BsonDocument> LoadAnchorsUnsent()
+    {
+      return AnchorsStored.Find(Query.And(Query.EQ(NAME_FIELD_HEIGHT_CONFIRMED, 0), Query.EQ(NAME_FIELD_IS_SENT, false))).ToList();
+    }
+
+    internal bool IsAnchorUnsentPending()
+    {
+      return LoadAnchorsUnsent().Select(ParseAnchor).Any(a => !IsAnchorMissed(a));
     }
 
     protected List<TX> LoadAnchorsUnconfirmed()

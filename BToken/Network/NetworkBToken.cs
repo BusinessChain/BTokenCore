@@ -147,7 +147,7 @@ internal partial class NetworkBToken : Network
     return (feesReported[(feesReported.Count - 1) / 2] + feesReported[feesReported.Count / 2]) / 2;
   }
 
-  internal override void SendTX(byte[] tXRaw)
+  internal void SendTX(byte[] tXRaw)
   {
     int index = 0;
 
