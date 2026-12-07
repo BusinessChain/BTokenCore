@@ -249,17 +249,26 @@ internal partial class Blockchain
 
     internal Header FetchHeaderBlockMissingNextInChain(int heightTarget, Func<Header, bool> canSupplierDeliverBlock)
     {
+      Chain chain = FindChainBlockMissingNext(ref heightTarget);
+
+      return FetchHeaderMissingNext(
+        chain.GetHeadersBlockMissing(heightTarget),
+        chain.HeadersAwaitingBlock,
+        canSupplierDeliverBlock);
+    }
+
+    internal Chain FindChainBlockMissingNext(ref int heightTarget)
+    {
       bool isChainTrunkLagging = ChainTrunk != null
         && (ChainTrunk.HeaderTipBlockchain == null
           || ChainTrunk.HeaderTipBlockchain.Height < HeaderRoot.Height - 1);
 
-      if (isChainTrunkLagging)
-        return ChainTrunk.FetchHeaderBlockMissingNextInChain(HeaderRoot.Height - 1, canSupplierDeliverBlock);
+      if (!isChainTrunkLagging)
+        return this;
 
-      return FetchHeaderMissingNext(
-        GetHeadersBlockMissing(heightTarget),
-        HeadersAwaitingBlock,
-        canSupplierDeliverBlock);
+      heightTarget = HeaderRoot.Height - 1;
+
+      return ChainTrunk.FindChainBlockMissingNext(ref heightTarget);
     }
 
     internal IEnumerable<Header> GetHeadersBlockMissing(int heightTarget)

@@ -1,6 +1,4 @@
-﻿using System.Security.Cryptography;
-
-namespace BTokenCore;
+﻿namespace BTokenCore;
 
 internal partial class BlockchainBToken : Blockchain
 {
@@ -11,9 +9,6 @@ internal partial class BlockchainBToken : Blockchain
     Header HeaderAccountsReplayed;
 
     (byte[] segment, Header header)[] SweepsDownload = new (byte[], Header)[COUNT_SEGMENTS];
-    ItemPartial[] SweepsPartial = new ItemPartial[COUNT_SEGMENTS];
-    Dictionary<byte[], (Header header, DateTime timeRequestLast)> HeadersSweepAwaited = new(new EqualityComparerByteArray());
-    HashSet<string> IPsPeersProven = new();
 
 
     internal SynchronizerAccounts(BlockchainBToken blockchain)
@@ -81,32 +76,12 @@ internal partial class BlockchainBToken : Blockchain
       return Blockchain.Accounts.SerializeSegmentAtHeight(header.Height);
     }
 
-    internal (Header header, int indexStart) FetchPartSweepMissingNext(string iPPeer, Func<Header, bool> canSupplierDeliver)
+    internal IEnumerable<Header> EnumerateHeadersSegmentWanted()
     {
       if (Blockchain.Accounts.Exists() || !IsWindowStoredForAccountsExchange())
-        return (null, 0);
+        return [];
 
-      Header header = FetchHeaderMissingNext(
-        EnumerateHeadersSweepMissing(),
-        HeadersSweepAwaited,
-        h => canSupplierDeliver(h) && CanPeerFetchSweep(h, iPPeer));
-
-      if (header == null)
-        return (null, 0);
-
-      int indexSegment = header.Height % COUNT_SEGMENTS;
-
-      if (SweepsPartial[indexSegment]?.Header != header)
-        SweepsPartial[indexSegment] = new ItemPartial { Header = header };
-
-      return (header, SweepsPartial[indexSegment].Fetch(iPPeer));
-    }
-
-    bool CanPeerFetchSweep(Header header, string iPPeer)
-    {
-      ItemPartial sweep = SweepsPartial[header.Height % COUNT_SEGMENTS];
-
-      return sweep?.Header != header || sweep.CanPeerFetch(iPPeer, IPsPeersProven.Contains(iPPeer));
+      return EnumerateHeadersSweepMissing();
     }
 
     bool IsWindowStoredForAccountsExchange()
@@ -123,41 +98,20 @@ internal partial class BlockchainBToken : Blockchain
           yield return header;
     }
 
-    internal List<string> TryAddPartSweep(byte[] hashBlock, int indexStart, int lengthSegment, byte[] buffer, int indexBuffer, int countBytes, string iPPeer)
+    internal void InsertSegment(Header header, byte[] segment)
     {
-      if (Blockchain.Accounts.Exists()
-        || !Blockchain.ChainRoot.TryGetHeader(hashBlock, out Header header)
-        || header.Height > Blockchain.ChainRoot.HeaderTipBlockchain.Height)
-        return [];
-
       int indexSegment = header.Height % COUNT_SEGMENTS;
-      ItemPartial sweep = SweepsPartial[indexSegment];
 
-      if (sweep?.Header != header || !sweep.TryAddPart(indexStart, lengthSegment, buffer, indexBuffer, countBytes, iPPeer))
-        return [];
-
-      HeadersSweepAwaited.Remove(hashBlock);
-
-      if (!sweep.IsComplete())
-        return [];
-
-      if (!sweep.TryFinish(segment => SHA256.HashData(segment).IsAllBytesEqual(((HeaderBToken)header).HashAccounts), out List<string> iPsCulprit))
-        return iPsCulprit;
-
-      IPsPeersProven.UnionWith(sweep.GetIPsPeers());
-      SweepsPartial[indexSegment] = null;
-
-      if (!DatabaseAccounts.IsSegmentValid(sweep.Buffer, indexSegment))
+      if (!DatabaseAccounts.IsSegmentValid(segment, indexSegment))
       {
         Blockchain.RejectBlock(header, new ProtocolException($"Segment {indexSegment} committed by block {header.Hash.ToHexString()} is invalid."));
         Blockchain.UpdateTipBlockchain(Blockchain.ChainRoot);
-        return iPsCulprit;
+        return;
       }
 
-      SweepsDownload[indexSegment] = (sweep.Buffer, header);
+      SweepsDownload[indexSegment] = (segment, header);
 
       TryInstallSweeps();
-      return iPsCulprit;
     }
 
     void TryInstallSweeps()
@@ -196,8 +150,6 @@ internal partial class BlockchainBToken : Blockchain
       }
 
       Array.Clear(SweepsDownload);
-      Array.Clear(SweepsPartial);
-      HeadersSweepAwaited.Clear();
 
       HeaderAccountsReplayed = headerAccountsInstalled;
 

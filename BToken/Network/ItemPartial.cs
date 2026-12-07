@@ -1,11 +1,11 @@
 namespace BTokenCore;
 
-internal partial class BlockchainBToken : Blockchain
+internal partial class NetworkBToken : Network
 {
   class ItemPartial
   {
     internal Header Header;
-    internal byte[] Buffer = [];
+    byte[] Buffer = [];
     int Length;
     int IndexEnd;
     List<(string iPPeer, int length, int indexStart, int indexEnd)> Parts = new();
@@ -15,18 +15,29 @@ internal partial class BlockchainBToken : Blockchain
     bool IsSinglePeer;
     string IPPeerSingle;
     DateTime TimeRequestLast;
+    internal bool IsAwaited;
+    internal DateTime TimeAwaited;
+    bool IsJudging;
 
 
     internal bool CanPeerFetch(string iPPeer, bool isPeerPreferred)
     {
+      if (IsJudging)
+        return false;
+
       if (!IsSinglePeer || IPPeerSingle == iPPeer)
         return true;
 
       TimeSpan timeIdle = DateTime.UtcNow - TimeRequestLast;
 
       return IPPeerSingle == null
-        ? isPeerPreferred || timeIdle >= TimeSpan.FromSeconds(SECONDS_DELAY_REQUEST_HEDGED)
-        : timeIdle >= TimeSpan.FromSeconds(Network.TIMEOUT_REQUEST_SECONDS);
+        ? isPeerPreferred || timeIdle >= TimeSpan.FromSeconds(Blockchain.SECONDS_DELAY_REQUEST_HEDGED)
+        : timeIdle >= TimeSpan.FromSeconds(TIMEOUT_REQUEST_SECONDS);
+    }
+
+    internal bool IsHedgeDue()
+    {
+      return DateTime.UtcNow - TimeAwaited >= TimeSpan.FromSeconds(Blockchain.SECONDS_DELAY_REQUEST_HEDGED);
     }
 
     internal int Fetch(string iPPeer)
@@ -51,7 +62,7 @@ internal partial class BlockchainBToken : Blockchain
 
     internal bool TryAddPart(int indexStart, int length, byte[] buffer, int indexBuffer, int countBytes, string iPPeer)
     {
-      if (indexStart != IndexEnd || IsSinglePeer && IPPeerSingle != iPPeer)
+      if (IsJudging || indexStart != IndexEnd || IsSinglePeer && IPPeerSingle != iPPeer)
         return false;
 
       if (indexStart == 0)
@@ -78,21 +89,30 @@ internal partial class BlockchainBToken : Blockchain
       return Parts.Select(p => p.iPPeer).Distinct();
     }
 
-    internal bool TryFinish(Func<byte[], bool> isItemValid, out List<string> iPsCulprit)
+    internal bool TryStartJudging(out byte[] buffer)
     {
-      if (Parts[^1].length == Length && isItemValid(Buffer))
-      {
-        iPsCulprit = PartsBad
+      buffer = Buffer;
+
+      if (Parts[^1].length != Length)
+        return false;
+
+      IsJudging = true;
+      return true;
+    }
+
+    internal List<string> Finish(bool isItemValid)
+    {
+      IsJudging = false;
+
+      if (isItemValid)
+        return PartsBad
           .Where(p => p.length != Length
             || p.length == LengthBad && !BufferBad.AsSpan(p.indexStart, p.indexEnd - p.indexStart).SequenceEqual(Buffer.AsSpan(p.indexStart, p.indexEnd - p.indexStart)))
           .Select(p => p.iPPeer)
           .Distinct()
           .ToList();
 
-        return true;
-      }
-
-      iPsCulprit = GetIPsPeers().ToList();
+      List<string> iPsCulprit = GetIPsPeers().ToList();
 
       if (iPsCulprit.Count > 1)
       {
@@ -108,7 +128,7 @@ internal partial class BlockchainBToken : Blockchain
       TimeRequestLast = DateTime.UtcNow;
       Restart();
 
-      return false;
+      return iPsCulprit;
     }
   }
 }

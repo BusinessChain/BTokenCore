@@ -20,6 +20,11 @@ internal partial class NetworkBToken : Network
   const int SECONDS_DELAY_REQUEST_TX_INBOUND = 2;
   const int SECONDS_HEDGE_REQUEST_TX = 3;
 
+  object LOCK_Assembly = new();
+  List<BlockchainBToken.ItemWanted> ItemsWanted = new();
+  Dictionary<(Inventory.InventoryType type, Header header), ItemPartial> ItemsPartial = new();
+  HashSet<string> IPsPeersProven = new();
+
   object LOCK_DownloadsTX = new();
   Dictionary<byte[], DownloadTX> DownloadsTX = new(new EqualityComparerByteArray());
 
@@ -75,6 +80,7 @@ internal partial class NetworkBToken : Network
       })
   {
     BlockchainBToken = blockchain;
+    BlockchainBToken.OnItemsWantedChanged += ReceiveItemsWanted;
 
     SettingsStored = Node.OpenDatabase("BTokenSettings").GetCollection<BsonDocument>("settingsNetwork");
     ConfigurationNetwork.IsClient = GetIsClientStored() ?? OperatingSystem.IsAndroid();
@@ -183,6 +189,79 @@ internal partial class NetworkBToken : Network
           if (downloadTX.Announcers.Count == 0)
             DownloadsTX.Remove(hashTX);
         }
+  }
+
+  void ReceiveItemsWanted(List<BlockchainBToken.ItemWanted> itemsWanted)
+  {
+    HashSet<(Inventory.InventoryType type, Header header)> keysWanted = itemsWanted.Select(i => (i.Type, i.Header)).ToHashSet();
+
+    lock (LOCK_Assembly)
+    {
+      ItemsWanted = itemsWanted;
+
+      foreach ((Inventory.InventoryType type, Header header) key in ItemsPartial.Keys.Where(k => !keysWanted.Contains(k)).ToList())
+        ItemsPartial.Remove(key);
+    }
+  }
+
+  (Header header, int indexStart) FetchItemNext(Inventory.InventoryType type, string iPPeer, bool isPeerPreferred, Func<BlockchainBToken.ItemWanted, bool> canPeerDeliver)
+  {
+    IEnumerable<(Header header, ItemPartial item)> candidates = ItemsWanted
+      .Where(i => i.Type == type && canPeerDeliver(i))
+      .Select(i => (header: i.Header, item: ItemsPartial.GetValueOrDefault((type, i.Header))))
+      .Where(c => c.item == null || c.item.CanPeerFetch(iPPeer, isPeerPreferred));
+
+    (Header header, ItemPartial item) = candidates.FirstOrDefault(c => c.item == null || !c.item.IsAwaited);
+
+    if (header == null)
+      (header, item) = candidates.FirstOrDefault(c => c.item.IsHedgeDue());
+
+    if (header == null)
+      return (null, 0);
+
+    if (item == null)
+      ItemsPartial.Add((type, header), item = new ItemPartial { Header = header });
+
+    item.IsAwaited = true;
+    item.TimeAwaited = DateTime.UtcNow;
+
+    return (header, item.Fetch(iPPeer));
+  }
+
+  async Task<(bool? isItemValid, List<string> iPsCulprit)> AddPart(Inventory inventory, int indexStart, int lengthItem, byte[] buffer, int indexBuffer, int countBytes, string iPPeer)
+  {
+    ItemPartial item;
+    byte[] bufferItem;
+
+    lock (LOCK_Assembly)
+    {
+      item = ItemsPartial.FirstOrDefault(i => i.Key.type == inventory.Type && i.Key.header.Hash.IsAllBytesEqual(inventory.Hash)).Value;
+
+      if (item == null || !item.TryAddPart(indexStart, lengthItem, buffer, indexBuffer, countBytes, iPPeer))
+        return (null, []);
+
+      if (inventory.Type == Inventory.InventoryType.MSG_SEGMENT_SWEEP)
+        item.IsAwaited = false;
+
+      if (!item.IsComplete())
+        return (null, []);
+
+      if (!item.TryStartJudging(out bufferItem))
+        return (false, item.Finish(isItemValid: false));
+    }
+
+    bool? isItemValid = await BlockchainBToken.RunLocked(() => BlockchainBToken.JudgeItem(inventory.Type, item.Header, bufferItem));
+
+    if (isItemValid == null)
+      return (null, []);
+
+    lock (LOCK_Assembly)
+    {
+      if (isItemValid.Value && inventory.Type == Inventory.InventoryType.MSG_SEGMENT_SWEEP)
+        IPsPeersProven.UnionWith(item.GetIPsPeers());
+
+      return (isItemValid, item.Finish(isItemValid.Value));
+    }
   }
 
   void DisconnectPeers(List<string> iPs)

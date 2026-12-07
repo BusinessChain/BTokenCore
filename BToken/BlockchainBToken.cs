@@ -1,4 +1,5 @@
 using LiteDB;
+using System.Security.Cryptography;
 
 
 namespace BTokenCore;
@@ -33,7 +34,10 @@ internal partial class BlockchainBToken : Blockchain
   Header HeaderBlockNewest;
   byte[] BlockNewest;
 
-  Dictionary<Header, ItemPartial> BlocksPartial = new();
+  internal record struct ItemWanted(Network.Inventory.InventoryType Type, Header Header, bool IsParentNewest);
+
+  protected List<ItemWanted> ItemsWanted = new();
+  internal event Action<List<ItemWanted>> OnItemsWantedChanged;
 
   internal Miner MinerBToken;
 
@@ -65,6 +69,9 @@ internal partial class BlockchainBToken : Blockchain
 
     blockchainParent.OnBlockInserted += HandleBlockParentInserted;
     blockchainParent.OnBlockRolledBack += RemoveHeaderPlaceholder;
+
+    OnUnlocking += UpdateItemsWanted;
+    blockchainParent.OnUnlocking += UpdateItemsWanted;
 
     Accounts.Load(LiteDatabase);
   }
@@ -211,60 +218,64 @@ internal partial class BlockchainBToken : Blockchain
     return [.. VarInt.GetBytes(blocksCompact.Count), .. blocksCompact.SelectMany(c => c)];
   }
 
-  internal (Header header, int indexStart) FetchPartSweepMissingNext(string iPPeer, Func<Header, bool> canSupplierDeliver)
+  protected void UpdateItemsWanted()
   {
-    return Synchronizer.FetchPartSweepMissingNext(iPPeer, canSupplierDeliver);
-  }
+    List<ItemWanted> itemsWanted = new();
 
-  internal List<string> TryAddPartSweep(byte[] hashBlock, int indexStart, int lengthSegment, byte[] buffer, int indexBuffer, int countBytes, string iPPeer)
-  {
-    return Synchronizer.TryAddPartSweep(hashBlock, indexStart, lengthSegment, buffer, indexBuffer, countBytes, iPPeer);
-  }
+    if (IsBehindWindowStored())
+      itemsWanted.Add(new(Network.Inventory.InventoryType.MSG_BLOCKS_COMPACT, ChainRoot.HeaderTipBlockchain, false));
+    else
+    {
+      List<Header> headersBlockMissing = new();
 
-  internal bool CanPeerFetchBlock(Header header, string iPPeer)
-  {
-    return !BlocksPartial.TryGetValue(header, out ItemPartial blockPartial) || blockPartial.CanPeerFetch(iPPeer, isPeerPreferred: true);
-  }
-
-  internal int FetchPartBlock(Header header, string iPPeer)
-  {
-    foreach (Header headerPartial in BlocksPartial.Keys.Where(h => !IsBlockMissing(h)).ToList())
-      BlocksPartial.Remove(headerPartial);
-
-    if (!BlocksPartial.TryGetValue(header, out ItemPartial blockPartial))
-      BlocksPartial.Add(header, blockPartial = new ItemPartial { Header = header });
-
-    return blockPartial.Fetch(iPPeer);
-  }
-
-  internal bool TryAddPartBlock(Header header, int indexStart, int lengthBlock, byte[] buffer, int indexBuffer, int countBytes, string iPPeer, out List<string> iPsCulprit)
-  {
-    iPsCulprit = [];
-
-    if (!BlocksPartial.TryGetValue(header, out ItemPartial blockPartial)
-      || !blockPartial.TryAddPart(indexStart, lengthBlock, buffer, indexBuffer, countBytes, iPPeer)
-      || !blockPartial.IsComplete())
-      return false;
-
-    bool isBlockValid = blockPartial.TryFinish(
-      bufferBlock =>
+      ChainRoot.FindInTree<Chain>(chain =>
       {
-        try
+        if (chain.HeaderTip.WorkAccumulated > ChainRoot.HeaderTipBlockchain.WorkAccumulated)
         {
-          ReceiveBlock(new Block(bufferBlock) { Header = header });
-          return true;
-        }
-        catch (ProtocolException)
-        {
-          return false;
-        }
-      },
-      out iPsCulprit);
+          int heightTarget = chain.HeaderTip.Height;
+          Chain chainBlockMissing = chain.FindChainBlockMissingNext(ref heightTarget);
 
-    if (isBlockValid)
-      BlocksPartial.Remove(header);
+          headersBlockMissing.AddRange(chainBlockMissing.GetHeadersBlockMissing(heightTarget));
+        }
 
-    return isBlockValid;
+        return null;
+      });
+
+      itemsWanted.AddRange(headersBlockMissing.Distinct().Select(h => new ItemWanted(Network.Inventory.InventoryType.MSG_BLOCK, h, h.IsParentNewest())));
+    }
+
+    itemsWanted.AddRange(Synchronizer.EnumerateHeadersSegmentWanted().Select(h => new ItemWanted(Network.Inventory.InventoryType.MSG_SEGMENT_SWEEP, h, false)));
+
+    if (itemsWanted.SequenceEqual(ItemsWanted))
+      return;
+
+    ItemsWanted = itemsWanted;
+    OnItemsWantedChanged?.Invoke(itemsWanted);
+  }
+
+  internal bool? JudgeItem(Network.Inventory.InventoryType type, Header header, byte[] buffer)
+  {
+    if (!ItemsWanted.Any(i => i.Type == type && i.Header == header))
+      return null;
+
+    if (type == Network.Inventory.InventoryType.MSG_SEGMENT_SWEEP)
+    {
+      if (!SHA256.HashData(buffer).IsAllBytesEqual(((HeaderBToken)header).HashAccounts))
+        return false;
+
+      Synchronizer.InsertSegment(header, buffer);
+      return true;
+    }
+
+    try
+    {
+      QueueBlockReceived(FindChainBlockMissing(header), new Block(buffer) { Header = header });
+      return true;
+    }
+    catch (ProtocolException)
+    {
+      return false;
+    }
   }
 
   internal void AddTX(TX tX, string iPPeerRelaying)
@@ -580,22 +591,6 @@ internal partial class BlockchainBToken : Blockchain
     BlocksStored.DeleteAll();
 
     UpdateTipBlockchain(ChainRoot);
-  }
-
-  internal override Header FetchHeaderBlockMissingNext(Func<Header, bool> canSupplierDeliverBlock)
-  {
-    if (IsBehindWindowStored())
-      return null;
-
-    return base.FetchHeaderBlockMissingNext(canSupplierDeliverBlock);
-  }
-
-  internal Header FetchHeaderBlockCompactNext(Func<Header, bool> canSupplierDeliver)
-  {
-    if (!IsBehindWindowStored() || !canSupplierDeliver(ChainRoot.HeaderTipBlockchain))
-      return null;
-
-    return ChainRoot.HeaderTipBlockchain;
   }
 
   internal void InsertBlocksCompact(byte[] hashTip, List<(Header header, List<TXOutputTokenAnchor> anchors)> blocksCompact)

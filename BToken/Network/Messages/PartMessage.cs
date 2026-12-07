@@ -77,13 +77,14 @@ internal partial class NetworkBToken : Network
         await blockMessage.AddPartBlocksCompact(peerBToken, lengthItem, Payload, index, countBytes);
       else
       {
-        BlockchainBToken blockchainBToken = peerBToken.BlockchainBToken;
+        NetworkBToken network = (NetworkBToken)peer.Network;
 
-        List<string> iPsCulprit = inventory.Type == Inventory.InventoryType.MSG_BLOCK
-          ? await blockMessage.AddPartBlock(peerBToken, indexStart, lengthItem, Payload, index, countBytes)
-          : await blockchainBToken.RunLocked(() => blockchainBToken.TryAddPartSweep(inventory.Hash, indexStart, lengthItem, Payload, index, countBytes, peer.GetIP()));
+        (bool? isItemValid, List<string> iPsCulprit) = await network.AddPart(inventory, indexStart, lengthItem, Payload, index, countBytes, peer.GetIP());
 
-        ((NetworkBToken)peer.Network).DisconnectPeers(iPsCulprit);
+        if (isItemValid == true && inventory.Type == Inventory.InventoryType.MSG_BLOCK)
+          blockMessage.TimeDeliveredLast = DateTime.UtcNow;
+
+        network.DisconnectPeers(iPsCulprit);
 
         if (iPsCulprit.Contains(peer.GetIP()))
           return;

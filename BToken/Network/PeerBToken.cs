@@ -64,12 +64,12 @@ internal partial class NetworkBToken : Network
       return StateCurrent is StateProtocol.AccountsDownload or StateProtocol.BlockDownload or StateProtocol.BlocksCompactDownload;
     }
 
-    internal override bool CanDeliverBlock(Header header)
+    internal bool CanDeliverBlock(BlockchainBToken.ItemWanted itemWanted)
     {
-      bool isAnnouncedByPeer = header.Hash.IsAllBytesEqual(HashBlockAnnounced);
-      bool hasBlockHadTimeToSpread = !header.IsParentNewest();
+      bool isAnnouncedByPeer = itemWanted.Header.Hash.IsAllBytesEqual(HashBlockAnnounced);
+      bool hasBlockHadTimeToSpread = !itemWanted.IsParentNewest;
 
-      return base.CanDeliverBlock(header) && (isAnnouncedByPeer || hasBlockHadTimeToSpread && Connection == ConnectionType.OUTBOUND);
+      return base.CanDeliverBlock(itemWanted.Header) && (isAnnouncedByPeer || hasBlockHadTimeToSpread && Connection == ConnectionType.OUTBOUND);
     }
 
     internal async Task RequestTXs(List<byte[]> hashesTXAnnounced)

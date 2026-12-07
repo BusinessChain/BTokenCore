@@ -8,7 +8,7 @@ internal abstract partial class Blockchain
   internal const string NAME_FIELD_ID = "_id";
   protected const string NAME_FIELD_BLOCK_BYTES = "blockBytes";
   const string NAME_FIELD_TXS_WALLET = "tXsWallet";
-  protected const int SECONDS_DELAY_REQUEST_HEDGED = 5;
+  internal const int SECONDS_DELAY_REQUEST_HEDGED = 5;
   internal const int BITCOIN_REORG_MARGIN = 6;
   const int COUNT_HEADERS_SNAPSHOT_MIN = 10;
 
@@ -32,6 +32,7 @@ internal abstract partial class Blockchain
   internal event Action<Block> OnBlockInsertedInTransaction;
   internal event Action<Block> OnBlockRolledBackInTransaction;
   internal event Action<Block> OnBlockLoaded;
+  internal event Action OnUnlocking;
 
 
   protected Blockchain(
@@ -70,7 +71,14 @@ internal abstract partial class Blockchain
     }
     finally
     {
-      SemaphoreBlockchain.Release();
+      try
+      {
+        OnUnlocking?.Invoke();
+      }
+      finally
+      {
+        SemaphoreBlockchain.Release();
+      }
     }
   }
 
@@ -284,18 +292,19 @@ internal abstract partial class Blockchain
     if (chainAwaiting == null)
       return;
 
-    Header headerAwaited = itemAwaited.header;
-
-    Block block = new(blockReceived.Buffer[..blockReceived.LengthDataPayload])
+    QueueBlockReceived(chainAwaiting, new Block(blockReceived.Buffer[..blockReceived.LengthDataPayload])
     {
-      Header = headerAwaited
-    };
+      Header = itemAwaited.header
+    });
+  }
 
+  protected void QueueBlockReceived(Chain chain, Block block)
+  {
     Parser.ParseBlock(block, verifySignatures: true);
-    chainAwaiting.HeadersAwaitingBlock.Remove(headerAwaited.Hash);
-    chainAwaiting.BlocksQueued.Add(headerAwaited.Height, block);
+    chain.HeadersAwaitingBlock.Remove(block.Header.Hash);
+    chain.BlocksQueued.Add(block.Header.Height, block);
 
-    UpdateTipBlockchain(chainAwaiting);
+    UpdateTipBlockchain(chain);
   }
 
   protected void UpdateTipBlockchain(Chain chain)
@@ -462,7 +471,7 @@ internal abstract partial class Blockchain
     return headerLastInTree;
   }
 
-  internal virtual Header FetchHeaderBlockMissingNext(Func<Header, bool> canSupplierDeliverBlock)
+  internal Header FetchHeaderBlockMissingNext(Func<Header, bool> canSupplierDeliverBlock)
   {
     return ChainRoot.FindInTree(chain =>
       chain.HeaderTip.WorkAccumulated > ChainRoot.HeaderTipBlockchain.WorkAccumulated
@@ -470,9 +479,9 @@ internal abstract partial class Blockchain
         : null);
   }
 
-  internal bool IsBlockMissing(Header header)
+  protected Chain FindChainBlockMissing(Header header)
   {
-    return ChainRoot.FindInTree(chain => chain.GetHeadersBlockMissing(header.Height).Contains(header) ? chain : null) != null;
+    return ChainRoot.FindInTree(chain => chain.GetHeadersBlockMissing(header.Height).Contains(header) ? chain : null);
   }
 
   protected static Header FetchHeaderMissingNext(
