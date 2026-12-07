@@ -34,7 +34,7 @@ internal partial class NetworkBToken : Network
       if (!peerBToken.IsPartRequested() || secondsWait < 0)
         throw new ProtocolException($"Received unrequested {Command} message.");
 
-      int secondsWaitMax = ModuleInboundBToken.SecondsWaitMax;
+      int secondsWaitMax = ModuleInbound.SecondsWaitMax;
 
       if (secondsWait > secondsWaitMax)
         throw new ProtocolException($"{Command} message announces a wait of {secondsWait} seconds, longer than the maximum {secondsWaitMax}.");

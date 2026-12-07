@@ -27,6 +27,8 @@ internal partial class NetworkBToken : Network
   const int COUNT_MAX_BLOCKS_ASSEMBLED = 16;
   List<(byte[] hash, List<(string iPPeer, int length)> parts)> BlocksAssembled = new();
 
+  ModuleInbound Inbound;
+
   object LOCK_DownloadsTX = new();
   Dictionary<byte[], DownloadTX> DownloadsTX = new(new EqualityComparerByteArray());
 
@@ -86,6 +88,21 @@ internal partial class NetworkBToken : Network
 
     SettingsStored = Node.OpenDatabase("BTokenSettings").GetCollection<BsonDocument>("settingsNetwork");
     ConfigurationNetwork.IsClient = GetIsClientStored() ?? OperatingSystem.IsAndroid();
+  }
+
+  internal override void Start()
+  {
+    if (!ConfigurationNetwork.IsClient)
+      Inbound = new ModuleInbound(this);
+
+    base.Start();
+
+    Inbound?.Start();
+  }
+
+  internal Dictionary<string, object> GetSnapshotInbound()
+  {
+    return Inbound?.GetSnapshotState();
   }
 
   bool? GetIsClientStored()
@@ -311,13 +328,5 @@ internal partial class NetworkBToken : Network
     Peer.ConnectionType connection)
   {
     return new PeerBToken(this, socketCommunication, connection);
-  }
-
-  protected override ModuleInbound CreateModuleInbound()
-  {
-    if (ConfigurationNetwork.IsClient)
-      return null;
-
-    return new ModuleInboundBToken(this);
   }
 }

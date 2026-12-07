@@ -1,24 +1,30 @@
 namespace BTokenCore;
 
-internal partial class Network
+internal partial class NetworkBToken : Network
 {
-  protected class ModuleInbound
+  class ModuleInbound
   {
     const int COUNT_PEERS_PROTECTED_PER_CRITERION = 4;
     const int SECONDS_GRACE_EVICTION = 600;
+    const int COUNT_MAX_CONNECTIONS = 250;
+    internal static readonly int SecondsWaitMax = SchedulerSlots.GetSecondsWait(COUNT_MAX_CONNECTIONS - COUNT_SLOTS);
 
-    Network Network;
+    NetworkBToken Network;
 
-    internal int CountMaxConnections;
+    internal int CountMaxConnections = COUNT_MAX_CONNECTIONS;
 
     List<Peer> PeersHandshakeInbound = new();
     List<ISocketCommunication> QueueInbound = new();
 
+    internal SchedulerSlots SchedulerSegments = new();
+    internal SchedulerSlots SchedulerBlocks = new();
 
-    internal ModuleInbound(Network network, int countMaxConnections)
+
+    internal ModuleInbound(NetworkBToken network)
     {
       Network = network;
-      CountMaxConnections = countMaxConnections;
+
+      network.BlockchainBToken.OnBlockRolledBack += SchedulerSegments.DropItemsRolledBack;
     }
 
     internal void Start()
@@ -27,13 +33,20 @@ internal partial class Network
       StartAdmitterInbound();
     }
 
-    internal virtual Dictionary<string, object> GetSnapshotState()
+    internal Dictionary<string, object> GetSnapshotState()
     {
+      Dictionary<string, object> snapshotState;
+
       lock (Network.LOCK_Peers)
-        return new Dictionary<string, object>
+        snapshotState = new Dictionary<string, object>
         {
           ["queue"] = QueueInbound.Select(s => s.GetIP()).ToList()
         };
+
+      snapshotState["slotsSegments"] = SchedulerSegments.GetIPsSlotsActive();
+      snapshotState["slotsBlocks"] = SchedulerBlocks.GetIPsSlotsActive();
+
+      return snapshotState;
     }
 
     async Task StartPeerConnectorInbound()

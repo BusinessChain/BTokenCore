@@ -8,9 +8,9 @@ internal abstract partial class Network
   internal Blockchain Blockchain;
   internal Configuration ConfigurationNetwork;
 
-  ICommunication Communication;
+  protected ICommunication Communication;
 
-  CancellationTokenSource CancellationStop = new();
+  protected CancellationTokenSource CancellationStop = new();
 
   const int TIMESPAN_LOOP_PEER_CONNECTOR_SECONDS = 5;
   internal const int TIMEOUT_REQUEST_SECONDS = 60;
@@ -22,8 +22,6 @@ internal abstract partial class Network
 
   protected HashSet<string> IPAddresses = new();
   const int COUNT_MAX_IP_ADDRESSES = 10_000;
-
-  protected ModuleInbound Inbound;
 
 
   protected Network(
@@ -38,18 +36,9 @@ internal abstract partial class Network
     Blockchain.OnBlockInserted += HandleBlockInserted;
   }
 
-  internal void Start()
+  internal virtual void Start()
   {
-    Inbound = CreateModuleInbound();
-
     StartPeerConnectorOutbound();
-
-    Inbound?.Start();
-  }
-
-  protected virtual ModuleInbound CreateModuleInbound()
-  {
-    return null;
   }
 
   internal void Stop()
@@ -83,11 +72,6 @@ internal abstract partial class Network
         ["timeConnected"] = peer.TimeConnected.ToString("o"),
         ["messages"] = peer.MessagesByCommand.ToDictionary(m => m.Key, m => m.Value.DOSMonitor.GetSnapshotState())
       }).ToList();
-  }
-
-  internal Dictionary<string, object> GetSnapshotInbound()
-  {
-    return Inbound?.GetSnapshotState();
   }
 
   void HandleBlockInserted(Block block)
