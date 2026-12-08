@@ -96,6 +96,11 @@ internal abstract partial class Blockchain
 
   protected abstract Header CreateHeaderRoot();
 
+  internal virtual Anchorer CreateAnchorer(Network network)
+  {
+    throw new NotSupportedException();
+  }
+
   internal virtual TX GetTX(byte[] hash)
   {
     return null;

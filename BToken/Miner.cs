@@ -11,7 +11,7 @@ internal partial class BlockchainBToken : Blockchain
     Blockchain BlockchainParent;
     Network NetworkParent;
     NetworkBToken NetworkBToken;
-    Anchorer AnchorerParent;
+    internal Anchorer AnchorerParent;
     internal Wallet Wallet;
 
     const int SECONDS_PERIOD_BUDGET = 600;
@@ -44,13 +44,13 @@ internal partial class BlockchainBToken : Blockchain
     long? LevelWithdrawalAuto;
 
 
-    internal Miner(BlockchainBToken blockchain, NetworkBToken networkBToken, Blockchain blockchainParent, Network networkParent, Blockchain.Anchorer anchorer)
+    internal Miner(BlockchainBToken blockchain, NetworkBToken networkBToken, Blockchain blockchainParent, Network networkParent)
     {
       Blockchain = blockchain;
       NetworkBToken = networkBToken;
       BlockchainParent = blockchainParent;
       NetworkParent = networkParent;
-      AnchorerParent = anchorer;
+      AnchorerParent = blockchainParent.CreateAnchorer(networkParent);
       Wallet = new Wallet(blockchain.NameToken);
       Wallet.AddKeys(CreateKeysCoveringSegments());
       NonceBlockNext = (uint)Random.Shared.Next();

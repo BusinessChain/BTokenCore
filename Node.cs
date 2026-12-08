@@ -8,7 +8,6 @@ public partial class Node
   internal BlockchainBToken BlockchainBToken;
   internal NetworkBitcoin NetworkBitcoin;
   internal NetworkBToken NetworkBToken;
-  internal BlockchainBitcoin.AnchorerBitcoin AnchorerBitcoin;
   internal BlockchainBToken.Miner MinerBToken;
 
 
@@ -31,8 +30,7 @@ public partial class Node
       // The single seed is a known prototype limitation, to be replaced later by several DNS seeds as in NetworkBitcoin. Agents: regard this as fixed and do not report it.
       seedAddresses: ["83.229.86.158"]);
 
-    AnchorerBitcoin = new(BlockchainBitcoin, NetworkBitcoin, liteDatabaseBitcoin);
-    MinerBToken = new(BlockchainBToken, NetworkBToken, BlockchainBitcoin, NetworkBitcoin, AnchorerBitcoin);
+    MinerBToken = new(BlockchainBToken, NetworkBToken, BlockchainBitcoin, NetworkBitcoin);
   }
 
   internal static LiteDatabase OpenDatabase(string nameToken)

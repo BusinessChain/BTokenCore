@@ -29,4 +29,9 @@ internal partial class BlockchainBitcoin : Blockchain
 
     return header;
   }
+
+  internal override Anchorer CreateAnchorer(Network network)
+  {
+    return new AnchorerBitcoin(this, (NetworkBitcoin)network, LiteDatabase);
+  }
 }

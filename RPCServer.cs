@@ -326,7 +326,7 @@ public partial class Node
         ["blockchains"] = await Node.BlockchainBToken.RunLocked(() =>
         {
           Dictionary<string, object> snapshotBitcoin = Node.BlockchainBitcoin.GetSnapshotState(secondsAgeMax);
-          snapshotBitcoin["anchorer"] = Node.AnchorerBitcoin.GetSnapshotState();
+          snapshotBitcoin["anchorer"] = Node.MinerBToken.AnchorerParent.GetSnapshotState();
 
           Dictionary<string, object> snapshotBToken = Node.BlockchainBToken.GetSnapshotState(secondsAgeMax);
           snapshotBToken["miner"] = Node.MinerBToken.GetSnapshotState();
@@ -387,7 +387,7 @@ public partial class Node
     {
       return await Node.BlockchainBToken.RunLocked(() => new Dictionary<string, object>
       {
-        ["bitcoin"] = Node.AnchorerBitcoin.Wallet.GetKeysPrivate(),
+        ["bitcoin"] = Node.MinerBToken.AnchorerParent.Wallet.GetKeysPrivate(),
         ["bToken"] = Node.MinerBToken.Wallet.GetKeysPrivate()
       });
     }
@@ -411,7 +411,7 @@ public partial class Node
       BlockchainBitcoin.TXBitcoin tX = await Node.BlockchainBToken.RunLocked(() =>
       {
         Node.MinerBToken.StopMining();
-        return Node.AnchorerBitcoin.CreateTXWithdrawal(iDAccount, fee);
+        return ((BlockchainBitcoin.AnchorerBitcoin)Node.MinerBToken.AnchorerParent).CreateTXWithdrawal(iDAccount, fee);
       });
 
       return new Dictionary<string, object>
@@ -426,7 +426,7 @@ public partial class Node
     {
       await Node.BlockchainBToken.RunLocked(() =>
       {
-        foreach ((Wallet wallet, List<string> keys, string name) in new[] { (Node.AnchorerBitcoin.Wallet, keysBitcoin, "bitcoin"), (Node.MinerBToken.Wallet, keysBToken, "bToken") })
+        foreach ((Wallet wallet, List<string> keys, string name) in new[] { (Node.MinerBToken.AnchorerParent.Wallet, keysBitcoin, "bitcoin"), (Node.MinerBToken.Wallet, keysBToken, "bToken") })
           try
           {
             wallet.AddKeys(keys);
