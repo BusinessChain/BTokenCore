@@ -71,11 +71,6 @@ internal class Wallet
     return Keys.ContainsKey(hash160);
   }
 
-  internal byte[] FindHash160Key(Func<byte[], bool> predicate)
-  {
-    return Keys.Keys.FirstOrDefault(predicate);
-  }
-
   internal byte[] GetKeyPublic(byte[] hash160)
   {
     return Keys[hash160].keyPublic;

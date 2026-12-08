@@ -75,22 +75,13 @@ public partial class Node
         switch (method)
         {
           case "startMining":
-            await StartMining(ReadInt64(parameters, "budget")).ConfigureAwait(false);
+            await StartMining(
+              ReadInt64(parameters, "budget"),
+              ReadString(parameters, "keyPublicExtended")).ConfigureAwait(false);
             break;
 
           case "stopMining":
             await StopMining().ConfigureAwait(false);
-            break;
-
-          case "setWithdrawalAutoMiner":
-            await SetWithdrawalAutoMiner(
-              ReadIDAccount(parameters, "address"),
-              ReadInt64(parameters, "fee"),
-              ReadInt64(parameters, "level")).ConfigureAwait(false);
-            break;
-
-          case "stopWithdrawalAutoMiner":
-            await StopWithdrawalAutoMiner().ConfigureAwait(false);
             break;
 
           case "createTXBTokenUnsigned":
@@ -112,12 +103,6 @@ public partial class Node
             result = await GetKeysMiner().ConfigureAwait(false);
             break;
 
-          case "withdrawRevenueMiner":
-            result = await WithdrawRevenueMiner(
-              ReadIDAccount(parameters, "address"),
-              ReadInt64(parameters, "fee")).ConfigureAwait(false);
-            break;
-
           case "withdrawBitcoin":
             result = await WithdrawBitcoin(
               ReadIDAccount(parameters, "address"),
@@ -125,9 +110,7 @@ public partial class Node
             break;
 
           case "importKeysMiner":
-            await ImportKeysMiner(
-              ReadStrings(parameters, "bitcoin"),
-              ReadStrings(parameters, "bToken")).ConfigureAwait(false);
+            await ImportKeysMiner(ReadStrings(parameters, "bitcoin")).ConfigureAwait(false);
             break;
 
           case "getAccount":
@@ -285,24 +268,14 @@ public partial class Node
       }
     }
 
-    async Task StartMining(long budget)
+    async Task StartMining(long budget, string keyPublicExtended)
     {
-      await Node.BlockchainBToken.RunLocked(() => Node.MinerBToken.StartMining(budget));
+      await Node.BlockchainBToken.RunLocked(() => Node.MinerBToken.StartMining(budget, keyPublicExtended));
     }
 
     async Task StopMining()
     {
       await Node.BlockchainBToken.RunLocked(Node.MinerBToken.StopMining);
-    }
-
-    async Task SetWithdrawalAutoMiner(byte[] iDAccount, long fee, long level)
-    {
-      await Node.BlockchainBToken.RunLocked(() => Node.MinerBToken.SetWithdrawalAuto(iDAccount, fee, level));
-    }
-
-    async Task StopWithdrawalAutoMiner()
-    {
-      await Node.BlockchainBToken.RunLocked(Node.MinerBToken.StopWithdrawalAuto);
     }
 
     async Task<Dictionary<string, object>> GetSnapshotState(int secondsAgeMax, int countTXsPool)
@@ -387,22 +360,7 @@ public partial class Node
     {
       return await Node.BlockchainBToken.RunLocked(() => new Dictionary<string, object>
       {
-        ["bitcoin"] = Node.MinerBToken.AnchorerParent.Wallet.GetKeysPrivate(),
-        ["bToken"] = Node.MinerBToken.Wallet.GetKeysPrivate()
-      });
-    }
-
-    async Task<Dictionary<string, object>> WithdrawRevenueMiner(byte[] iDAccount, long fee)
-    {
-      return await Node.BlockchainBToken.RunLocked(() =>
-      {
-        List<BlockchainBToken.TXBToken> tXs = Node.MinerBToken.WithdrawRevenue(iDAccount, fee);
-
-        return new Dictionary<string, object>
-        {
-          ["countPayments"] = tXs.Count,
-          ["value"] = tXs.Sum(t => t.GetValueOutputs())
-        };
+        ["bitcoin"] = Node.MinerBToken.AnchorerParent.Wallet.GetKeysPrivate()
       });
     }
 
@@ -422,19 +380,18 @@ public partial class Node
       };
     }
 
-    async Task ImportKeysMiner(List<string> keysBitcoin, List<string> keysBToken)
+    async Task ImportKeysMiner(List<string> keysBitcoin)
     {
       await Node.BlockchainBToken.RunLocked(() =>
       {
-        foreach ((Wallet wallet, List<string> keys, string name) in new[] { (Node.MinerBToken.AnchorerParent.Wallet, keysBitcoin, "bitcoin"), (Node.MinerBToken.Wallet, keysBToken, "bToken") })
-          try
-          {
-            wallet.AddKeys(keys);
-          }
-          catch (FormatException exception)
-          {
-            throw new ProtocolException(exception.Message, name);
-          }
+        try
+        {
+          Node.MinerBToken.AnchorerParent.Wallet.AddKeys(keysBitcoin);
+        }
+        catch (FormatException exception)
+        {
+          throw new ProtocolException(exception.Message, "bitcoin");
+        }
       });
     }
 

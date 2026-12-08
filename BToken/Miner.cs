@@ -10,9 +10,8 @@ internal partial class BlockchainBToken : Blockchain
     BlockchainBToken Blockchain;
     Blockchain BlockchainParent;
     Network NetworkParent;
-    NetworkBToken NetworkBToken;
     internal Anchorer AnchorerParent;
-    internal Wallet Wallet;
+    internal HashSet<byte[]> IDsAccountCoinbase = new(new EqualityComparerByteArray());
 
     const int SECONDS_PERIOD_BUDGET = 600;
     const int SECONDS_TEMPLATE_REFRESH = 30;
@@ -25,9 +24,13 @@ internal partial class BlockchainBToken : Blockchain
     int CountAnchorsRound;
     long FeeAnchor;
     Dictionary<byte[], long> BalancesRevenue;
+    string KeyPublicExtended;
+    uint IndexDerivationNext;
 
-    const string ID_WITHDRAWAL_AUTO = "withdrawalAuto";
     const string ID_BUDGET = "budget";
+    const string ID_KEY_PUBLIC_EXTENDED = "keyPublicExtended";
+    const string NAME_FIELD_INDEX_DERIVATION_NEXT = "indexDerivationNext";
+    const string NAME_FIELD_IDS_ACCOUNT = "iDsAccount";
     const string NAME_FIELD_HASH_TX = "hashTX";
     const string NAME_FIELD_INDEX = "index";
     const string NAME_FIELD_HASH_BLOCK = "hashBlock";
@@ -39,31 +42,25 @@ internal partial class BlockchainBToken : Blockchain
     ILiteCollection<BsonDocument> SettingsStored;
     ILiteCollection<BsonDocument> CreditsStored;
     internal ILiteCollection<BsonDocument> CanisterBlocksMinedAwaitingAnchor;
-    byte[] IDAccountWithdrawalAuto;
-    long FeeWithdrawalAuto;
-    long? LevelWithdrawalAuto;
 
 
-    internal Miner(BlockchainBToken blockchain, NetworkBToken networkBToken, Blockchain blockchainParent, Network networkParent)
+    internal Miner(BlockchainBToken blockchain, Blockchain blockchainParent, Network networkParent)
     {
       Blockchain = blockchain;
-      NetworkBToken = networkBToken;
       BlockchainParent = blockchainParent;
       NetworkParent = networkParent;
       AnchorerParent = blockchainParent.CreateAnchorer(networkParent);
-      Wallet = new Wallet(blockchain.NameToken);
-      Wallet.AddKeys(CreateKeysCoveringSegments());
       NonceBlockNext = (uint)Random.Shared.Next();
 
       SettingsStored = blockchain.LiteDatabase.GetCollection<BsonDocument>("settingsMiner");
       CreditsStored = blockchain.LiteDatabase.GetCollection<BsonDocument>("creditsMiner");
       CanisterBlocksMinedAwaitingAnchor = blockchain.LiteDatabase.GetCollection<BsonDocument>("canisterBlocksMinedAwaitingAnchor");
 
-      if (SettingsStored.FindById(ID_WITHDRAWAL_AUTO) is BsonDocument withdrawalAuto)
+      if (SettingsStored.FindById(ID_KEY_PUBLIC_EXTENDED) is BsonDocument documentKey)
       {
-        IDAccountWithdrawalAuto = withdrawalAuto["address"].AsString.Base58CheckToBinary();
-        FeeWithdrawalAuto = withdrawalAuto["fee"].AsInt64;
-        LevelWithdrawalAuto = withdrawalAuto["level"].AsInt64;
+        KeyPublicExtended = documentKey[ID_KEY_PUBLIC_EXTENDED].AsString;
+        IndexDerivationNext = (uint)documentKey[NAME_FIELD_INDEX_DERIVATION_NEXT].AsInt64;
+        IDsAccountCoinbase.UnionWith(documentKey[NAME_FIELD_IDS_ACCOUNT].AsArray.Select(iDAccount => iDAccount.AsBinary));
       }
 
       if (SettingsStored.FindById(ID_BUDGET) is BsonDocument budget)
@@ -81,7 +78,6 @@ internal partial class BlockchainBToken : Blockchain
       blockchain.OnBlockInserted += block =>
       {
         BalancesRevenue = null;
-        TryWithdrawAuto();
         ScheduleReanchor(block.Header.Hash);
       };
       blockchain.OnBlockRolledBack += block =>
@@ -96,14 +92,14 @@ internal partial class BlockchainBToken : Blockchain
       int height = block.Header.Height;
 
       HashSet<byte[]> iDsAccountDebited = new(
-        block.TXs.Skip(1).Cast<TXBToken>().Select(t => t.IDAccountSource).Where(Wallet.IsKeyOwned),
+        block.TXs.Skip(1).Cast<TXBToken>().Select(t => t.IDAccountSource).Where(IDsAccountCoinbase.Contains),
         new EqualityComparerByteArray());
 
       SetHeightSpent(CreditsStored.Find(Query.EQ(NAME_FIELD_HEIGHT_SPENT, 0)).Where(c => iDsAccountDebited.Contains(c[NAME_FIELD_ID_ACCOUNT].AsBinary)), height);
 
       foreach (TXBToken tX in block.TXs.Cast<TXBToken>())
         for (int i = 0; i < tX.TXOutputs.Count; i++)
-          if (tX.TXOutputs[i] is TXOutputP2PKH tXOutput && tXOutput.Value > 0 && Wallet.IsKeyOwned(tXOutput.IDAccount))
+          if (tX.TXOutputs[i] is TXOutputP2PKH tXOutput && tXOutput.Value > 0 && IDsAccountCoinbase.Contains(tXOutput.IDAccount))
             CreditsStored.Insert(new BsonDocument
             {
               [NAME_FIELD_HASH_TX] = tX.Hash,
@@ -136,26 +132,41 @@ internal partial class BlockchainBToken : Blockchain
       }
     }
 
-    List<string> CreateKeysCoveringSegments()
+    byte[] DeriveIDAccountCoinbase()
     {
-      HashSet<int> indexesCovered = Wallet.GetHash160sKey().Select(DatabaseAccounts.GetIndexSegment).ToHashSet();
-      List<string> keysNew = [];
+      if (KeyPublicExtended == null || !Blockchain.TXPool.IsAnySegmentOpen())
+        return null;
 
-      while (indexesCovered.Count < COUNT_SEGMENTS)
+      (byte[] chainCode, byte[] keyPublic) = Crypto.DecodeKeyPublicExtended(KeyPublicExtended);
+      byte[] iDAccount;
+
+      do
+        iDAccount = Crypto.DeriveKeyPublicChild(chainCode, keyPublic, IndexDerivationNext++) is byte[] keyPublicChild
+          ? Crypto.ComputeHash160(keyPublicChild)
+          : null;
+      while (iDAccount == null || !Blockchain.TXPool.CanReceive(iDAccount));
+
+      IDsAccountCoinbase.Add(iDAccount);
+      StoreKeyPublicExtended();
+
+      return iDAccount;
+    }
+
+    void StoreKeyPublicExtended()
+    {
+      SettingsStored.Upsert(new BsonDocument
       {
-        string keyPrivateDecimal = Crypto.GenerateKeyPrivate();
-
-        if (indexesCovered.Add(DatabaseAccounts.GetIndexSegment(Crypto.GetHash160KeyPublic(keyPrivateDecimal))))
-          keysNew.Add(keyPrivateDecimal);
-      }
-
-      return keysNew;
+        ["_id"] = ID_KEY_PUBLIC_EXTENDED,
+        [ID_KEY_PUBLIC_EXTENDED] = KeyPublicExtended,
+        [NAME_FIELD_INDEX_DERIVATION_NEXT] = (long)IndexDerivationNext,
+        [NAME_FIELD_IDS_ACCOUNT] = new BsonArray(IDsAccountCoinbase.Select(iDAccount => new BsonValue(iDAccount)))
+      });
     }
 
     Dictionary<byte[], long> LoadBalancesRevenue()
     {
       if (BalancesRevenue == null && Blockchain.Synchronizer.IsAccountsAtTip())
-        BalancesRevenue = Wallet.GetHash160sKey()
+        BalancesRevenue = IDsAccountCoinbase
           .Select(hash160 => (hash160, account: Blockchain.GetAccount(hash160)))
           .Where(revenue => revenue.account != null)
           .ToDictionary(revenue => revenue.hash160, revenue => revenue.account.Balance, new EqualityComparerByteArray());
@@ -190,7 +201,6 @@ internal partial class BlockchainBToken : Blockchain
             })
             .ToList()
         }).ToList(),
-        ["levelWithdrawalAuto"] = LevelWithdrawalAuto,
         ["canisterBlocksMinedAwaitingAnchor"] = CanisterBlocksMinedAwaitingAnchor.FindAll()
           .OrderBy(documentBlock => documentBlock[NAME_FIELD_HEIGHT].AsInt32)
           .Select(documentBlock => Blockchain.ParseHeaderAwaitingAnchor(documentBlock).GetSnapshotState())
@@ -206,38 +216,28 @@ internal partial class BlockchainBToken : Blockchain
       CanisterBlocksMinedAwaitingAnchor.DeleteMany(queryPruned);
     }
 
-    internal List<TXBToken> WithdrawRevenue(byte[] iDAccountTarget, long fee)
-    {
-      if (!Blockchain.Synchronizer.IsAccountsAtTip())
-        throw new ProtocolException("The revenue is unknown while the accounts synchronize.");
-
-      List<TXBToken> tXs = [];
-
-      foreach (byte[] hash160 in Wallet.GetHash160sKey())
-      {
-        long balance = (long)Blockchain.GetBalanceAccount(hash160);
-
-        if (balance <= fee)
-          continue;
-
-        TXBToken tX = Blockchain.CreateTXBTokenUnsigned(Wallet.GetKeyPublic(hash160), fee, [new TXOutputP2PKH(balance - fee, iDAccountTarget)]);
-        tX.Serialize(Wallet, Blockchain.IDToken);
-
-        NetworkBToken.SendTX(tX.TXRaw);
-
-        tXs.Add(tX);
-      }
-
-      if (tXs.Count == 0)
-        throw new ProtocolException($"No revenue account holds more than the fee {fee}.", "fee");
-
-      return tXs;
-    }
-
-    internal void StartMining(long budget)
+    internal void StartMining(long budget, string keyPublicExtended)
     {
       if (budget <= 0)
         throw new ProtocolException($"Budget {budget} must be above zero.", "budget");
+
+      if (keyPublicExtended != KeyPublicExtended)
+      {
+        try
+        {
+          Crypto.DecodeKeyPublicExtended(keyPublicExtended);
+        }
+        catch (FormatException exception)
+        {
+          throw new ProtocolException(exception.Message, ID_KEY_PUBLIC_EXTENDED);
+        }
+
+        KeyPublicExtended = keyPublicExtended;
+        IndexDerivationNext = 0;
+        IDsAccountCoinbase = new(new EqualityComparerByteArray());
+        BalancesRevenue = null;
+        StoreKeyPublicExtended();
+      }
 
       Budget = budget;
 
@@ -268,49 +268,6 @@ internal partial class BlockchainBToken : Blockchain
     internal bool IsMining()
     {
       return TimerMining != null;
-    }
-
-    internal void SetWithdrawalAuto(byte[] iDAccountTarget, long fee, long level)
-    {
-      if (level <= 0)
-        throw new ProtocolException($"Level {level} must be above zero.", "level");
-
-      if (fee < 0)
-        throw new ProtocolException($"Fee {fee} must not be negative.", "fee");
-
-      IDAccountWithdrawalAuto = iDAccountTarget;
-      FeeWithdrawalAuto = fee;
-      LevelWithdrawalAuto = level;
-
-      SettingsStored.Upsert(new BsonDocument
-      {
-        ["_id"] = ID_WITHDRAWAL_AUTO,
-        ["address"] = iDAccountTarget.BinaryToBase58Check(),
-        ["fee"] = fee,
-        ["level"] = level
-      });
-    }
-
-    internal void StopWithdrawalAuto()
-    {
-      LevelWithdrawalAuto = null;
-      SettingsStored.Delete(ID_WITHDRAWAL_AUTO);
-    }
-
-    void TryWithdrawAuto()
-    {
-      if (LevelWithdrawalAuto is not long level
-        || !Blockchain.Synchronizer.IsAccountsAtTip()
-        || Wallet.GetHash160sKey().Sum(hash160 => (long)Blockchain.GetBalanceAccount(hash160)) < level)
-        return;
-
-      try
-      {
-        WithdrawRevenue(IDAccountWithdrawalAuto, FeeWithdrawalAuto);
-      }
-      catch
-      {
-      }
     }
 
     void HandleParentTip(Block blockParent)
@@ -365,7 +322,7 @@ internal partial class BlockchainBToken : Blockchain
       if (!BlockchainParent.IsBlockTipAtHeaderTip()
         || !NetworkParent.IsPeerConnected()
         || !Blockchain.Synchronizer.IsAccountsAtTip()
-        || (Wallet.FindHash160Key(Blockchain.TXPool.IsAccountExistingNext) ?? Wallet.FindHash160Key(Blockchain.TXPool.CanReceive)) is not byte[] iDAccountCoinbase)
+        || (IDsAccountCoinbase.FirstOrDefault(Blockchain.TXPool.IsAccountExistingNext) ?? IDsAccountCoinbase.FirstOrDefault(Blockchain.TXPool.CanReceive) ?? DeriveIDAccountCoinbase()) is not byte[] iDAccountCoinbase)
         return;
 
       Block block;

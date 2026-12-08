@@ -159,7 +159,7 @@ internal partial class NetworkBToken : Network
         if (countPartsCovered > 0)
         {
           (bool isMining, List<byte[]> iDsAccount) = await BlockchainBToken.RunLocked(() =>
-            (BlockchainBToken.MinerBToken.IsMining(), BlockchainBToken.MinerBToken.Wallet.GetHash160sKey()));
+            (BlockchainBToken.MinerBToken.IsMining(), BlockchainBToken.MinerBToken.IDsAccountCoinbase.ToList()));
 
           (uint Start, uint End) range = (
             (uint)(((ulong)SlotOutbound << 32) / (ulong)countParts),

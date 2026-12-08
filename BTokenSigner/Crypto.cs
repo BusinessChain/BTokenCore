@@ -18,6 +18,7 @@ public static class Crypto
 
   const string ALPHABET_BASE58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
   const int LENGTH_CHECKSUM_BASE58 = 4;
+  const int LENGTH_KEY_PUBLIC_EXTENDED = 78;
 
   static readonly X9ECParameters CURVE_SECP256K1 = SecNamedCurves.GetByName("secp256k1");
 
@@ -154,29 +155,69 @@ public static class Crypto
     return rv;
   }
 
-  public static byte[] Base58CheckToBinary(this string address)
+  static byte[] DecodeBase58Check(string text, int lengthPayload)
   {
     System.Numerics.BigInteger value = 0;
 
-    foreach (char character in address)
+    foreach (char character in text)
     {
       int digit = ALPHABET_BASE58.IndexOf(character);
 
       if (digit < 0)
-        throw new FormatException($"Address {address} contains the character '{character}', which is not Base58.");
+        throw new FormatException($"{text} contains the character '{character}', which is not Base58.");
 
       value = value * 58 + digit;
     }
 
-    byte[] bytes = [.. new byte[address.TakeWhile(c => c == ALPHABET_BASE58[0]).Count()], .. value.ToByteArray(isUnsigned: true, isBigEndian: true)];
-
-    int lengthPayload = 1 + LENGTH_HASH160;
+    byte[] bytes = [.. new byte[text.TakeWhile(c => c == ALPHABET_BASE58[0]).Count()], .. value.ToByteArray(isUnsigned: true, isBigEndian: true)];
 
     if (bytes.Length != lengthPayload + LENGTH_CHECKSUM_BASE58
-      || bytes[0] != 0x00
       || !ComputeHash256(bytes.AsSpan(0, lengthPayload)).AsSpan(0, LENGTH_CHECKSUM_BASE58).SequenceEqual(bytes.AsSpan(lengthPayload)))
+      throw new FormatException($"{text} is not valid Base58Check of {lengthPayload} bytes.");
+
+    return bytes[..lengthPayload];
+  }
+
+  public static byte[] Base58CheckToBinary(this string address)
+  {
+    byte[] payload = DecodeBase58Check(address, 1 + LENGTH_HASH160);
+
+    if (payload[0] != 0x00)
       throw new FormatException($"Address {address} is not a valid Base58Check address.");
 
-    return bytes[1..lengthPayload];
+    return payload[1..];
+  }
+
+  public static (byte[] chainCode, byte[] keyPublic) DecodeKeyPublicExtended(string keyPublicExtended)
+  {
+    byte[] payload = DecodeBase58Check(keyPublicExtended, LENGTH_KEY_PUBLIC_EXTENDED);
+    byte[] keyPublic = payload[45..];
+
+    try
+    {
+      DOMAIN_SECP256K1.Curve.DecodePoint(keyPublic);
+    }
+    catch (ArgumentException)
+    {
+      throw new FormatException($"{keyPublicExtended} holds no compressed public key.");
+    }
+
+    return (payload[13..45], keyPublic);
+  }
+
+  public static byte[] DeriveKeyPublicChild(byte[] chainCode, byte[] keyPublic, uint index)
+  {
+    byte[] hash = HMACSHA512.HashData(chainCode, (byte[])[.. keyPublic, (byte)(index >> 24), (byte)(index >> 16), (byte)(index >> 8), (byte)index]);
+    BigInteger iL = new(1, hash, 0, LENGTH_HASH256);
+
+    if (iL.CompareTo(DOMAIN_SECP256K1.N) >= 0)
+      return null;
+
+    Org.BouncyCastle.Math.EC.ECPoint point = DOMAIN_SECP256K1.G.Multiply(iL).Add(DOMAIN_SECP256K1.Curve.DecodePoint(keyPublic)).Normalize();
+
+    if (point.IsInfinity)
+      return null;
+
+    return point.GetEncoded(true);
   }
 }

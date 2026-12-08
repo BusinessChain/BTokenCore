@@ -163,7 +163,7 @@ internal partial class NetworkBToken : Network
   protected override bool IsBlockMinedOwn(Block block)
   {
     return block.TXs.Count > 0
-      && block.TXs[0].TXOutputs.OfType<TXOutputP2PKH>().Any(o => BlockchainBToken.MinerBToken.Wallet.IsKeyOwned(o.IDAccount));
+      && block.TXs[0].TXOutputs.OfType<TXOutputP2PKH>().Any(o => BlockchainBToken.MinerBToken.IDsAccountCoinbase.Contains(o.IDAccount));
   }
 
   void QueueTXForRelay(TX tX)
