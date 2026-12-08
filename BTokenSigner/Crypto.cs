@@ -124,14 +124,17 @@ public static class Crypto
 
   public static string BinaryToBase58Check(this byte[] byteArray)
   {
-    List<byte> pubKey = byteArray.ToList();
-    pubKey.Insert(0, 0x00);
+    return EncodeBase58Check([0x00, .. byteArray]);
+  }
 
-    byte[] checksum = ComputeHash256(pubKey.ToArray());
+  public static string EncodeKeyPublicExtended(byte[] chainCode, byte[] keyPublic)
+  {
+    return EncodeBase58Check([0x04, 0x88, 0xB2, 0x1E, .. new byte[9], .. chainCode, .. keyPublic]);
+  }
 
-    pubKey.AddRange(checksum.Take(LENGTH_CHECKSUM_BASE58));
-
-    byte[] ba = pubKey.ToArray();
+  static string EncodeBase58Check(byte[] payload)
+  {
+    byte[] ba = [.. payload, .. ComputeHash256(payload).AsSpan(0, LENGTH_CHECKSUM_BASE58)];
 
     BigInteger addrremain = new(1, ba);
     BigInteger big0 = new("0");
