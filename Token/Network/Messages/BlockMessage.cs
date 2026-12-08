@@ -39,7 +39,8 @@ internal partial class Network
         if (GetDataMessage.RefundBlockServed(ref HeaderBlockReceivedLast, BlockDownload.Header))
           DOSMonitorRequests.Decrement(1);
 
-        peer.Network.Blockchain.ReceiveBlock(BlockDownload);
+        if (peer.Network.Blockchain.ReceiveBlock(BlockDownload))
+          AddRecord(peer.Network.BlocksDelivered, (BlockDownload.Header.Hash, [(peer.GetIP(), LengthDataPayload)]));
       });
 
       TimeDeliveredLast = DateTime.UtcNow;

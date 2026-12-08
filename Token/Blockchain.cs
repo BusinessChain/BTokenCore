@@ -285,7 +285,7 @@ internal abstract partial class Blockchain
 
   protected virtual void HandleTipUpdated() { }
 
-  internal void ReceiveBlock(Block blockReceived)
+  internal bool ReceiveBlock(Block blockReceived)
   {
     (Header header, DateTime timeRequestLast) itemAwaited = default;
 
@@ -293,12 +293,14 @@ internal abstract partial class Blockchain
       chain.HeadersAwaitingBlock.TryGetValue(blockReceived.Header.Hash, out itemAwaited) ? chain : null);
 
     if (chainAwaiting == null)
-      return;
+      return false;
 
     QueueBlockReceived(chainAwaiting, new Block(blockReceived.Buffer[..blockReceived.LengthDataPayload])
     {
       Header = itemAwaited.header
     });
+
+    return true;
   }
 
   protected void QueueBlockReceived(Chain chain, Block block)

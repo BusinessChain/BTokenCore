@@ -4,6 +4,8 @@ internal partial class NetworkBitcoin : Network
 {
   internal BlockchainBitcoin.AnchorerBitcoin Anchorer;
 
+  List<(byte[] hash, List<string> iPsPeers)> TXsSent = new();
+
 
   internal NetworkBitcoin(
     BlockchainBitcoin blockchain,
@@ -37,8 +39,23 @@ internal partial class NetworkBitcoin : Network
       foreach (Peer peer in peersAccepting)
         peer.SocketCommunication.SendMessage(TXMessage.Command, tX.TXRaw.Length, tX.TXRaw);
 
-      return peersAccepting.Count > 0;
+      if (peersAccepting.Count == 0)
+        return false;
+
+      AddRecord(TXsSent, (tX.Hash, peersAccepting.Select(p => p.GetIP()).ToList()));
+
+      return true;
     }
+  }
+
+  internal List<Dictionary<string, object>> GetSnapshotTXsSent()
+  {
+    lock (TXsSent)
+      return TXsSent.Select(t => new Dictionary<string, object>
+      {
+        ["hash"] = t.hash.ToHexString(),
+        ["ips"] = t.iPsPeers
+      }).ToList();
   }
 
   protected override Peer CreatePeer(

@@ -23,6 +23,9 @@ internal abstract partial class Network
   protected HashSet<string> IPAddresses = new();
   const int COUNT_MAX_IP_ADDRESSES = 10_000;
 
+  const int COUNT_MAX_RECORDS = 16;
+  protected List<(byte[] hash, List<(string iPPeer, int length)> parts)> BlocksDelivered = new();
+
 
   protected Network(
     Blockchain blockchain,
@@ -69,6 +72,36 @@ internal abstract partial class Network
         ["isDisposed"] = peer.IsDisposed,
         ["timeConnected"] = peer.TimeConnected.ToString("o"),
         ["messages"] = peer.MessagesByCommand.ToDictionary(m => m.Key, m => m.Value.DOSMonitor.GetSnapshotState())
+      }).ToList();
+  }
+
+  protected static void AddRecord<T>(List<T> records, T record)
+  {
+    lock (records)
+    {
+      records.Add(record);
+
+      if (records.Count > COUNT_MAX_RECORDS)
+        records.RemoveAt(0);
+    }
+  }
+
+  internal List<Dictionary<string, object>> GetSnapshotBlocksDelivered()
+  {
+    return GetSnapshotBlocks(BlocksDelivered);
+  }
+
+  protected static List<Dictionary<string, object>> GetSnapshotBlocks(List<(byte[] hash, List<(string iPPeer, int length)> parts)> blocks)
+  {
+    lock (blocks)
+      return blocks.Select(b => new Dictionary<string, object>
+      {
+        ["hash"] = b.hash.ToHexString(),
+        ["parts"] = b.parts.Select(p => new Dictionary<string, object>
+        {
+          ["ip"] = p.iPPeer,
+          ["length"] = p.length
+        }).ToList()
       }).ToList();
   }
 

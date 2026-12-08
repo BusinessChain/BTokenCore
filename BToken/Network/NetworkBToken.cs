@@ -24,8 +24,6 @@ internal partial class NetworkBToken : Network
   List<BlockchainBToken.ItemWanted> ItemsWanted = new();
   Dictionary<(Inventory.InventoryType type, Header header), ItemPartial> ItemsPartial = new();
   HashSet<string> IPsPeersProven = new();
-  const int COUNT_MAX_BLOCKS_RECORDED = 16;
-  List<(byte[] hash, List<(string iPPeer, int length)> parts)> BlocksAssembled = new();
   List<(byte[] hash, List<(string iPPeer, int length)> parts)> BlocksRejected = new();
 
   ModuleInbound Inbound;
@@ -294,36 +292,12 @@ internal partial class NetworkBToken : Network
     if (type != Inventory.InventoryType.MSG_BLOCK)
       return;
 
-    List<(byte[] hash, List<(string iPPeer, int length)> parts)> blocks = isItemValid ? BlocksAssembled : BlocksRejected;
-
-    blocks.Add((item.Header.Hash, item.GetParts()));
-
-    if (blocks.Count > COUNT_MAX_BLOCKS_RECORDED)
-      blocks.RemoveAt(0);
-  }
-
-  internal List<Dictionary<string, object>> GetSnapshotBlocksAssembled()
-  {
-    return GetSnapshotBlocks(BlocksAssembled);
+    AddRecord(isItemValid ? BlocksDelivered : BlocksRejected, (item.Header.Hash, item.GetParts()));
   }
 
   internal List<Dictionary<string, object>> GetSnapshotBlocksRejected()
   {
     return GetSnapshotBlocks(BlocksRejected);
-  }
-
-  List<Dictionary<string, object>> GetSnapshotBlocks(List<(byte[] hash, List<(string iPPeer, int length)> parts)> blocks)
-  {
-    lock (LOCK_Assembly)
-      return blocks.Select(b => new Dictionary<string, object>
-      {
-        ["hash"] = b.hash.ToHexString(),
-        ["parts"] = b.parts.Select(p => new Dictionary<string, object>
-        {
-          ["ip"] = p.iPPeer,
-          ["length"] = p.length
-        }).ToList()
-      }).ToList();
   }
 
   void DisconnectPeers(List<string> iPs)

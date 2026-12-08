@@ -316,8 +316,13 @@ public partial class Node
         },
         ["clientBToken"] = Node.NetworkBToken.GetSnapshotClient(),
         ["inboundBToken"] = Node.NetworkBToken.GetSnapshotInbound(),
-        ["blocksAssembledBToken"] = Node.NetworkBToken.GetSnapshotBlocksAssembled(),
+        ["blocksDelivered"] = new Dictionary<string, object>
+        {
+          ["Bitcoin"] = Node.NetworkBitcoin.GetSnapshotBlocksDelivered(),
+          ["BToken"] = Node.NetworkBToken.GetSnapshotBlocksDelivered()
+        },
         ["blocksRejectedNetworkBToken"] = Node.NetworkBToken.GetSnapshotBlocksRejected(),
+        ["tXsSentBitcoin"] = Node.NetworkBitcoin.GetSnapshotTXsSent(),
         ["blockchains"] = await Node.BlockchainBToken.RunLocked(() =>
         {
           Dictionary<string, object> snapshotBitcoin = Node.BlockchainBitcoin.GetSnapshotState(secondsAgeMax);
