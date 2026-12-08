@@ -38,7 +38,7 @@ internal partial class BlockchainBToken : Blockchain
 
     ILiteCollection<BsonDocument> SettingsStored;
     ILiteCollection<BsonDocument> CreditsStored;
-    internal ILiteCollection<BsonDocument> BlocksMinedAwaitingAnchor;
+    internal ILiteCollection<BsonDocument> CanisterBlocksMinedAwaitingAnchor;
     byte[] IDAccountWithdrawalAuto;
     long FeeWithdrawalAuto;
     long? LevelWithdrawalAuto;
@@ -57,7 +57,7 @@ internal partial class BlockchainBToken : Blockchain
 
       SettingsStored = blockchain.LiteDatabase.GetCollection<BsonDocument>("settingsMiner");
       CreditsStored = blockchain.LiteDatabase.GetCollection<BsonDocument>("creditsMiner");
-      BlocksMinedAwaitingAnchor = blockchain.LiteDatabase.GetCollection<BsonDocument>("blocksMinedAwaitingAnchor");
+      CanisterBlocksMinedAwaitingAnchor = blockchain.LiteDatabase.GetCollection<BsonDocument>("canisterBlocksMinedAwaitingAnchor");
 
       if (SettingsStored.FindById(ID_WITHDRAWAL_AUTO) is BsonDocument withdrawalAuto)
       {
@@ -74,7 +74,7 @@ internal partial class BlockchainBToken : Blockchain
       blockchainParent.OnBlockInserted += HandleParentTip;
       blockchain.OnBlockInsertedInTransaction += block =>
       {
-        BlocksMinedAwaitingAnchor.Delete(block.Header.Hash);
+        CanisterBlocksMinedAwaitingAnchor.Delete(block.Header.Hash);
         InsertCredits(block);
       };
       blockchain.OnBlockRolledBackInTransaction += RollBackCredits;
@@ -191,16 +191,16 @@ internal partial class BlockchainBToken : Blockchain
             .ToList()
         }).ToList(),
         ["levelWithdrawalAuto"] = LevelWithdrawalAuto,
-        ["blocksAwaitingAnchor"] = BlocksMinedAwaitingAnchor.FindAll()
+        ["canisterBlocksMinedAwaitingAnchor"] = CanisterBlocksMinedAwaitingAnchor.FindAll()
           .OrderBy(documentBlock => documentBlock[NAME_FIELD_HEIGHT].AsInt32)
           .Select(documentBlock => Blockchain.ParseHeaderAwaitingAnchor(documentBlock).GetSnapshotState())
           .ToList()
       };
     }
 
-    internal void PruneBlocksAwaitingAnchor(int heightParent)
+    internal void PruneCanisterBlocksMinedAwaitingAnchor(int heightParent)
     {
-      BlocksMinedAwaitingAnchor.DeleteMany(Query.LTE(NAME_FIELD_LOCK_TIME_ANCHOR, heightParent - BITCOIN_REORG_MARGIN));
+      CanisterBlocksMinedAwaitingAnchor.DeleteMany(Query.LTE(NAME_FIELD_LOCK_TIME_ANCHOR, heightParent - BITCOIN_REORG_MARGIN));
     }
 
     internal List<TXBToken> WithdrawRevenue(byte[] iDAccountTarget, long fee)
@@ -422,7 +422,7 @@ internal partial class BlockchainBToken : Blockchain
       block.Serialize();
       BsonDocument documentBlock = CreateDocumentBlockAwaitingAnchor(block);
       documentBlock[NAME_FIELD_LOCK_TIME_ANCHOR] = BlockchainParent.GetHeight();
-      BlocksMinedAwaitingAnchor.Upsert(documentBlock);
+      CanisterBlocksMinedAwaitingAnchor.Upsert(documentBlock);
 
       return true;
     }
