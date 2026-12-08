@@ -143,6 +143,13 @@ internal abstract partial class Blockchain
       return AnchorsStored.Find(Query.And(Query.EQ(NAME_FIELD_HEIGHT_CONFIRMED, 0), Query.EQ(NAME_FIELD_IS_SENT, false))).ToList();
     }
 
+    internal void DeleteAnchorsUnsent(List<byte[]> hashesBlockReferenced)
+    {
+      foreach (TX anchor in LoadAnchorsUnsent().Select(ParseAnchor))
+        if (hashesBlockReferenced.Any(h => h.IsAllBytesEqual(anchor.TXOutputs.OfType<TXOutputTokenAnchor>().Single().HashBlockReferenced)))
+          AnchorsStored.Delete(anchor.Hash);
+    }
+
     internal bool IsAnchorUnsentPending()
     {
       return LoadAnchorsUnsent().Select(ParseAnchor).Any(a => !IsAnchorMissed(a));

@@ -200,7 +200,10 @@ internal partial class BlockchainBToken : Blockchain
 
     internal void PruneCanisterBlocksMinedAwaitingAnchor(int heightParent)
     {
-      CanisterBlocksMinedAwaitingAnchor.DeleteMany(Query.LTE(NAME_FIELD_LOCK_TIME_ANCHOR, heightParent - BITCOIN_REORG_MARGIN));
+      BsonExpression queryPruned = Query.LTE(NAME_FIELD_LOCK_TIME_ANCHOR, heightParent - BITCOIN_REORG_MARGIN);
+
+      AnchorerParent.DeleteAnchorsUnsent(CanisterBlocksMinedAwaitingAnchor.Find(queryPruned).Select(d => d[NAME_FIELD_ID].AsBinary).ToList());
+      CanisterBlocksMinedAwaitingAnchor.DeleteMany(queryPruned);
     }
 
     internal List<TXBToken> WithdrawRevenue(byte[] iDAccountTarget, long fee)
