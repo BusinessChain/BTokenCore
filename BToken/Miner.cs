@@ -138,18 +138,19 @@ internal partial class BlockchainBToken : Blockchain
         return null;
 
       (byte[] chainCode, byte[] keyPublic) = Crypto.DecodeKeyPublicExtended(KeyPublicExtended);
-      byte[] iDAccount;
 
-      do
-        iDAccount = Crypto.DeriveKeyPublicChild(chainCode, keyPublic, IndexDerivationNext++) is byte[] keyPublicChild
-          ? Crypto.ComputeHash160(keyPublicChild)
-          : null;
-      while (iDAccount == null || !Blockchain.TXPool.CanReceive(iDAccount));
+      while (IndexDerivationNext < COUNT_SEGMENTS)
+        if (Crypto.DeriveKeyPublicChild(chainCode, keyPublic, IndexDerivationNext++) is byte[] keyPublicChild
+          && Crypto.ComputeHash160(keyPublicChild) is byte[] iDAccount
+          && Blockchain.TXPool.CanReceive(iDAccount))
+        {
+          IDsAccountCoinbase.Add(iDAccount);
+          StoreKeyPublicExtended();
 
-      IDsAccountCoinbase.Add(iDAccount);
-      StoreKeyPublicExtended();
+          return iDAccount;
+        }
 
-      return iDAccount;
+      return null;
     }
 
     void StoreKeyPublicExtended()
@@ -186,6 +187,7 @@ internal partial class BlockchainBToken : Blockchain
         ["feeAnchor"] = FeeAnchor,
         ["revenue"] = balancesRevenue?.Values.Sum(),
         ["blockReward"] = GetBlockReward(Blockchain.GetHeight() + 1),
+        ["countSegments"] = COUNT_SEGMENTS,
         ["accountsRevenue"] = balancesRevenue?.Select(balance => new Dictionary<string, object>
         {
           ["address"] = balance.Key.BinaryToBase58Check(),
