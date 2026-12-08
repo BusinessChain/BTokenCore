@@ -208,12 +208,19 @@ public static class Crypto
     return (payload[13..45], keyPublic);
   }
 
-  public static byte[] DeriveKeyPublicChild(byte[] chainCode, byte[] keyPublic, uint index)
+  static BigInteger ComputeIL(byte[] chainCode, byte[] keyPublic, uint index)
   {
     byte[] hash = HMACSHA512.HashData(chainCode, (byte[])[.. keyPublic, (byte)(index >> 24), (byte)(index >> 16), (byte)(index >> 8), (byte)index]);
     BigInteger iL = new(1, hash, 0, LENGTH_HASH256);
 
-    if (iL.CompareTo(DOMAIN_SECP256K1.N) >= 0)
+    return iL.CompareTo(DOMAIN_SECP256K1.N) < 0 ? iL : null;
+  }
+
+  public static byte[] DeriveKeyPublicChild(byte[] chainCode, byte[] keyPublic, uint index)
+  {
+    BigInteger iL = ComputeIL(chainCode, keyPublic, index);
+
+    if (iL == null)
       return null;
 
     Org.BouncyCastle.Math.EC.ECPoint point = DOMAIN_SECP256K1.G.Multiply(iL).Add(DOMAIN_SECP256K1.Curve.DecodePoint(keyPublic)).Normalize();
@@ -222,5 +229,17 @@ public static class Crypto
       return null;
 
     return point.GetEncoded(true);
+  }
+
+  public static string DeriveKeyPrivateChild(byte[] chainCode, string keyPrivate, uint index)
+  {
+    BigInteger iL = ComputeIL(chainCode, GetKeyPublic(keyPrivate), index);
+
+    if (iL == null)
+      return null;
+
+    BigInteger keyPrivateChild = iL.Add(new BigInteger(keyPrivate)).Mod(DOMAIN_SECP256K1.N);
+
+    return keyPrivateChild.SignValue == 0 ? null : keyPrivateChild.ToString();
   }
 }
