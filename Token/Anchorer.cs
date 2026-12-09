@@ -146,7 +146,7 @@ internal abstract partial class Blockchain
 
     protected List<TX> LoadAnchorsUnsent()
     {
-      return LoadCanisterAnchorTXs().Where(IsAnchorQueued).ToList();
+      return LoadAnchorTXsUnconfirmed().Where(IsAnchorQueued).ToList();
     }
 
     internal void DeleteAnchorsUnsent(List<byte[]> hashesBlockReferenced)
@@ -164,7 +164,7 @@ internal abstract partial class Blockchain
       return LoadAnchorsUnsent().Any(a => !IsAnchorMissed(a));
     }
 
-    protected List<TX> LoadCanisterAnchorTXs()
+    protected List<TX> LoadAnchorTXsUnconfirmed()
     {
       return AnchorsStored.Find(Query.EQ(NAME_FIELD_HEIGHT_CONFIRMED, 0))
         .Select(ParseAnchor)

@@ -122,7 +122,7 @@ internal partial class BlockchainBitcoin
         OutputsOwnedStored.Find(Query.EQ(nameof(TXOutputOwned.HeightCreated), height)).Select(o => o.ID),
         new EqualityComparerByteArray());
 
-      foreach (TXBitcoin anchor in LoadCanisterAnchorTXs().Cast<TXBitcoin>())
+      foreach (TXBitcoin anchor in LoadAnchorTXsUnconfirmed().Cast<TXBitcoin>())
         if (anchor.Inputs.Any(i => iDsOutputCreated.Contains(TXOutputOwned.CreateID(i.TXIDOutput, i.IndexOutput))))
         {
           AnchorsStored.Delete(anchor.Hash);
@@ -161,23 +161,23 @@ internal partial class BlockchainBitcoin
 
     internal override void SendAnchorsPending()
     {
-      foreach (TX anchor in LoadCanisterAnchorTXs().Where(a => !IsAnchorMissed(a)))
+      foreach (TX anchor in LoadAnchorTXsUnconfirmed().Where(a => !IsAnchorMissed(a)))
         Network.SendTX(anchor);
     }
 
     internal override long GetFunds()
     {
       return OutputsOwnedStored.Find(Query.EQ(nameof(TXOutputOwned.HeightSpent), 0)).Where(o => !IDsOutputWithdrawn.Contains(o.ID)).Sum(o => o.Value)
-        - LoadCanisterAnchorTXs().Sum(t => t.Fee);
+        - LoadAnchorTXsUnconfirmed().Sum(t => t.Fee);
     }
 
     internal override Dictionary<string, object> GetSnapshotState()
     {
       Dictionary<string, object> snapshotState = base.GetSnapshotState();
 
-      List<TXBitcoin> anchorsUnconfirmed = LoadCanisterAnchorTXs().Cast<TXBitcoin>().ToList();
+      List<TXBitcoin> anchorsUnconfirmed = LoadAnchorTXsUnconfirmed().Cast<TXBitcoin>().ToList();
 
-      snapshotState["outputsSpendable"] = CreateSnapshotOutputs(LoadOutputsFree(anchorsUnconfirmed));
+      snapshotState["chipsOutputSpendable"] = CreateSnapshotOutputs(LoadOutputsFree(anchorsUnconfirmed));
       snapshotState["outputsAnchored"] = CreateSnapshotOutputs(anchorsUnconfirmed
         .SelectMany(t => t.Inputs)
         .Select(i => OutputsOwnedStored.FindById(TXOutputOwned.CreateID(i.TXIDOutput, i.IndexOutput)))
@@ -243,7 +243,7 @@ internal partial class BlockchainBitcoin
 
     internal TXBitcoin CreateTXWithdrawal(byte[] iDAccountTarget, long fee)
     {
-      List<TXOutputOwned> outputsSpent = LoadOutputsFree(LoadCanisterAnchorTXs().Cast<TXBitcoin>().ToList()).OrderByDescending(o => o.Value).Take(COUNT_INPUTS_MAX).ToList();
+      List<TXOutputOwned> outputsSpent = LoadOutputsFree(LoadAnchorTXsUnconfirmed().Cast<TXBitcoin>().ToList()).OrderByDescending(o => o.Value).Take(COUNT_INPUTS_MAX).ToList();
 
       long value = outputsSpent.Sum(o => o.Value) - fee;
 
@@ -349,7 +349,7 @@ internal partial class BlockchainBitcoin
     {
       int heightTip = Blockchain.GetHeight();
 
-      List<TXBitcoin> anchorsUnconfirmed = LoadCanisterAnchorTXs().Cast<TXBitcoin>().ToList();
+      List<TXBitcoin> anchorsUnconfirmed = LoadAnchorTXsUnconfirmed().Cast<TXBitcoin>().ToList();
 
       HashSet<byte[]> hashesAnchorUnsent = new(LoadAnchorsUnsent().Select(a => a.Hash), new EqualityComparerByteArray());
 

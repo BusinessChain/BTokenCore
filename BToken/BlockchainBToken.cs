@@ -459,7 +459,7 @@ internal partial class BlockchainBToken : Blockchain
   Block FindBlockAwaitingAnchor(byte[] hash)
   {
     return FindBlockStoredParsed(BlocksRolledBack, hash, ParseHeaderAwaitingAnchor)
-      ?? FindBlockStoredParsed(MinerBToken?.CanisterBlocksMinedAwaitingAnchor, hash, ParseHeaderAwaitingAnchor);
+      ?? FindBlockStoredParsed(MinerBToken?.BlocksMinedAwaitingAnchor, hash, ParseHeaderAwaitingAnchor);
   }
 
   internal override Block GetBlockStoredParsed(byte[] hash)
@@ -547,7 +547,7 @@ internal partial class BlockchainBToken : Blockchain
     bool isBlockParentTip = blockParent.Header.HeaderNext == null;
 
     if (isBlockParentTip)
-      MinerBToken?.PruneCanisterBlocksMinedAwaitingAnchor(blockParent.Header.Height);
+      MinerBToken?.PruneBlocksMinedAwaitingAnchor(blockParent.Header.Height);
   }
 
   void RemoveHeaderPlaceholder(Block blockParent)
