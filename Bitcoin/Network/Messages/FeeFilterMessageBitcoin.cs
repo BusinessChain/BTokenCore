@@ -22,8 +22,7 @@ internal partial class NetworkBitcoin : Network
 
       ((PeerBitcoin)peer).FeeFilter = BitConverter.ToInt64(Payload, 0);
 
-      if (((NetworkBitcoin)peer.Network).Anchorer is BlockchainBitcoin.AnchorerBitcoin anchorer)
-        await peer.Network.Blockchain.RunLocked(anchorer.SendAnchorsUnsent);
+      ((NetworkBitcoin)peer.Network).SendTXsQueued();
     }
   }
 }

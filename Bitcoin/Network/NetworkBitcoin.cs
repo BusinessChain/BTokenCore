@@ -2,7 +2,7 @@ namespace BTokenCore;
 
 internal partial class NetworkBitcoin : Network
 {
-  internal BlockchainBitcoin.AnchorerBitcoin Anchorer;
+  List<TX> TXsQueued = new();
 
   List<(byte[] hash, List<string> iPsPeers)> TXsSent = new();
 
@@ -30,22 +30,43 @@ internal partial class NetworkBitcoin : Network
       })
   { }
 
-  internal bool SendTX(TX tX)
+  internal void SendTX(TX tX)
   {
     lock (LOCK_Peers)
     {
-      List<Peer> peersAccepting = Peers.Where(p => tX.Fee * 1000 / tX.TXRaw.Length >= ((PeerBitcoin)p).FeeFilter).ToList();
-
-      foreach (Peer peer in peersAccepting)
-        peer.SocketCommunication.SendMessage(TXMessage.Command, tX.TXRaw.Length, tX.TXRaw);
-
-      if (peersAccepting.Count == 0)
-        return false;
-
-      AddRecord(TXsSent, (tX.Hash, peersAccepting.Select(p => p.GetIP()).ToList()));
-
-      return true;
+      TXsQueued.Add(tX);
+      SendTXsQueued();
     }
+  }
+
+  internal void SendTXsQueued()
+  {
+    lock (LOCK_Peers)
+      foreach (TX tX in TXsQueued.ToList())
+      {
+        List<Peer> peersAccepting = Peers.Where(p => tX.Fee * 1000 / tX.TXRaw.Length >= ((PeerBitcoin)p).FeeFilter).ToList();
+
+        if (peersAccepting.Count == 0)
+          continue;
+
+        foreach (Peer peer in peersAccepting)
+          peer.SocketCommunication.SendMessage(TXMessage.Command, tX.TXRaw.Length, tX.TXRaw);
+
+        AddRecord(TXsSent, (tX.Hash, peersAccepting.Select(p => p.GetIP()).ToList()));
+        TXsQueued.Remove(tX);
+      }
+  }
+
+  internal bool IsTXQueued(byte[] hash)
+  {
+    lock (LOCK_Peers)
+      return TXsQueued.Any(t => t.Hash.IsAllBytesEqual(hash));
+  }
+
+  internal bool TryRemoveTXQueued(byte[] hash)
+  {
+    lock (LOCK_Peers)
+      return TXsQueued.RemoveAll(t => t.Hash.IsAllBytesEqual(hash)) > 0;
   }
 
   internal List<Dictionary<string, object>> GetSnapshotTXsSent()

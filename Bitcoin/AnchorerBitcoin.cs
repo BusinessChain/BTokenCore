@@ -38,7 +38,6 @@ internal partial class BlockchainBitcoin
       : base(blockchain, liteDatabase)
     {
       Network = network;
-      network.Anchorer = this;
 
       OutputsOwnedStored = liteDatabase.GetCollection<TXOutputOwned>("outputsOwned");
       OutputsOwnedStored.DeleteAll();
@@ -125,7 +124,10 @@ internal partial class BlockchainBitcoin
 
       foreach (TXBitcoin anchor in LoadCanisterAnchorTXs().Cast<TXBitcoin>())
         if (anchor.Inputs.Any(i => iDsOutputCreated.Contains(TXOutputOwned.CreateID(i.TXIDOutput, i.IndexOutput))))
+        {
           AnchorsStored.Delete(anchor.Hash);
+          TryRemoveAnchorQueued(anchor);
+        }
 
       if (height <= HeightSpentDeleted)
       {
@@ -145,6 +147,22 @@ internal partial class BlockchainBitcoin
     protected override bool IsAnchorMissed(TX anchor)
     {
       return anchor.LockTime < Blockchain.GetHeight();
+    }
+
+    protected override bool IsAnchorQueued(TX anchor)
+    {
+      return Network.IsTXQueued(anchor.Hash);
+    }
+
+    protected override bool TryRemoveAnchorQueued(TX anchor)
+    {
+      return Network.TryRemoveTXQueued(anchor.Hash);
+    }
+
+    internal override void SendAnchorsPending()
+    {
+      foreach (TX anchor in LoadCanisterAnchorTXs().Where(a => !IsAnchorMissed(a)))
+        Network.SendTX(anchor);
     }
 
     internal override long GetFunds()
@@ -211,7 +229,7 @@ internal partial class BlockchainBitcoin
       return tX;
     }
 
-    bool SendTX(TXBitcoin tX, List<TXOutputOwned> outputsSpent)
+    void SendTX(TXBitcoin tX, List<TXOutputOwned> outputsSpent)
     {
       tX.Fee = outputsSpent.Sum(o => o.Value) - tX.GetValueOutputs();
 
@@ -220,17 +238,7 @@ internal partial class BlockchainBitcoin
 
       tX.Serialize(Wallet, outputsSpent.Select(o => o.IDAccount).ToList());
 
-      return Network.SendTX(tX);
-    }
-
-    internal void SendAnchorsUnsent()
-    {
-      foreach (BsonDocument documentAnchor in LoadAnchorsUnsent())
-        if (Network.SendTX(ParseAnchor(documentAnchor)))
-        {
-          documentAnchor[NAME_FIELD_IS_SENT] = true;
-          AnchorsStored.Update(documentAnchor);
-        }
+      Network.SendTX(tX);
     }
 
     internal TXBitcoin CreateTXWithdrawal(byte[] iDAccountTarget, long fee)
@@ -343,11 +351,11 @@ internal partial class BlockchainBitcoin
 
       List<TXBitcoin> anchorsUnconfirmed = LoadCanisterAnchorTXs().Cast<TXBitcoin>().ToList();
 
-      HashSet<byte[]> hashesAnchorUnsent = new(LoadAnchorsUnsent().Select(d => d[NAME_FIELD_ID].AsBinary), new EqualityComparerByteArray());
+      HashSet<byte[]> hashesAnchorUnsent = new(LoadAnchorsUnsent().Select(a => a.Hash), new EqualityComparerByteArray());
 
       (TXBitcoin anchorReplaced, List<TXOutputOwned> outputsSpent) = FindAnchorReplaced(anchorsUnconfirmed, hashesAnchorUnsent, tokenAnchor, heightTip, feeAnchor);
 
-      TXBitcoin anchorHeldByPeers = anchorReplaced != null && !hashesAnchorUnsent.Contains(anchorReplaced.Hash) ? anchorReplaced : null;
+      TXBitcoin anchorHeldByPeers = anchorReplaced != null && !Network.TryRemoveTXQueued(anchorReplaced.Hash) ? anchorReplaced : null;
 
       List<TXOutputOwned> outputsFree = LoadOutputsFree(anchorsUnconfirmed);
 
@@ -370,7 +378,12 @@ internal partial class BlockchainBitcoin
       while (valueSpent < GetFeeAnchor(feeAnchor, anchorHeldByPeers, outputsSpent.Count, 0))
       {
         if (outputsCandidate.Count == 0 || outputsSpent.Count == COUNT_INPUTS_MAX)
+        {
+          if (anchorReplaced != null)
+            Network.SendTX(anchorReplaced);
+
           return false;
+        }
 
         TXOutputOwned outputAdded = outputsCandidate.FirstOrDefault(o => valueSpent + o.Value >= GetFeeAnchor(feeAnchor, anchorHeldByPeers, outputsSpent.Count + 1, 0))
           ?? outputsCandidate[0];
@@ -399,12 +412,12 @@ internal partial class BlockchainBitcoin
         valueOutputSmall,
         countOutputsChange => GetFeeAnchor(feeAnchor, anchorHeldByPeers, outputsSpent.Count, countOutputsChange));
 
-      bool isSent = SendTX(tXAnchor, outputsSpent);
+      SendTX(tXAnchor, outputsSpent);
 
       if (anchorReplaced != null)
         AnchorsStored.Delete(anchorReplaced.Hash);
 
-      InsertAnchor(tXAnchor, isSent);
+      InsertAnchor(tXAnchor);
 
       Console.WriteLine(
         $"Anchor TX {tXAnchor.Hash.ToHexString()} with fee {tXAnchor.Fee} referencing BToken block {tokenAnchor.HashBlockReferenced.ToHexString()} spends {string.Join(", ", outputsSpent.Select(o => $"output {o.Index} of {o.TXID.ToHexString()}"))}" +

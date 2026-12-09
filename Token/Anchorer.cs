@@ -16,7 +16,6 @@ internal abstract partial class Blockchain
     const string NAME_FIELD_FEE = "fee";
     const string NAME_FIELD_HEIGHT_CONFIRMED = "heightConfirmed";
     const string NAME_FIELD_TIME_SENT = "timeSent";
-    protected const string NAME_FIELD_IS_SENT = "isSent";
 
 
     protected Anchorer(Blockchain blockchain, LiteDatabase liteDatabase)
@@ -49,7 +48,7 @@ internal abstract partial class Blockchain
 
           Dictionary<string, object> snapshotAnchor = anchor.GetSnapshotState();
           snapshotAnchor["heightConfirmed"] = heightConfirmed;
-          snapshotAnchor["isSent"] = documentAnchor[NAME_FIELD_IS_SENT].AsBoolean;
+          snapshotAnchor["isSent"] = !IsAnchorQueued(anchor);
           snapshotAnchor["isMissed"] = heightConfirmed == 0 ? IsAnchorMissed(anchor) : heightConfirmed != anchor.LockTime + 1;
 
           return snapshotAnchor;
@@ -66,6 +65,12 @@ internal abstract partial class Blockchain
     protected abstract bool IsAnchorConflicting(TX anchor, int height);
 
     protected abstract bool IsAnchorMissed(TX anchor);
+
+    protected abstract bool IsAnchorQueued(TX anchor);
+
+    protected abstract bool TryRemoveAnchorQueued(TX anchor);
+
+    internal abstract void SendAnchorsPending();
 
     protected abstract void InsertBlockParentFunds(Block block);
 
@@ -87,12 +92,14 @@ internal abstract partial class Blockchain
         {
           documentAnchor[NAME_FIELD_HEIGHT_CONFIRMED] = height;
           AnchorsStored.Update(documentAnchor);
+          TryRemoveAnchorQueued(anchor);
 
           Console.WriteLine($"Anchor TX {documentAnchor[NAME_FIELD_ID].AsBinary.ToHexString()} confirmed at {Blockchain.NameToken} height {height}.");
         }
         else if (IsAnchorConflicting(anchor, height))
         {
           AnchorsStored.Delete(documentAnchor[NAME_FIELD_ID]);
+          TryRemoveAnchorQueued(anchor);
 
           Console.WriteLine($"Anchor TX {documentAnchor[NAME_FIELD_ID].AsBinary.ToHexString()} evicted by a conflicting TX at {Blockchain.NameToken} height {height}.");
         }
@@ -125,7 +132,7 @@ internal abstract partial class Blockchain
       return tX;
     }
 
-    protected void InsertAnchor(TX tXAnchor, bool isSent)
+    protected void InsertAnchor(TX tXAnchor)
     {
       AnchorsStored.Insert(new BsonDocument
       {
@@ -133,26 +140,28 @@ internal abstract partial class Blockchain
         [NAME_FIELD_TX_RAW] = tXAnchor.TXRaw,
         [NAME_FIELD_FEE] = tXAnchor.Fee,
         [NAME_FIELD_HEIGHT_CONFIRMED] = 0,
-        [NAME_FIELD_TIME_SENT] = DateTime.UtcNow.Ticks,
-        [NAME_FIELD_IS_SENT] = isSent
+        [NAME_FIELD_TIME_SENT] = DateTime.UtcNow.Ticks
       });
     }
 
-    protected List<BsonDocument> LoadAnchorsUnsent()
+    protected List<TX> LoadAnchorsUnsent()
     {
-      return AnchorsStored.Find(Query.And(Query.EQ(NAME_FIELD_HEIGHT_CONFIRMED, 0), Query.EQ(NAME_FIELD_IS_SENT, false))).ToList();
+      return LoadCanisterAnchorTXs().Where(IsAnchorQueued).ToList();
     }
 
     internal void DeleteAnchorsUnsent(List<byte[]> hashesBlockReferenced)
     {
-      foreach (TX anchor in LoadAnchorsUnsent().Select(ParseAnchor))
+      foreach (TX anchor in LoadAnchorsUnsent())
         if (hashesBlockReferenced.Any(h => h.IsAllBytesEqual(anchor.TXOutputs.OfType<TXOutputTokenAnchor>().Single().HashBlockReferenced)))
+        {
           AnchorsStored.Delete(anchor.Hash);
+          TryRemoveAnchorQueued(anchor);
+        }
     }
 
     internal bool IsAnchorUnsentPending()
     {
-      return LoadAnchorsUnsent().Select(ParseAnchor).Any(a => !IsAnchorMissed(a));
+      return LoadAnchorsUnsent().Any(a => !IsAnchorMissed(a));
     }
 
     protected List<TX> LoadCanisterAnchorTXs()
