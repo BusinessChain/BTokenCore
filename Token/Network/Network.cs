@@ -105,6 +105,16 @@ internal abstract partial class Network
       }).ToList();
   }
 
+  protected static List<Dictionary<string, object>> GetSnapshotSent(List<(byte[] hash, List<string> iPsPeers)> records)
+  {
+    lock (records)
+      return records.Select(r => new Dictionary<string, object>
+      {
+        ["hash"] = r.hash.ToHexString(),
+        ["ips"] = r.iPsPeers.ToList()
+      }).ToList();
+  }
+
   void HandleBlockInserted(Block block)
   {
     if (!block.Header.IsParentNewest())

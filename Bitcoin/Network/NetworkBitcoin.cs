@@ -71,12 +71,7 @@ internal partial class NetworkBitcoin : Network
 
   internal List<Dictionary<string, object>> GetSnapshotTXsSent()
   {
-    lock (TXsSent)
-      return TXsSent.Select(t => new Dictionary<string, object>
-      {
-        ["hash"] = t.hash.ToHexString(),
-        ["ips"] = t.iPsPeers
-      }).ToList();
+    return GetSnapshotSent(TXsSent);
   }
 
   protected override Peer CreatePeer(

@@ -56,7 +56,12 @@ internal partial class NetworkBToken : Network
 
       if (isBlockNewestServable)
       {
-        if (!inventory.Hash.IsAllBytesEqual(HashBlockNewestServed) || indexStart >= IndexEndBlockNewestServed)
+        if (!inventory.Hash.IsAllBytesEqual(HashBlockNewestServed))
+        {
+          DOSMonitor.Decrement(1);
+          network.RecordBlockServed(inventory.Hash, peer.GetIP());
+        }
+        else if (indexStart >= IndexEndBlockNewestServed)
           DOSMonitor.Decrement(1);
 
         HashBlockNewestServed = inventory.Hash;

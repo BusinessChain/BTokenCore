@@ -25,6 +25,7 @@ internal partial class NetworkBToken : Network
   Dictionary<(Inventory.InventoryType type, Header header), ItemPartial> ItemsPartial = new();
   HashSet<string> IPsPeersProven = new();
   List<(byte[] hash, List<(string iPPeer, int length)> parts)> BlocksRejected = new();
+  List<(byte[] hash, List<string> iPsPeers)> BlocksServed = new();
 
   ModuleInbound Inbound;
 
@@ -298,6 +299,24 @@ internal partial class NetworkBToken : Network
   internal List<Dictionary<string, object>> GetSnapshotBlocksRejected()
   {
     return GetSnapshotBlocks(BlocksRejected);
+  }
+
+  void RecordBlockServed(byte[] hash, string iPPeer)
+  {
+    lock (BlocksServed)
+    {
+      (byte[] hash, List<string> iPsPeers) record = BlocksServed.Find(b => b.hash.IsAllBytesEqual(hash));
+
+      if (record.hash == null)
+        AddRecord(BlocksServed, (hash, [iPPeer]));
+      else
+        record.iPsPeers.Add(iPPeer);
+    }
+  }
+
+  internal List<Dictionary<string, object>> GetSnapshotBlocksServed()
+  {
+    return GetSnapshotSent(BlocksServed);
   }
 
   void DisconnectPeers(List<string> iPs)
