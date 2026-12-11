@@ -26,6 +26,17 @@ internal partial class BlockchainBToken : Blockchain
     Dictionary<byte[], long> BalancesRevenue;
     string KeyPublicExtended;
     uint IndexDerivationNext;
+    string ReasonIdle;
+    string ReasonStop;
+
+    const string REASON_IDLE_BITCOIN_BEHIND = "bitcoinBehind";
+    const string REASON_IDLE_BITCOIN_NO_PEER = "bitcoinNoPeer";
+    const string REASON_IDLE_ACCOUNTS_BEHIND = "accountsBehind";
+    const string REASON_IDLE_COINBASE_ACCOUNT_MISSING = "coinbaseAccountMissing";
+    const string REASON_IDLE_BLOCK_CREATION_FAILED = "blockCreationFailed";
+    const string REASON_IDLE_FUNDS_INSUFFICIENT = "fundsInsufficient";
+    const string REASON_STOP_ERROR = "error";
+    internal const string REASON_STOP_WITHDRAWAL = "withdrawal";
 
     const string ID_BUDGET = "budget";
     const string ID_KEY_PUBLIC_EXTENDED = "keyPublicExtended";
@@ -179,6 +190,10 @@ internal partial class BlockchainBToken : Blockchain
         ["isMining"] = TimerMining != null,
         ["budget"] = Budget,
         ["feeAnchor"] = FeeAnchor,
+        ["costAnchor"] = AnchorerParent.GetCostAnchor(FeeAnchor),
+        ["reasonIdle"] = ReasonIdle,
+        ["reasonStop"] = ReasonStop,
+        ["keyPublicExtended"] = KeyPublicExtended,
         ["revenue"] = balancesRevenue?.Values.Sum(),
         ["blockReward"] = GetBlockReward(Blockchain.GetHeight() + 1),
         ["countSegments"] = COUNT_SEGMENTS,
@@ -207,7 +222,15 @@ internal partial class BlockchainBToken : Blockchain
         Query.EQ(PoolBlocksAwaitingInsertion.NAME_FIELD_KIND, PoolBlocksAwaitingInsertion.KIND_MINED),
         Query.LTE(PoolBlocksAwaitingInsertion.NAME_FIELD_LOCK_TIME_ANCHOR, heightParent - BITCOIN_REORG_MARGIN));
 
-      AnchorerParent.DeleteAnchorsUnsent(blocksAwaitingAnchor.Find(queryPruned).Select(d => d[NAME_FIELD_ID].AsBinary).ToList());
+      List<byte[]> hashesPruned = blocksAwaitingAnchor.Find(queryPruned).Select(d => d[NAME_FIELD_ID].AsBinary).ToList();
+
+      if (hashesPruned.Count == 0)
+        return;
+
+      Blockchain.Transitions.StartReorg();
+      Blockchain.Transitions.Add(Blockchain.NameToken, RecordTransitions.KIND_BLOCK_MINED_PRUNED, hashesPruned);
+
+      AnchorerParent.DeleteAnchorsUnsent(hashesPruned);
       blocksAwaitingAnchor.DeleteMany(queryPruned);
     }
 
@@ -239,6 +262,8 @@ internal partial class BlockchainBToken : Blockchain
       StoreBudget(isMining: true);
 
       FeeAnchor = AnchorerParent.GetFeeAnchorMin();
+      ReasonIdle = null;
+      ReasonStop = null;
 
       if (TimerMining != null)
         return;
@@ -250,10 +275,11 @@ internal partial class BlockchainBToken : Blockchain
         Timeout.Infinite);
     }
 
-    internal void StopMining()
+    internal void StopMining(string reasonStop)
     {
       TimerMining?.Dispose();
       TimerMining = null;
+      ReasonStop = reasonStop;
 
       StoreBudget(isMining: false);
     }
@@ -316,9 +342,9 @@ internal partial class BlockchainBToken : Blockchain
       {
         action();
       }
-      catch
+      catch (Exception exception)
       {
-        StopMining();
+        StopMining($"{REASON_STOP_ERROR}: {exception.Message}");
         return;
       }
 
@@ -330,11 +356,29 @@ internal partial class BlockchainBToken : Blockchain
 
     internal void MineBlock(int countAnchorsMissed)
     {
-      if (!BlockchainParent.IsBlockTipAtHeaderTip()
-        || !NetworkParent.IsPeerConnected()
-        || !Blockchain.Synchronizer.IsAccountsAtTip()
-        || (IDsAccountCoinbase.FirstOrDefault(Blockchain.TXPool.IsAccountExistingNext) ?? IDsAccountCoinbase.FirstOrDefault(Blockchain.TXPool.CanReceive) ?? DeriveIDAccountCoinbase()) is not byte[] iDAccountCoinbase)
+      if (!BlockchainParent.IsBlockTipAtHeaderTip())
+      {
+        ReasonIdle = REASON_IDLE_BITCOIN_BEHIND;
         return;
+      }
+
+      if (!NetworkParent.IsPeerConnected())
+      {
+        ReasonIdle = REASON_IDLE_BITCOIN_NO_PEER;
+        return;
+      }
+
+      if (!Blockchain.Synchronizer.IsAccountsAtTip())
+      {
+        ReasonIdle = REASON_IDLE_ACCOUNTS_BEHIND;
+        return;
+      }
+
+      if ((IDsAccountCoinbase.FirstOrDefault(Blockchain.TXPool.IsAccountExistingNext) ?? IDsAccountCoinbase.FirstOrDefault(Blockchain.TXPool.CanReceive) ?? DeriveIDAccountCoinbase()) is not byte[] iDAccountCoinbase)
+      {
+        ReasonIdle = REASON_IDLE_COINBASE_ACCOUNT_MISSING;
+        return;
+      }
 
       Block block;
 
@@ -344,6 +388,7 @@ internal partial class BlockchainBToken : Blockchain
       }
       catch (ProtocolException)
       {
+        ReasonIdle = REASON_IDLE_BLOCK_CREATION_FAILED;
         return;
       }
 
@@ -366,8 +411,12 @@ internal partial class BlockchainBToken : Blockchain
         countAnchorsSent++;
 
       if (countAnchorsSent == 0)
+      {
+        ReasonIdle = REASON_IDLE_FUNDS_INSUFFICIENT;
         return;
+      }
 
+      ReasonIdle = null;
       HeightTipParentRound = heightParent;
       HashTipRound = header.HashPrevious;
 

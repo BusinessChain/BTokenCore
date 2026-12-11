@@ -275,7 +275,7 @@ public partial class Node
 
     async Task StopMining()
     {
-      await Node.BlockchainBToken.RunLocked(Node.MinerBToken.StopMining);
+      await Node.BlockchainBToken.RunLocked(() => Node.MinerBToken.StopMining(null));
     }
 
     async Task<Dictionary<string, object>> GetSnapshotState(int secondsAgeMax, int countTXsPool)
@@ -371,7 +371,7 @@ public partial class Node
     {
       BlockchainBitcoin.TXBitcoin tX = await Node.BlockchainBToken.RunLocked(() =>
       {
-        Node.MinerBToken.StopMining();
+        Node.MinerBToken.StopMining(BlockchainBToken.Miner.REASON_STOP_WITHDRAWAL);
         return ((BlockchainBitcoin.AnchorerBitcoin)Node.MinerBToken.AnchorerParent).CreateTXWithdrawal(iDAccount, fee);
       });
 
