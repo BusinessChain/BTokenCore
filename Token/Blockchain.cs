@@ -6,7 +6,8 @@ namespace BTokenCore;
 internal abstract partial class Blockchain
 {
   internal const string NAME_FIELD_ID = "_id";
-  protected const string NAME_FIELD_BLOCK_BYTES = "blockBytes";
+  internal const string NAME_FIELD_BLOCK_BYTES = "blockBytes";
+  internal const string NAME_FIELD_HEIGHT = "height";
   const string NAME_FIELD_TXS_WALLET = "tXsWallet";
   internal const int SECONDS_DELAY_REQUEST_HEDGED = 5;
   internal const int BITCOIN_REORG_MARGIN = 6;
@@ -22,6 +23,8 @@ internal abstract partial class Blockchain
   internal readonly int CountLevelsBelowRoot;
 
   protected Chain ChainRoot;
+
+  internal BlocksAwaitingInsertion BlocksAwaitingInsertion;
 
   protected LiteDatabase LiteDatabase;
   protected ILiteCollection<BsonDocument> BlocksCompact;
@@ -59,6 +62,8 @@ internal abstract partial class Blockchain
 
     ChainRoot = new(CreateHeaderRoot());
     ChainRoot.HeaderRoot.HeaderParent = blockchainParent?.ChainRoot.HeaderRoot;
+
+    BlocksAwaitingInsertion = new(this);
 
     LiteDatabase = liteDatabase;
     BlocksCompact = LiteDatabase.GetCollection<BsonDocument>("blocksCompact");
@@ -176,7 +181,7 @@ internal abstract partial class Blockchain
     return true;
   }
 
-  protected Block FindBlockStoredParsed(ILiteCollection<BsonDocument> blocks, BsonValue id, Func<BsonDocument, Header> getHeader)
+  internal Block FindBlockStoredParsed(ILiteCollection<BsonDocument> blocks, BsonValue id, Func<BsonDocument, Header> getHeader)
   {
     if (blocks?.FindById(id) is not BsonDocument documentBlock
       || !TryParseBlockStored(getHeader(documentBlock), documentBlock, out Block block))
@@ -450,6 +455,11 @@ internal abstract partial class Blockchain
     }
   }
 
+  internal Dictionary<int, Block> GetBlocksQueued()
+  {
+    return ChainRoot.BlocksQueued;
+  }
+
   internal int GetHeight()
   {
     return ChainRoot.HeaderTipBlockchain.Height;
@@ -476,7 +486,8 @@ internal abstract partial class Blockchain
         ["height"] = ChainRoot.HeaderTipBlockchain.Height
       },
       ["headers"] = snapshotsHeader,
-      ["blocksRejected"] = HashesBlockRejected.Select(h => h.ToHexString()).ToList()
+      ["blocksRejected"] = HashesBlockRejected.Select(h => h.ToHexString()).ToList(),
+      ["blocksAwaitingInsertion"] = BlocksAwaitingInsertion.GetSnapshotState()
     };
   }
 

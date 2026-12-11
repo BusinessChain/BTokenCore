@@ -28,8 +28,6 @@ internal partial class BlockchainBToken : Blockchain
   PoolTXBToken TXPool;
 
   protected ILiteCollection<BsonDocument> BlocksStored;
-  protected ILiteCollection<BsonDocument> BlocksRolledBack;
-  const string NAME_FIELD_HEIGHT = "height";
 
   Header HeaderBlockNewest;
   byte[] BlockNewest;
@@ -55,7 +53,7 @@ internal partial class BlockchainBToken : Blockchain
     BlockchainParent = blockchainParent;
 
     BlocksStored = LiteDatabase.GetCollection<BsonDocument>("blocks");
-    BlocksRolledBack = LiteDatabase.GetCollection<BsonDocument>("blocksRolledBack");
+    BlocksAwaitingInsertion.BlocksAwaitingAnchor = LiteDatabase.GetCollection<BsonDocument>("blocksAwaitingInsertion");
 
     TXPool = new PoolTXBToken(Accounts, COUNT_BYTES_MAX_POOL);
     Synchronizer = new SynchronizerAccounts(this);
@@ -149,7 +147,7 @@ internal partial class BlockchainBToken : Blockchain
 
   protected override void InsertBlock(Block block)
   {
-    BlocksRolledBack.Delete(block.Header.Hash);
+    BlocksAwaitingInsertion.BlocksAwaitingAnchor.Delete(block.Header.Hash);
 
     BlocksStored.Upsert(CreateDocumentBlockStored(block));
 
@@ -162,14 +160,16 @@ internal partial class BlockchainBToken : Blockchain
     int heightPrune = block.Header.Height - COUNT_MAX_BLOCKS_STORED + 1;
 
     BlocksStored.DeleteMany(Query.LT(NAME_FIELD_ID, heightPrune));
-    BlocksRolledBack.DeleteMany(Query.LT(NAME_FIELD_HEIGHT, heightPrune));
+    BlocksAwaitingInsertion.BlocksAwaitingAnchor.DeleteMany(Query.And(
+      Query.LT(NAME_FIELD_HEIGHT, heightPrune),
+      Query.EQ(BlocksAwaitingInsertion.NAME_FIELD_LOCK_TIME_ANCHOR, BsonValue.Null)));
 
     Accounts.InsertBlock(block);
   }
 
   protected override void RollBackBlock(Block block)
   {
-    BlocksRolledBack.Upsert(CreateDocumentBlockAwaitingAnchor(block));
+    BlocksAwaitingInsertion.BlocksAwaitingAnchor.Upsert(BlocksAwaitingInsertion.CreateDocumentBlockAwaitingAnchor(block));
 
     Synchronizer.RollBack(block.Header);
 
@@ -427,32 +427,6 @@ internal partial class BlockchainBToken : Blockchain
     Synchronizer.HandleTipUpdated();
   }
 
-  protected static BsonDocument CreateDocumentBlockAwaitingAnchor(Block block)
-  {
-    return new BsonDocument
-    {
-      [NAME_FIELD_ID] = block.Header.Hash,
-      [NAME_FIELD_HEIGHT] = block.Header.Height,
-      [NAME_FIELD_BLOCK_BYTES] = block.Buffer[..block.LengthDataPayload]
-    };
-  }
-
-  internal override Dictionary<string, object> GetSnapshotState(int secondsAgeMax)
-  {
-    Dictionary<string, object> snapshotState = base.GetSnapshotState(secondsAgeMax);
-    snapshotState["blocksRolledBack"] = GetSnapshotsBlockAwaitingAnchor(BlocksRolledBack);
-
-    return snapshotState;
-  }
-
-  List<Dictionary<string, object>> GetSnapshotsBlockAwaitingAnchor(ILiteCollection<BsonDocument> blocksAwaitingAnchor)
-  {
-    return blocksAwaitingAnchor.FindAll()
-      .OrderBy(documentBlock => documentBlock[NAME_FIELD_HEIGHT].AsInt32)
-      .Select(documentBlock => ParseHeaderAwaitingAnchor(documentBlock).GetSnapshotState())
-      .ToList();
-  }
-
   internal List<Dictionary<string, object>> GetSnapshotTXPool(int countTXs)
   {
     List<Dictionary<string, object>> snapshotsTX = new();
@@ -472,24 +446,9 @@ internal partial class BlockchainBToken : Blockchain
     return snapshotsTX;
   }
 
-  Block FindBlockAwaitingAnchor(byte[] hash)
-  {
-    return FindBlockStoredParsed(BlocksRolledBack, hash, ParseHeaderAwaitingAnchor)
-      ?? FindBlockStoredParsed(MinerBToken?.BlocksMinedAwaitingAnchor, hash, ParseHeaderAwaitingAnchor);
-  }
-
   internal override Block GetBlockStoredParsed(byte[] hash)
   {
-    return FindBlockAwaitingAnchor(hash) ?? base.GetBlockStoredParsed(hash);
-  }
-
-  Header ParseHeaderAwaitingAnchor(BsonDocument documentBlock)
-  {
-    int index = 0;
-    Header header = Parser.ParseHeader(documentBlock[NAME_FIELD_BLOCK_BYTES].AsBinary, ref index);
-    header.Height = documentBlock[NAME_FIELD_HEIGHT].AsInt32;
-
-    return header;
+    return BlocksAwaitingInsertion.FindBlockAwaitingAnchor(hash) ?? base.GetBlockStoredParsed(hash);
   }
 
   void InsertBlockAwaitingAnchor(Header headerParent, Block block)
@@ -551,7 +510,7 @@ internal partial class BlockchainBToken : Blockchain
 
       ChainRoot.InsertHeaderPlaceholder(headerPlaceholder, GetHeightBlockStoredOldest());
 
-      if (FindBlockAwaitingAnchor(anchor.HashBlockReferenced) is Block blockReferenced)
+      if (BlocksAwaitingInsertion.FindBlockAwaitingAnchor(anchor.HashBlockReferenced) is Block blockReferenced)
       {
         Console.WriteLine($"Own anchor won Bitcoin block {blockParent.Header.Height} for BToken block {anchor.HashBlockReferenced.ToHexString()}.");
         InsertBlockAwaitingAnchor(blockParent.Header, blockReferenced);
