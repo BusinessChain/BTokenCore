@@ -437,6 +437,22 @@ internal partial class BlockchainBToken : Blockchain
     };
   }
 
+  internal override Dictionary<string, object> GetSnapshotState(int secondsAgeMax)
+  {
+    Dictionary<string, object> snapshotState = base.GetSnapshotState(secondsAgeMax);
+    snapshotState["blocksRolledBack"] = GetSnapshotsBlockAwaitingAnchor(BlocksRolledBack);
+
+    return snapshotState;
+  }
+
+  List<Dictionary<string, object>> GetSnapshotsBlockAwaitingAnchor(ILiteCollection<BsonDocument> blocksAwaitingAnchor)
+  {
+    return blocksAwaitingAnchor.FindAll()
+      .OrderBy(documentBlock => documentBlock[NAME_FIELD_HEIGHT].AsInt32)
+      .Select(documentBlock => ParseHeaderAwaitingAnchor(documentBlock).GetSnapshotState())
+      .ToList();
+  }
+
   internal List<Dictionary<string, object>> GetSnapshotTXPool(int countTXs)
   {
     List<Dictionary<string, object>> snapshotsTX = new();

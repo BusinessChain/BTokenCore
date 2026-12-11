@@ -203,10 +203,7 @@ internal partial class BlockchainBToken : Blockchain
             })
             .ToList()
         }).ToList(),
-        ["blocksMinedAwaitingAnchor"] = BlocksMinedAwaitingAnchor.FindAll()
-          .OrderBy(documentBlock => documentBlock[NAME_FIELD_HEIGHT].AsInt32)
-          .Select(documentBlock => Blockchain.ParseHeaderAwaitingAnchor(documentBlock).GetSnapshotState())
-          .ToList()
+        ["blocksMinedAwaitingAnchor"] = Blockchain.GetSnapshotsBlockAwaitingAnchor(BlocksMinedAwaitingAnchor)
       };
     }
 
