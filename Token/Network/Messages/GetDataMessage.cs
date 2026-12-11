@@ -46,6 +46,7 @@ internal partial class Network
           {
             DOSMonitorTX.Increment(tX.TXRaw.Length);
             await peer.SocketCommunication.SendMessage(TXMessage.Command, tX.TXRaw.Length, tX.TXRaw);
+            peer.Network.RecordTXSent(tX.Hash, peer.GetIP());
           }
           else
           {

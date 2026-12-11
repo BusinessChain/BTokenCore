@@ -25,6 +25,7 @@ internal abstract partial class Network
 
   const int COUNT_MAX_RECORDS = 16;
   protected List<(byte[] hash, List<(string iPPeer, int length)> parts)> BlocksDelivered = new();
+  protected List<(byte[] hash, List<string> iPsPeers)> TXsSent = new();
 
 
   protected Network(
@@ -103,6 +104,18 @@ internal abstract partial class Network
           ["length"] = p.length
         }).ToList()
       }).ToList();
+  }
+
+  internal List<Dictionary<string, object>> GetSnapshotTXsSent()
+  {
+    return GetSnapshotSent(TXsSent);
+  }
+
+  void RecordTXSent(byte[] hash, string iPPeer)
+  {
+    lock (LOCK_Peers)
+      if (HashesOwn.Contains(hash))
+        AddRecord(TXsSent, (hash, [iPPeer]));
   }
 
   protected static List<Dictionary<string, object>> GetSnapshotSent(List<(byte[] hash, List<string> iPsPeers)> records)

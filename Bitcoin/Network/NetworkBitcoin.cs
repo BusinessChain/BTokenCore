@@ -4,8 +4,6 @@ internal partial class NetworkBitcoin : Network
 {
   List<TX> TXsQueued = new();
 
-  List<(byte[] hash, List<string> iPsPeers)> TXsSent = new();
-
   internal BlockchainBitcoin.AnchorerBitcoin Anchorer;
 
 
@@ -78,11 +76,6 @@ internal partial class NetworkBitcoin : Network
   {
     lock (LOCK_Peers)
       return TXsQueued.RemoveAll(t => t.Hash.IsAllBytesEqual(hash)) > 0;
-  }
-
-  internal List<Dictionary<string, object>> GetSnapshotTXsSent()
-  {
-    return GetSnapshotSent(TXsSent);
   }
 
   protected override Peer CreatePeer(

@@ -296,6 +296,7 @@ public partial class Node
         },
         ["blocksRejectedNetworkBToken"] = Node.NetworkBToken.GetSnapshotBlocksRejected(),
         ["tXsSentBitcoin"] = Node.NetworkBitcoin.GetSnapshotTXsSent(),
+        ["tXsSentBToken"] = Node.NetworkBToken.GetSnapshotTXsSent(),
         ["blocksServedBToken"] = Node.NetworkBToken.GetSnapshotBlocksServed(),
         ["blockchains"] = await Node.BlockchainBToken.RunLocked(() =>
         {
