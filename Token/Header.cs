@@ -14,6 +14,7 @@ public abstract class Header
   internal Header HeaderNext;
 
   internal Header HeaderParent;
+  internal List<TXOutputTokenAnchor> Anchors = new();
   internal Dictionary<byte[], TXOutputTokenAnchor> AnchorsWinner = new(new EqualityComparerByteArray());
 
   internal int Height;
@@ -92,6 +93,7 @@ public abstract class Header
       ["merkleRoot"] = MerkleRoot.ToHexString(),
       ["nonce"] = Nonce,
       ["height"] = Height,
+      ["anchors"] = Anchors.Select(a => a.GetSnapshotState()).ToList(),
       ["anchorsWinner"] = AnchorsWinner.Values.Select(a => a.GetSnapshotState()).ToList()
     };
 

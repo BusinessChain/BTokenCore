@@ -98,6 +98,8 @@ internal abstract partial class Blockchain
 
     internal static void DrawAnchorsWinner(Header header, IEnumerable<TXOutputTokenAnchor> anchors, int countLevelsBelowRoot)
     {
+      header.Anchors = anchors.ToList();
+
       Dictionary<byte[], byte[]> scoresAnchorWinner = new(new EqualityComparerByteArray());
 
       Header headerRoot = header;
@@ -110,7 +112,7 @@ internal abstract partial class Blockchain
           return;
       }
 
-      foreach (TXOutputTokenAnchor tokenAnchor in anchors)
+      foreach (TXOutputTokenAnchor tokenAnchor in header.Anchors)
       {
         byte[] scoreAnchor = SHA256.HashData([.. headerRoot.Hash, .. tokenAnchor.HashBlockReferenced, .. tokenAnchor.HashBlockPreviousReferenced]);
 
