@@ -330,17 +330,20 @@ internal abstract partial class Blockchain
 
   protected void UpdateTipBlockchain(Chain chain)
   {
-    if (chain != ChainRoot)
-      chain.AdvanceTipBlockchain();
-
-    do
+    Transitions.RecordReorg(this, () =>
     {
-      InsertBlocksQueued();
-      ChainRoot.DropForksDeep(GetHeightBlockStoredOldest());
-    }
-    while (TryReorgToForkStrongest());
+      if (chain != ChainRoot)
+        chain.AdvanceTipBlockchain();
 
-    HandleTipUpdated();
+      do
+      {
+        InsertBlocksQueued();
+        ChainRoot.DropForksDeep(GetHeightBlockStoredOldest());
+      }
+      while (TryReorgToForkStrongest());
+
+      HandleTipUpdated();
+    });
   }
 
   void InsertBlocksQueued()
@@ -433,6 +436,8 @@ internal abstract partial class Blockchain
       {
         Header header = ChainRoot.HeaderTipBlockchain;
         Block block = LoadBlockParsed(header);
+
+        Transitions.StartReorg();
 
         LiteDatabase.RunTransaction(() =>
         {

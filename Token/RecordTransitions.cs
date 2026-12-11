@@ -13,32 +13,58 @@ internal abstract partial class Blockchain
     internal const string KIND_ANCHOR_CREATED = "anchorCreated";
     internal const string KIND_ANCHOR_REPLACED = "anchorReplaced";
 
-    const int COUNT_MAX_TRANSITIONS = 64;
+    const int COUNT_MAX_REORGS = 8;
 
-    long SequenceLast;
-    List<(long sequence, string nameToken, string kind, List<byte[]> hashes)> Transitions = new();
+    int CountCallsUpdateTip;
+    List<(string nameToken, string kind, List<byte[]> hashes)> TransitionsReorg;
+    List<(byte[] hashTip, List<(string nameToken, string kind, List<byte[]> hashes)> transitions)> Reorgs = new();
 
+
+    internal void RecordReorg(Blockchain blockchain, Action updateTip)
+    {
+      CountCallsUpdateTip++;
+
+      try
+      {
+        updateTip();
+      }
+      finally
+      {
+        CountCallsUpdateTip--;
+
+        if (CountCallsUpdateTip == 0 && TransitionsReorg != null)
+        {
+          Reorgs.Add((blockchain.ChainRoot.HeaderTipBlockchain.Hash, TransitionsReorg));
+          TransitionsReorg = null;
+
+          if (Reorgs.Count > COUNT_MAX_REORGS)
+            Reorgs.RemoveAt(0);
+        }
+      }
+    }
+
+    internal void StartReorg()
+    {
+      TransitionsReorg ??= new();
+    }
 
     internal void Add(string nameToken, string kind, List<byte[]> hashes)
     {
-      Transitions.Add((++SequenceLast, nameToken, kind, hashes));
-
-      if (Transitions.Count > COUNT_MAX_TRANSITIONS)
-        Transitions.RemoveAt(0);
+      TransitionsReorg?.Add((nameToken, kind, hashes));
     }
 
-    internal List<Dictionary<string, object>> GetSnapshotState(long sequenceSeenLast)
+    internal List<Dictionary<string, object>> GetSnapshotState()
     {
-      return Transitions
-        .Where(t => t.sequence > sequenceSeenLast)
-        .Select(t => new Dictionary<string, object>
+      return Reorgs.Select(r => new Dictionary<string, object>
+      {
+        ["hashTip"] = r.hashTip.ToHexString(),
+        ["transitions"] = r.transitions.Select(t => new Dictionary<string, object>
         {
-          ["sequence"] = t.sequence,
           ["chain"] = t.nameToken,
           ["kind"] = t.kind,
           ["hashes"] = t.hashes.Select(h => h.ToHexString()).ToList()
-        })
-        .ToList();
+        }).ToList()
+      }).ToList();
     }
   }
 }
