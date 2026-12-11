@@ -36,6 +36,7 @@ internal partial class BlockchainBToken : Blockchain
     const string REASON_IDLE_COINBASE_ACCOUNT_MISSING = "coinbaseAccountMissing";
     const string REASON_IDLE_BLOCK_CREATION_FAILED = "blockCreationFailed";
     const string REASON_IDLE_FUNDS_INSUFFICIENT = "fundsInsufficient";
+    const string REASON_IDLE_FUNDS_LOCKED = "fundsLocked";
     const string REASON_STOP_ERROR = "error";
     internal const string REASON_STOP_WITHDRAWAL = "withdrawal";
 
@@ -411,7 +412,7 @@ internal partial class BlockchainBToken : Blockchain
 
       if (countAnchorsSent == 0)
       {
-        ReasonIdle = REASON_IDLE_FUNDS_INSUFFICIENT;
+        ReasonIdle = AnchorerParent.IsAnchorUnconfirmed() ? REASON_IDLE_FUNDS_LOCKED : REASON_IDLE_FUNDS_INSUFFICIENT;
         return;
       }
 

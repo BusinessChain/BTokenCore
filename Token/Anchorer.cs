@@ -165,6 +165,11 @@ internal abstract partial class Blockchain
       return LoadAnchorsUnsent().Any(a => !IsAnchorMissed(a));
     }
 
+    internal bool IsAnchorUnconfirmed()
+    {
+      return AnchorsStored.Exists(Query.EQ(NAME_FIELD_HEIGHT_CONFIRMED, 0));
+    }
+
     protected List<TX> LoadAnchorTXsUnconfirmed()
     {
       return AnchorsStored.Find(Query.EQ(NAME_FIELD_HEIGHT_CONFIRMED, 0))
