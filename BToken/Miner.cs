@@ -30,6 +30,7 @@ internal partial class BlockchainBToken : Blockchain
     const string ID_BUDGET = "budget";
     const string ID_KEY_PUBLIC_EXTENDED = "keyPublicExtended";
     const string NAME_FIELD_INDEX_DERIVATION_NEXT = "indexDerivationNext";
+    const string NAME_FIELD_IS_MINING = "isMining";
     const string NAME_FIELD_IDS_ACCOUNT = "iDsAccount";
     const string NAME_FIELD_HASH_TX = "hashTX";
     const string NAME_FIELD_INDEX = "index";
@@ -235,11 +236,7 @@ internal partial class BlockchainBToken : Blockchain
 
       Budget = budget;
 
-      SettingsStored.Upsert(new BsonDocument
-      {
-        ["_id"] = ID_BUDGET,
-        ["budget"] = budget
-      });
+      StoreBudget(isMining: true);
 
       FeeAnchor = AnchorerParent.GetFeeAnchorMin();
 
@@ -257,6 +254,26 @@ internal partial class BlockchainBToken : Blockchain
     {
       TimerMining?.Dispose();
       TimerMining = null;
+
+      StoreBudget(isMining: false);
+    }
+
+    void StoreBudget(bool isMining)
+    {
+      SettingsStored.Upsert(new BsonDocument
+      {
+        ["_id"] = ID_BUDGET,
+        ["budget"] = Budget,
+        [NAME_FIELD_IS_MINING] = isMining
+      });
+    }
+
+    internal void ResumeMining()
+    {
+      if (SettingsStored.FindById(ID_BUDGET) is BsonDocument budget
+        && budget.TryGetValue(NAME_FIELD_IS_MINING, out BsonValue isMining)
+        && isMining.AsBoolean)
+        StartMining(Budget, KeyPublicExtended);
     }
 
     internal bool IsMining()

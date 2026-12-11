@@ -50,7 +50,11 @@ public partial class Node
 
   public async Task Start(int portRPC)
   {
-    await BlockchainBToken.RunLocked(BlockchainBToken.Load);
+    await BlockchainBToken.RunLocked(() =>
+    {
+      BlockchainBToken.Load();
+      MinerBToken.ResumeMining();
+    });
 
     NetworkBitcoin.Start();
 
