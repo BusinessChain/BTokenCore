@@ -484,6 +484,23 @@ internal abstract partial class Blockchain
     for (Header header = ChainRoot.HeaderTipBlockchain; header != null && (snapshotsHeader.Count < COUNT_HEADERS_SNAPSHOT_MIN || timeNow - header.GetUnixTimeSeconds() < secondsAgeMax); header = header.HeaderPrevious)
       snapshotsHeader.Add(header.GetSnapshotState());
 
+    List<Dictionary<string, object>> snapshotsHeaderTree = new();
+
+    ChainRoot.FindInTree<Chain>(chain =>
+    {
+      for (
+        Header header = chain == ChainRoot ? ChainRoot.HeaderTipBlockchain.HeaderNext : chain.HeaderRoot;
+        header != null && header.Height <= chain.HeaderTip.Height;
+        header = header.HeaderNext)
+      {
+        Dictionary<string, object> snapshotHeader = header.GetSnapshotState();
+        snapshotHeader["queued"] = chain.BlocksQueued.ContainsKey(header.Height);
+        snapshotsHeaderTree.Add(snapshotHeader);
+      }
+
+      return null;
+    });
+
     return new Dictionary<string, object>
     {
       ["tip"] = new Dictionary<string, object>
@@ -492,6 +509,8 @@ internal abstract partial class Blockchain
         ["height"] = ChainRoot.HeaderTipBlockchain.Height
       },
       ["headers"] = snapshotsHeader,
+      ["headersTree"] = snapshotsHeaderTree,
+      ["heightBlockStoredOldest"] = GetHeightBlockStoredOldest(),
       ["blocksRejected"] = HashesBlockRejected.Select(h => h.ToHexString()).ToList(),
       ["blocksAwaitingInsertion"] = BlocksAwaitingInsertion.GetSnapshotState()
     };
