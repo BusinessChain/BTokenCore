@@ -14,6 +14,7 @@ internal partial class BlockchainBToken : Blockchain
     internal HashSet<byte[]> IDsAccountCoinbase = new(new EqualityComparerByteArray());
 
     const int SECONDS_PERIOD_BUDGET = 600;
+    const int SECONDS_RETRY_ROUND = 1;
     const int SECONDS_TEMPLATE_REFRESH = 30;
 
     Timer TimerMining;
@@ -341,8 +342,13 @@ internal partial class BlockchainBToken : Blockchain
         return;
       }
 
-      double millisecondsDelayMean = (double)AnchorerParent.GetCostAnchor(FeeAnchor) * SECONDS_PERIOD_BUDGET * 1000 / Budget;
-      double millisecondsDelay = -millisecondsDelayMean * Math.Log(1 - Random.Shared.NextDouble());
+      double millisecondsDelay = SECONDS_RETRY_ROUND * 1000;
+
+      if (ReasonIdle is not (REASON_IDLE_BITCOIN_BEHIND or REASON_IDLE_BITCOIN_NO_PEER or REASON_IDLE_ACCOUNTS_BEHIND))
+      {
+        double millisecondsDelayMean = (double)AnchorerParent.GetCostAnchor(FeeAnchor) * SECONDS_PERIOD_BUDGET * 1000 / Budget;
+        millisecondsDelay = -millisecondsDelayMean * Math.Log(1 - Random.Shared.NextDouble());
+      }
 
       TimerMining?.Change((long)Math.Min(millisecondsDelay, uint.MaxValue - 1), Timeout.Infinite);
     }
