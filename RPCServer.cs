@@ -437,13 +437,17 @@ public partial class Node
     {
       return await Node.BlockchainBToken.RunLocked(() =>
       {
-        if (Node.BlockchainBToken.GetBalanceAccount(iDAccount) is not long balance)
+        if (Node.BlockchainBToken.GetBalanceAccount(iDAccount) is not long balance
+          || Node.BlockchainBToken.GetRent(iDAccount) is not (long rentCharged, int heightSweepNext, long rentSweepNext))
           return null;
 
         return new Dictionary<string, object>
         {
           ["balance"] = balance,
-          ["valueIncomingPending"] = Node.BlockchainBToken.GetValueIncomingPending(iDAccount)
+          ["valueIncomingPending"] = Node.BlockchainBToken.GetValueIncomingPending(iDAccount),
+          ["rentCharged"] = rentCharged,
+          ["heightSweepNext"] = heightSweepNext,
+          ["rentSweepNext"] = rentSweepNext
         };
       });
     }

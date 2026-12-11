@@ -89,6 +89,19 @@ internal partial class BlockchainBToken : Blockchain
         return account;
       }
 
+      internal (long rentCharged, int heightSweepNext, long rentSweepNext) GetRent(byte[] iDAccount, int height)
+      {
+        int heightSweepNext = height + 1 + ((Index - height - 1) % COUNT_SEGMENTS + COUNT_SEGMENTS) % COUNT_SEGMENTS;
+
+        if (LoadAccount(iDAccount, height) is not Account account)
+          return (0, heightSweepNext, 0);
+
+        return (
+          GetOffsetRent(height) - GetOffsetRent(account.HeightAccountCreated),
+          heightSweepNext,
+          Math.Min(RENT_SWEEP, account.Balance));
+      }
+
       internal void WriteAccount(Account account, int height)
       {
         if (!AccountsUndo.ContainsKey(account.ID))

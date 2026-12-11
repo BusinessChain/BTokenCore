@@ -171,6 +171,11 @@ internal partial class BlockchainBToken : Blockchain
       return account?.Balance > 0 ? account : null;
     }
 
+    internal (long rentCharged, int heightSweepNext, long rentSweepNext) GetRent(byte[] iDAccount)
+    {
+      return Segments[GetIndexSegment(iDAccount)].GetRent(iDAccount, GetHeightBlockAppliedLast());
+    }
+
     internal int GetIndexSegmentSweepNext()
     {
       return (GetHeightBlockAppliedLast() + 1) % COUNT_SEGMENTS;
