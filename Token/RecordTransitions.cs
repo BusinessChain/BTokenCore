@@ -12,7 +12,6 @@ internal abstract partial class Blockchain
     internal const string KIND_BLOCK_INSERTED = "blockInserted";
     internal const string KIND_ANCHOR_CREATED = "anchorCreated";
     internal const string KIND_ANCHOR_REPLACED = "anchorReplaced";
-    internal const string KIND_BLOCK_MINED_PRUNED = "blockMinedPruned";
 
     const int COUNT_MAX_REORGS = 8;
 

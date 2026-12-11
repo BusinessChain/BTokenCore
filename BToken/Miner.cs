@@ -222,15 +222,7 @@ internal partial class BlockchainBToken : Blockchain
         Query.EQ(PoolBlocksAwaitingInsertion.NAME_FIELD_KIND, PoolBlocksAwaitingInsertion.KIND_MINED),
         Query.LTE(PoolBlocksAwaitingInsertion.NAME_FIELD_LOCK_TIME_ANCHOR, heightParent - BITCOIN_REORG_MARGIN));
 
-      List<byte[]> hashesPruned = blocksAwaitingAnchor.Find(queryPruned).Select(d => d[NAME_FIELD_ID].AsBinary).ToList();
-
-      if (hashesPruned.Count == 0)
-        return;
-
-      Blockchain.Transitions.StartReorg();
-      Blockchain.Transitions.Add(Blockchain.NameToken, RecordTransitions.KIND_BLOCK_MINED_PRUNED, hashesPruned);
-
-      AnchorerParent.DeleteAnchorsUnsent(hashesPruned);
+      AnchorerParent.DeleteAnchorsUnsent(blocksAwaitingAnchor.Find(queryPruned).Select(d => d[NAME_FIELD_ID].AsBinary).ToList());
       blocksAwaitingAnchor.DeleteMany(queryPruned);
     }
 
@@ -279,6 +271,7 @@ internal partial class BlockchainBToken : Blockchain
     {
       TimerMining?.Dispose();
       TimerMining = null;
+      ReasonIdle = null;
       ReasonStop = reasonStop;
 
       StoreBudget(isMining: false);
