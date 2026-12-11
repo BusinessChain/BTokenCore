@@ -100,6 +100,7 @@ internal abstract partial class Blockchain
         {
           AnchorsStored.Delete(documentAnchor[NAME_FIELD_ID]);
           TryRemoveAnchorQueued(anchor);
+          Blockchain.Transitions.Add(Blockchain.NameToken, RecordTransitions.KIND_ANCHOR_DELETED, [anchor.Hash]);
 
           Console.WriteLine($"Anchor TX {documentAnchor[NAME_FIELD_ID].AsBinary.ToHexString()} evicted by a conflicting TX at {Blockchain.NameToken} height {height}.");
         }
@@ -116,6 +117,7 @@ internal abstract partial class Blockchain
       {
         documentAnchor[NAME_FIELD_HEIGHT_CONFIRMED] = 0;
         AnchorsStored.Update(documentAnchor);
+        Blockchain.Transitions.Add(Blockchain.NameToken, RecordTransitions.KIND_ANCHOR_CONFIRMATION_LOST, [documentAnchor[NAME_FIELD_ID].AsBinary]);
       }
     }
 
@@ -156,6 +158,7 @@ internal abstract partial class Blockchain
         {
           AnchorsStored.Delete(anchor.Hash);
           TryRemoveAnchorQueued(anchor);
+          Blockchain.Transitions.Add(Blockchain.NameToken, RecordTransitions.KIND_ANCHOR_DELETED, [anchor.Hash]);
         }
     }
 

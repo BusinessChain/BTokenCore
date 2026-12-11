@@ -127,6 +127,7 @@ internal partial class BlockchainBitcoin
         {
           AnchorsStored.Delete(anchor.Hash);
           TryRemoveAnchorQueued(anchor);
+          Blockchain.Transitions.Add(Blockchain.NameToken, RecordTransitions.KIND_ANCHOR_DELETED, [anchor.Hash]);
         }
 
       if (height <= HeightSpentDeleted)
@@ -418,6 +419,11 @@ internal partial class BlockchainBitcoin
         AnchorsStored.Delete(anchorReplaced.Hash);
 
       InsertAnchor(tXAnchor);
+
+      Blockchain.Transitions.Add(
+        Blockchain.NameToken,
+        anchorReplaced == null ? RecordTransitions.KIND_ANCHOR_CREATED : RecordTransitions.KIND_ANCHOR_REPLACED,
+        anchorReplaced == null ? [tXAnchor.Hash] : [anchorReplaced.Hash, tXAnchor.Hash]);
 
       Console.WriteLine(
         $"Anchor TX {tXAnchor.Hash.ToHexString()} with fee {tXAnchor.Fee} referencing BToken block {tokenAnchor.HashBlockReferenced.ToHexString()} spends {string.Join(", ", outputsSpent.Select(o => $"output {o.Index} of {o.TXID.ToHexString()}"))}" +

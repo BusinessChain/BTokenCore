@@ -9,20 +9,22 @@ public partial class Node
   internal NetworkBitcoin NetworkBitcoin;
   internal NetworkBToken NetworkBToken;
   internal BlockchainBToken.Miner MinerBToken;
+  internal Blockchain.RecordTransitions Transitions;
 
 
   public Node(ICommunication communication)
   {
     SemaphoreSlim semaphoreBlockchain = new(1);
+    Transitions = new();
 
     const string NAME_TOKEN_BTOKEN = "BToken";
 
     LiteDatabase liteDatabaseBitcoin = OpenDatabase(BlockchainBitcoin.NAME_TOKEN);
 
-    BlockchainBitcoin = new(liteDatabaseBitcoin, semaphoreBlockchain);
+    BlockchainBitcoin = new(liteDatabaseBitcoin, semaphoreBlockchain, Transitions);
     NetworkBitcoin = new(BlockchainBitcoin, communication);
 
-    BlockchainBToken = new(NAME_TOKEN_BTOKEN, OpenDatabase(NAME_TOKEN_BTOKEN), "BTK", BlockchainBitcoin, semaphoreBlockchain);
+    BlockchainBToken = new(NAME_TOKEN_BTOKEN, OpenDatabase(NAME_TOKEN_BTOKEN), "BTK", BlockchainBitcoin, semaphoreBlockchain, Transitions);
     NetworkBToken = new(
       BlockchainBToken,
       communication,

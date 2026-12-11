@@ -10,8 +10,8 @@ internal partial class BlockchainBitcoin : Blockchain
   internal const string NAME_TOKEN = "Bitcoin";
 
 
-  internal BlockchainBitcoin(LiteDatabase liteDatabase, SemaphoreSlim semaphoreBlockchain)
-    : base(NAME_TOKEN, liteDatabase, SIZE_BLOCK_MAX, new ParserBitcoin(), blockchainParent: null, semaphoreBlockchain)
+  internal BlockchainBitcoin(LiteDatabase liteDatabase, SemaphoreSlim semaphoreBlockchain, RecordTransitions transitions)
+    : base(NAME_TOKEN, liteDatabase, SIZE_BLOCK_MAX, new ParserBitcoin(), blockchainParent: null, semaphoreBlockchain, transitions)
   { }
 
   protected override Header CreateHeaderRoot()

@@ -30,6 +30,7 @@ internal abstract partial class Blockchain
   protected ILiteCollection<BsonDocument> BlocksCompact;
 
   SemaphoreSlim SemaphoreBlockchain;
+  internal RecordTransitions Transitions;
 
   List<byte[]> HashesBlockRejected = new();
 
@@ -47,7 +48,8 @@ internal abstract partial class Blockchain
     int sizeBlockMax,
     ParserToken parser,
     Blockchain blockchainParent,
-    SemaphoreSlim semaphoreBlockchain)
+    SemaphoreSlim semaphoreBlockchain,
+    RecordTransitions transitions)
   {
     NameToken = nameToken;
 
@@ -59,6 +61,10 @@ internal abstract partial class Blockchain
       CountLevelsBelowRoot = blockchainParent.CountLevelsBelowRoot + 1;
 
     SemaphoreBlockchain = semaphoreBlockchain;
+    Transitions = transitions;
+
+    OnBlockRolledBack += block => Transitions.Add(NameToken, RecordTransitions.KIND_BLOCK_ROLLED_BACK, [block.Header.Hash]);
+    OnBlockInserted += block => Transitions.Add(NameToken, RecordTransitions.KIND_BLOCK_INSERTED, [block.Header.Hash]);
 
     ChainRoot = new(CreateHeaderRoot());
     ChainRoot.HeaderRoot.HeaderParent = blockchainParent?.ChainRoot.HeaderRoot;

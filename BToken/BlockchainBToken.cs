@@ -45,8 +45,9 @@ internal partial class BlockchainBToken : Blockchain
     LiteDatabase liteDatabase,
     string iDToken,
     Blockchain blockchainParent,
-    SemaphoreSlim semaphoreBlockchain)
-    : base(nameToken, liteDatabase, SIZE_BLOCK_MAX, new ParserBToken(iDToken), blockchainParent, semaphoreBlockchain)
+    SemaphoreSlim semaphoreBlockchain,
+    RecordTransitions transitions)
+    : base(nameToken, liteDatabase, SIZE_BLOCK_MAX, new ParserBToken(iDToken), blockchainParent, semaphoreBlockchain, transitions)
   {
     IDToken = ((ParserBToken)Parser).IDToken;
 
@@ -61,8 +62,11 @@ internal partial class BlockchainBToken : Blockchain
     OnBlockInserted += TXPool.RemoveTXs;
     OnBlockRolledBack += block =>
     {
-      if (Synchronizer.IsAccountsAtTip())
-        TXPool.ReturnTXs(block);
+      if (!Synchronizer.IsAccountsAtTip())
+        return;
+
+      TXPool.ReturnTXs(block);
+      Transitions.Add(NameToken, RecordTransitions.KIND_TXS_RETURNED, block.TXs.Skip(1).Select(t => t.Hash).ToList());
     };
 
     blockchainParent.OnBlockInserted += HandleBlockParentInserted;
@@ -529,6 +533,8 @@ internal partial class BlockchainBToken : Blockchain
   {
     if (!ChainRoot.TryGetHeaderPlaceholder(blockParent.Header, out Header headerPlaceholder, out Chain chain))
       return;
+
+    Transitions.Add(NameToken, RecordTransitions.KIND_BLOCK_ANCHOR_LOST, [headerPlaceholder.Hash, blockParent.Header.Hash]);
 
     RemoveHeader(chain, headerPlaceholder);
   }

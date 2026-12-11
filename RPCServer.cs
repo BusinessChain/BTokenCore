@@ -134,7 +134,8 @@ public partial class Node
           case "getSnapshotState":
             result = await GetSnapshotState(
               ReadInt32(parameters, "secondsAgeMax"),
-              ReadInt32(parameters, "countTXsPool")).ConfigureAwait(false);
+              ReadInt32(parameters, "countTXsPool"),
+              ReadInt64(parameters, "sequenceTransitionSeenLast")).ConfigureAwait(false);
             break;
 
           case "getTXsBlock":
@@ -278,7 +279,7 @@ public partial class Node
       await Node.BlockchainBToken.RunLocked(Node.MinerBToken.StopMining);
     }
 
-    async Task<Dictionary<string, object>> GetSnapshotState(int secondsAgeMax, int countTXsPool)
+    async Task<Dictionary<string, object>> GetSnapshotState(int secondsAgeMax, int countTXsPool, long sequenceTransitionSeenLast)
     {
       return new Dictionary<string, object>
       {
@@ -309,7 +310,8 @@ public partial class Node
           return new Dictionary<string, object>
           {
             ["Bitcoin"] = snapshotBitcoin,
-            ["BToken"] = snapshotBToken
+            ["BToken"] = snapshotBToken,
+            ["transitions"] = Node.Transitions.GetSnapshotState(sequenceTransitionSeenLast)
           };
         })
       };
