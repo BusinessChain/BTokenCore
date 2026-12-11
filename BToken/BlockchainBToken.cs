@@ -162,14 +162,14 @@ internal partial class BlockchainBToken : Blockchain
     BlocksStored.DeleteMany(Query.LT(NAME_FIELD_ID, heightPrune));
     BlocksAwaitingInsertion.BlocksAwaitingAnchor.DeleteMany(Query.And(
       Query.LT(NAME_FIELD_HEIGHT, heightPrune),
-      Query.EQ(BlocksAwaitingInsertion.NAME_FIELD_LOCK_TIME_ANCHOR, BsonValue.Null)));
+      Query.EQ(PoolBlocksAwaitingInsertion.NAME_FIELD_KIND, PoolBlocksAwaitingInsertion.KIND_ROLLED_BACK)));
 
     Accounts.InsertBlock(block);
   }
 
   protected override void RollBackBlock(Block block)
   {
-    BlocksAwaitingInsertion.BlocksAwaitingAnchor.Upsert(BlocksAwaitingInsertion.CreateDocumentBlockAwaitingAnchor(block));
+    BlocksAwaitingInsertion.BlocksAwaitingAnchor.Upsert(PoolBlocksAwaitingInsertion.CreateDocumentBlockAwaitingAnchor(block, PoolBlocksAwaitingInsertion.KIND_ROLLED_BACK));
 
     Synchronizer.RollBack(block.Header);
 

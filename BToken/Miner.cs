@@ -202,7 +202,9 @@ internal partial class BlockchainBToken : Blockchain
     internal void PruneBlocksMinedAwaitingAnchor(int heightParent)
     {
       ILiteCollection<BsonDocument> blocksAwaitingAnchor = Blockchain.BlocksAwaitingInsertion.BlocksAwaitingAnchor;
-      BsonExpression queryPruned = Query.LTE(BlocksAwaitingInsertion.NAME_FIELD_LOCK_TIME_ANCHOR, heightParent - BITCOIN_REORG_MARGIN);
+      BsonExpression queryPruned = Query.And(
+        Query.EQ(PoolBlocksAwaitingInsertion.NAME_FIELD_KIND, PoolBlocksAwaitingInsertion.KIND_MINED),
+        Query.LTE(PoolBlocksAwaitingInsertion.NAME_FIELD_LOCK_TIME_ANCHOR, heightParent - BITCOIN_REORG_MARGIN));
 
       AnchorerParent.DeleteAnchorsUnsent(blocksAwaitingAnchor.Find(queryPruned).Select(d => d[NAME_FIELD_ID].AsBinary).ToList());
       blocksAwaitingAnchor.DeleteMany(queryPruned);
@@ -372,8 +374,8 @@ internal partial class BlockchainBToken : Blockchain
         return false;
 
       block.Serialize();
-      BsonDocument documentBlock = BlocksAwaitingInsertion.CreateDocumentBlockAwaitingAnchor(block);
-      documentBlock[BlocksAwaitingInsertion.NAME_FIELD_LOCK_TIME_ANCHOR] = BlockchainParent.GetHeight();
+      BsonDocument documentBlock = PoolBlocksAwaitingInsertion.CreateDocumentBlockAwaitingAnchor(block, PoolBlocksAwaitingInsertion.KIND_MINED);
+      documentBlock[PoolBlocksAwaitingInsertion.NAME_FIELD_LOCK_TIME_ANCHOR] = BlockchainParent.GetHeight();
       Blockchain.BlocksAwaitingInsertion.BlocksAwaitingAnchor.Upsert(documentBlock);
 
       return true;

@@ -24,7 +24,7 @@ internal abstract partial class Blockchain
 
   protected Chain ChainRoot;
 
-  internal BlocksAwaitingInsertion BlocksAwaitingInsertion;
+  internal PoolBlocksAwaitingInsertion BlocksAwaitingInsertion;
 
   protected LiteDatabase LiteDatabase;
   protected ILiteCollection<BsonDocument> BlocksCompact;
@@ -453,11 +453,6 @@ internal abstract partial class Blockchain
 
       throw;
     }
-  }
-
-  internal Dictionary<int, Block> GetBlocksQueued()
-  {
-    return ChainRoot.BlocksQueued;
   }
 
   internal int GetHeight()
