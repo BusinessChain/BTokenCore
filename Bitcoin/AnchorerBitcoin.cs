@@ -38,6 +38,7 @@ internal partial class BlockchainBitcoin
       : base(blockchain, liteDatabase)
     {
       Network = network;
+      network.Anchorer = this;
 
       OutputsOwnedStored = liteDatabase.GetCollection<TXOutputOwned>("outputsOwned");
       OutputsOwnedStored.DeleteAll();
@@ -160,10 +161,9 @@ internal partial class BlockchainBitcoin
       return Network.TryRemoveTXQueued(anchor.Hash);
     }
 
-    internal override void SendAnchorsPending()
+    internal List<TX> LoadAnchorsPending()
     {
-      foreach (TX anchor in LoadAnchorTXsUnconfirmed().Where(a => !IsAnchorMissed(a)))
-        Network.SendTX(anchor);
+      return LoadAnchorTXsUnconfirmed().Where(a => !IsAnchorMissed(a)).ToList();
     }
 
     internal override long GetFunds()

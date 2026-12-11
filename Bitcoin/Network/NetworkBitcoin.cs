@@ -6,6 +6,8 @@ internal partial class NetworkBitcoin : Network
 
   List<(byte[] hash, List<string> iPsPeers)> TXsSent = new();
 
+  internal BlockchainBitcoin.AnchorerBitcoin Anchorer;
+
 
   internal NetworkBitcoin(
     BlockchainBitcoin blockchain,
@@ -36,6 +38,15 @@ internal partial class NetworkBitcoin : Network
     {
       TXsQueued.Add(tX);
       SendTXsQueued();
+    }
+  }
+
+  void SendTX(TX tX, Peer peer)
+  {
+    lock (LOCK_Peers)
+    {
+      peer.SocketCommunication.SendMessage(TXMessage.Command, tX.TXRaw.Length, tX.TXRaw);
+      AddRecord(TXsSent, (tX.Hash, [peer.GetIP()]));
     }
   }
 

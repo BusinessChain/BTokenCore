@@ -70,8 +70,6 @@ internal abstract partial class Blockchain
 
     protected abstract bool TryRemoveAnchorQueued(TX anchor);
 
-    internal abstract void SendAnchorsPending();
-
     protected abstract void InsertBlockParentFunds(Block block);
 
     protected abstract void RollBackBlockParentFunds(Block block);

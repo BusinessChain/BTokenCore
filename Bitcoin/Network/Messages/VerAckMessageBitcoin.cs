@@ -8,6 +8,12 @@ internal partial class NetworkBitcoin : Network
     {
       await base.Run(peer);
 
+      NetworkBitcoin network = (NetworkBitcoin)peer.Network;
+
+      if (network.Anchorer != null)
+        foreach (TX anchor in await network.Blockchain.RunLocked(network.Anchorer.LoadAnchorsPending))
+          network.SendTX(anchor, peer);
+
       if (peer.Connection == Peer.ConnectionType.OUTBOUND)
         await GetHeadersMessage.SendGetHeaders(peer, await peer.Network.Blockchain.RunLocked(peer.Network.Blockchain.GetLocator));
     }
