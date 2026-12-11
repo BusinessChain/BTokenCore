@@ -7,6 +7,8 @@ internal abstract partial class Blockchain
 {
   internal abstract class ParserToken
   {
+    const int COUNT_ANCHORS_MAX = 16;
+
     internal abstract Header ParseHeader(byte[] buffer, ref int index);
 
     internal abstract TX ParseTX(byte[] buffer, ref int index, bool isCoinbase, bool verifySignatures);
@@ -96,33 +98,29 @@ internal abstract partial class Blockchain
       return SHA256.HashData(anchors.SelectMany(a => a.IDToken.Concat(a.HashBlockReferenced).Concat(a.HashBlockPreviousReferenced)).ToArray());
     }
 
-    internal static void DrawAnchorsWinner(Header header, IEnumerable<TXOutputTokenAnchor> anchors, int countLevelsBelowRoot)
+    internal static void DrawAnchorsWinner(Header header, List<TXOutputTokenAnchor> anchors, int countLevelsBelowRoot)
     {
-      header.Anchors = anchors.ToList();
-
       Dictionary<byte[], byte[]> scoresAnchorWinner = new(new EqualityComparerByteArray());
 
       Header headerRoot = header;
 
-      for (int level = 0; level < countLevelsBelowRoot; level++)
-      {
+      for (int level = 0; level < countLevelsBelowRoot && headerRoot != null; level++)
         headerRoot = headerRoot.HeaderParent;
 
-        if (headerRoot == null)
-          return;
-      }
-
-      foreach (TXOutputTokenAnchor tokenAnchor in header.Anchors)
-      {
-        byte[] scoreAnchor = SHA256.HashData([.. headerRoot.Hash, .. tokenAnchor.HashBlockReferenced, .. tokenAnchor.HashBlockPreviousReferenced]);
-
-        if (!scoresAnchorWinner.TryGetValue(tokenAnchor.IDToken, out byte[] scoreAnchorWinner)
-          || scoreAnchor.IsLessThan(scoreAnchorWinner))
+      if (headerRoot != null)
+        foreach (TXOutputTokenAnchor tokenAnchor in anchors)
         {
-          scoresAnchorWinner[tokenAnchor.IDToken] = scoreAnchor;
-          header.AnchorsWinner[tokenAnchor.IDToken] = tokenAnchor;
+          byte[] scoreAnchor = SHA256.HashData([.. headerRoot.Hash, .. tokenAnchor.HashBlockReferenced, .. tokenAnchor.HashBlockPreviousReferenced]);
+
+          if (!scoresAnchorWinner.TryGetValue(tokenAnchor.IDToken, out byte[] scoreAnchorWinner)
+            || scoreAnchor.IsLessThan(scoreAnchorWinner))
+          {
+            scoresAnchorWinner[tokenAnchor.IDToken] = scoreAnchor;
+            header.AnchorsWinner[tokenAnchor.IDToken] = tokenAnchor;
+          }
         }
-      }
+
+      header.Anchors = header.AnchorsWinner.Values.Concat(anchors.Except(header.AnchorsWinner.Values)).Take(COUNT_ANCHORS_MAX).ToList();
     }
   }
 }
