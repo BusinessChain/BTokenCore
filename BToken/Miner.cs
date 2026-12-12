@@ -26,7 +26,6 @@ internal partial class BlockchainBToken : Blockchain
     long FeeAnchor;
     Dictionary<byte[], long> BalancesRevenue;
     string KeyPublicExtended;
-    byte[] IDAccountMain;
     uint IndexDerivationNext;
     string ReasonIdle;
     string ReasonStop;
@@ -71,7 +70,6 @@ internal partial class BlockchainBToken : Blockchain
       if (SettingsStored.FindById(ID_KEY_PUBLIC_EXTENDED) is BsonDocument documentKey)
       {
         KeyPublicExtended = documentKey[ID_KEY_PUBLIC_EXTENDED].AsString;
-        IDAccountMain = Crypto.ComputeHash160(Crypto.DecodeKeyPublicExtended(KeyPublicExtended).keyPublic);
         IndexDerivationNext = (uint)documentKey[NAME_FIELD_INDEX_DERIVATION_NEXT].AsInt64;
         IDsAccountCoinbase.UnionWith(documentKey[NAME_FIELD_IDS_ACCOUNT].AsArray.Select(iDAccount => iDAccount.AsBinary));
       }
@@ -125,7 +123,7 @@ internal partial class BlockchainBToken : Blockchain
 
     bool IsAccountTracked(byte[] iDAccount)
     {
-      return IDsAccountCoinbase.Contains(iDAccount) || IDAccountMain?.IsAllBytesEqual(iDAccount) == true;
+      return IDsAccountCoinbase.Contains(iDAccount);
     }
 
     void RollBackCredits(Block block)
@@ -211,8 +209,7 @@ internal partial class BlockchainBToken : Blockchain
           ["address"] = balance.Key.BinaryToBase58Check(),
           ["balance"] = balance.Value,
           ["credits"] = GetCredits(creditsUnspent, balance.Key)
-        }).ToList(),
-        ["creditsMain"] = IDAccountMain == null ? null : GetCredits(creditsUnspent, IDAccountMain)
+        }).ToList()
       };
     }
 
@@ -250,7 +247,7 @@ internal partial class BlockchainBToken : Blockchain
       {
         try
         {
-          IDAccountMain = Crypto.ComputeHash160(Crypto.DecodeKeyPublicExtended(keyPublicExtended).keyPublic);
+          Crypto.DecodeKeyPublicExtended(keyPublicExtended);
         }
         catch (FormatException exception)
         {
