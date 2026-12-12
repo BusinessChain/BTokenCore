@@ -317,7 +317,7 @@ internal partial class BlockchainBToken : Blockchain
 
       int countAnchorsMissed = AnchorerParent.CountAnchorsMissed(DateTime.MaxValue);
 
-      if (countAnchorsMissed > 0)
+      if (countAnchorsMissed > 0 || ReasonIdle == REASON_IDLE_FUNDS_LOCKED)
         RunTimer(() => MineBlock(countAnchorsMissed));
     }
 
