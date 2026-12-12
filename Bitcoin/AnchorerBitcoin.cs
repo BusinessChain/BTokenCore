@@ -380,6 +380,12 @@ internal partial class BlockchainBitcoin
       {
         if (outputsCandidate.Count == 0 || outputsSpent.Count == COUNT_INPUTS_MAX)
         {
+          if (anchorReplaced != null && feeAnchor > GetFeeAnchorMin())
+          {
+            feeAnchor = GetFeeAnchorMin();
+            continue;
+          }
+
           if (anchorReplaced != null)
             Network.SendTX(anchorReplaced);
 
