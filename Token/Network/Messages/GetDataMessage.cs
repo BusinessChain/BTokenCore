@@ -38,9 +38,7 @@ internal partial class Network
 
         if (inventory.Type == Inventory.InventoryType.MSG_TX)
         {
-          TX tX = peer.Network.IsItemServable(inventory.Hash)
-            ? await peer.Network.Blockchain.RunLocked(() => peer.Network.Blockchain.GetTX(inventory.Hash))
-            : null;
+          TX tX = await peer.Network.Blockchain.RunLocked(() => peer.Network.Blockchain.GetTX(inventory.Hash));
 
           if (tX != null)
           {
@@ -77,7 +75,7 @@ internal partial class Network
 
       Block blockUpload = await peer.Network.Blockchain.RunLocked(() =>
       {
-        Block block = peer.Network.IsItemServable(inventory.Hash) ? peer.Network.Blockchain.GetBlock(inventory.Hash) : null;
+        Block block = peer.Network.Blockchain.GetBlock(inventory.Hash);
 
         if (block != null && RefundBlockServed(ref HeaderBlockDownloadedTip, block.Header))
           DOSMonitor.Decrement(1);

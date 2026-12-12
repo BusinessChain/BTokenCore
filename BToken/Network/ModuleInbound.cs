@@ -2,7 +2,7 @@ namespace BTokenCore;
 
 internal partial class NetworkBToken : Network
 {
-  class ModuleInbound
+  protected class ModuleInbound
   {
     const int COUNT_PEERS_PROTECTED_PER_CRITERION = 4;
     const int SECONDS_GRACE_EVICTION = 600;
@@ -13,8 +13,8 @@ internal partial class NetworkBToken : Network
 
     internal int CountMaxConnections = COUNT_MAX_CONNECTIONS;
 
-    List<Peer> PeersHandshakeInbound = new();
-    List<ISocketCommunication> QueueInbound = new();
+    internal List<Peer> PeersHandshakeInbound = new();
+    internal List<ISocketCommunication> QueueInbound = new();
 
     internal SchedulerSlots SchedulerSegments = new();
     internal SchedulerSlots SchedulerBlocks = new();
@@ -25,12 +25,6 @@ internal partial class NetworkBToken : Network
       Network = network;
 
       network.BlockchainBToken.OnBlockRolledBack += SchedulerSegments.DropItemsRolledBack;
-    }
-
-    internal void Start()
-    {
-      StartPeerConnectorInbound();
-      StartAdmitterInbound();
     }
 
     internal Dictionary<string, object> GetSnapshotState()
@@ -49,65 +43,51 @@ internal partial class NetworkBToken : Network
       return snapshotState;
     }
 
-    async Task StartPeerConnectorInbound()
+    internal int CountPeers()
     {
-      Network.Communication.StartListenerCommunicationInbound(Network.ConfigurationNetwork.Port);
+      return Network.Peers.Count(p => ((PeerBToken)p).Inbound == this) + PeersHandshakeInbound.Count;
+    }
 
-      while (true)
+    internal void QueueSocketInbound(ISocketCommunication socketCommunication)
+    {
+      string iP = socketCommunication.GetIP();
+
+      int indexQueued = QueueInbound.FindIndex(s => s.GetIP().Equals(iP));
+
+      if (indexQueued < 0)
       {
-        ISocketCommunication socketCommunication = null;
+        if (QueueInbound.Count >= CountMaxConnections)
+          throw new ProtocolException("Inbound request rejected.");
 
-        try
-        {
-          socketCommunication = await Network.Communication.AcceptSocketCommunicationInbound();
-
-          string iP = socketCommunication.GetIP();
-
-          lock (Network.LOCK_Peers)
-          {
-            if (Network.Peers.Concat(PeersHandshakeInbound).Any(p => p.GetIP().Equals(iP)))
-              throw new ProtocolException("Inbound request rejected.");
-
-            int indexQueued = QueueInbound.FindIndex(s => s.GetIP().Equals(iP));
-
-            if (indexQueued < 0)
-            {
-              if (QueueInbound.Count >= CountMaxConnections)
-                throw new ProtocolException("Inbound request rejected.");
-
-              QueueInbound.Add(socketCommunication);
-            }
-            else
-            {
-              QueueInbound[indexQueued].Dispose();
-              QueueInbound[indexQueued] = socketCommunication;
-            }
-          }
-
-          AdmitPeersInbound();
-
-          int secondsWait;
-
-          lock (Network.LOCK_Peers)
-          {
-            int indexQueue = QueueInbound.IndexOf(socketCommunication);
-
-            if (indexQueue < 0)
-              continue;
-
-            secondsWait = GetSecondsWaitQueueInbound(indexQueue);
-          }
-
-          QueueWaitMessage.SendQueueWait(socketCommunication, Network.ConfigurationNetwork.MagicBytes, secondsWait);
-        }
-        catch
-        {
-          socketCommunication?.Dispose();
-        }
+        QueueInbound.Add(socketCommunication);
+      }
+      else
+      {
+        QueueInbound[indexQueued].Dispose();
+        QueueInbound[indexQueued] = socketCommunication;
       }
     }
 
-    async Task StartAdmitterInbound()
+    internal void AdmitSocketInbound(ISocketCommunication socketCommunication)
+    {
+      AdmitPeersInbound();
+
+      int secondsWait;
+
+      lock (Network.LOCK_Peers)
+      {
+        int indexQueue = QueueInbound.IndexOf(socketCommunication);
+
+        if (indexQueue < 0)
+          return;
+
+        secondsWait = GetSecondsWaitQueueInbound(indexQueue);
+      }
+
+      QueueWaitMessage.SendQueueWait(socketCommunication, Network.ConfigurationNetwork.MagicBytes, secondsWait);
+    }
+
+    internal async Task StartAdmitterInbound()
     {
       while (!Network.CancellationStop.IsCancellationRequested)
       {
@@ -128,7 +108,7 @@ internal partial class NetworkBToken : Network
           if (QueueInbound.Count == 0)
             return;
 
-          if (Network.Peers.Count(p => p.Connection == Peer.ConnectionType.INBOUND) + PeersHandshakeInbound.Count >= CountMaxConnections)
+          if (CountPeers() >= CountMaxConnections)
           {
             List<Peer> peersEvictable = GetPeersInboundUnprotected()
               .Where(p => DateTime.UtcNow - p.TimeConnected >= TimeSpan.FromSeconds(SECONDS_GRACE_EVICTION))
@@ -144,6 +124,7 @@ internal partial class NetworkBToken : Network
           }
 
           peer = Network.CreatePeer(QueueInbound[0], Peer.ConnectionType.INBOUND);
+          ((PeerBToken)peer).Inbound = this;
           QueueInbound.RemoveAt(0);
           PeersHandshakeInbound.Add(peer);
         }
@@ -170,7 +151,7 @@ internal partial class NetworkBToken : Network
 
     List<Peer> GetPeersInboundUnprotected()
     {
-      List<Peer> peersCandidate = Network.Peers.Where(p => p.Connection == Peer.ConnectionType.INBOUND).ToList();
+      List<Peer> peersCandidate = Network.Peers.Where(p => ((PeerBToken)p).Inbound == this).ToList();
 
       List<Peer> peersBlockDelivered = peersCandidate
         .Where(p => ((BlockMessage)p.MessagesByCommand[BlockMessage.Command]).TimeDeliveredLast > DateTime.MinValue)

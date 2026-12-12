@@ -134,38 +134,14 @@ internal abstract partial class Network
       return;
 
     lock (LOCK_Peers)
-    {
-      if (ConfigurationNetwork.IsClient)
-      {
-        if (!IsBlockMinedOwn(block))
-          return;
-
-        HashesOwn.Add(block.Header.Hash);
-      }
-
       foreach (Peer peer in Peers)
         HeadersMessage.SendHeaders(peer, new List<byte[]> { block.Header.Serialize() });
-    }
-  }
-
-  protected virtual bool IsBlockMinedOwn(Block block)
-  {
-    return false;
   }
 
   protected virtual void RemovePeer(Peer peer)
   {
     lock (LOCK_Peers)
       Peers.Remove(peer);
-  }
-
-  protected bool IsItemServable(byte[] hash)
-  {
-    if (!ConfigurationNetwork.IsClient)
-      return true;
-
-    lock (LOCK_Peers)
-      return HashesOwn.Contains(hash);
   }
 
   async Task StartPeerConnectorOutbound()

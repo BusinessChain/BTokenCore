@@ -16,6 +16,5 @@ internal partial class Network
     internal string[] SeedAddresses = [];
     internal int CountMaxOutboundConnections = 8;
     internal bool EnableRelay;
-    internal bool IsClient;
   }
 }

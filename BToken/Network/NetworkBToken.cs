@@ -6,8 +6,9 @@ internal partial class NetworkBToken : Network
 {
   BlockchainBToken BlockchainBToken;
 
-  const string ID_CLIENT = "client";
+  const string ID_INBOUND = "inbound";
   ILiteCollection<BsonDocument> SettingsStored;
+  bool IsInboundAllowed;
 
   const int COUNT_SLOTS = 8;
   const int SECONDS_SLOT = 5;
@@ -27,7 +28,7 @@ internal partial class NetworkBToken : Network
   List<(byte[] hash, List<(string iPPeer, int length)> parts)> BlocksRejected = new();
   List<(byte[] hash, List<string> iPsPeers)> BlocksServed = new();
 
-  ModuleInbound Inbound;
+  List<ModuleInbound> Inbounds = new();
 
   object LOCK_DownloadsTX = new();
   Dictionary<byte[], DownloadTX> DownloadsTX = new(new EqualityComparerByteArray());
@@ -68,7 +69,8 @@ internal partial class NetworkBToken : Network
     BlockchainBToken blockchain,
     ICommunication communication,
     int port,
-    string[] seedAddresses)
+    string[] seedAddresses,
+    bool isInboundAllowed)
     : base(
       blockchain,
       communication,
@@ -87,44 +89,107 @@ internal partial class NetworkBToken : Network
     BlockchainBToken.OnItemsWantedChanged += ReceiveItemsWanted;
 
     SettingsStored = Node.OpenDatabase("BTokenSettings").GetCollection<BsonDocument>("settingsNetwork");
-    ConfigurationNetwork.IsClient = GetIsClientStored() ?? OperatingSystem.IsAndroid();
+    IsInboundAllowed = isInboundAllowed;
   }
 
   internal override void Start()
   {
-    if (!ConfigurationNetwork.IsClient)
-      Inbound = new ModuleInbound(this);
+    (bool isEnabled, int countBoxes) = GetSettingsInboundNextStart();
+
+    if (isEnabled)
+      for (int i = 0; i < countBoxes; i++)
+        Inbounds.Add(new ModuleInbound(this));
 
     base.Start();
 
-    Inbound?.Start();
+    if (Inbounds.Count > 0)
+      StartPeerConnectorInbound();
+
+    foreach (ModuleInbound inbound in Inbounds)
+      inbound.StartAdmitterInbound();
+  }
+
+  async Task StartPeerConnectorInbound()
+  {
+    Communication.StartListenerCommunicationInbound(ConfigurationNetwork.Port);
+
+    while (true)
+    {
+      ISocketCommunication socketCommunication = null;
+
+      try
+      {
+        socketCommunication = await Communication.AcceptSocketCommunicationInbound();
+
+        string iP = socketCommunication.GetIP();
+
+        ModuleInbound inbound;
+
+        lock (LOCK_Peers)
+        {
+          if (Peers.Concat(Inbounds.SelectMany(i => i.PeersHandshakeInbound)).Any(p => p.GetIP().Equals(iP)))
+            throw new ProtocolException("Inbound request rejected.");
+
+          inbound = Inbounds.Find(i => i.QueueInbound.Any(s => s.GetIP().Equals(iP)))
+            ?? Inbounds.MinBy(i => i.CountPeers() + i.QueueInbound.Count);
+
+          inbound.QueueSocketInbound(socketCommunication);
+        }
+
+        inbound.AdmitSocketInbound(socketCommunication);
+      }
+      catch
+      {
+        socketCommunication?.Dispose();
+      }
+    }
   }
 
   internal Dictionary<string, object> GetSnapshotInbound()
   {
-    return Inbound?.GetSnapshotState();
+    if (Inbounds.Count == 0)
+      return null;
+
+    Dictionary<string, object> snapshotInbound = Inbounds[0].GetSnapshotState();
+    snapshotInbound["countBoxes"] = Inbounds.Count;
+
+    return snapshotInbound;
   }
 
-  bool? GetIsClientStored()
+  (bool isEnabled, int countBoxes) GetSettingsInboundNextStart()
   {
-    return SettingsStored.FindById(ID_CLIENT)?["isClient"].AsBoolean;
+    BsonDocument settingsInbound = SettingsStored.FindById(ID_INBOUND);
+
+    if (settingsInbound == null)
+      return (IsInboundAllowed, 1);
+
+    return (IsInboundAllowed && settingsInbound["isEnabled"].AsBoolean, settingsInbound["countBoxes"].AsInt32);
   }
 
-  internal void SetClientNextStart(bool isClient)
+  internal void SetInboundNextStart(bool isEnabled, int countBoxes)
   {
+    if (countBoxes < 1)
+      throw new ArgumentException($"The number of inbound boxes {countBoxes} is below 1.", nameof(countBoxes));
+
     SettingsStored.Upsert(new BsonDocument
     {
-      ["_id"] = ID_CLIENT,
-      ["isClient"] = isClient
+      ["_id"] = ID_INBOUND,
+      ["isEnabled"] = isEnabled,
+      ["countBoxes"] = countBoxes
     });
   }
 
-  internal Dictionary<string, object> GetSnapshotClient()
+  internal Dictionary<string, object> GetSnapshotSettingsInbound()
   {
+    (bool isEnabledNextStart, int countBoxesNextStart) = GetSettingsInboundNextStart();
+
     return new Dictionary<string, object>
     {
-      ["isClient"] = ConfigurationNetwork.IsClient,
-      ["isClientNextStart"] = GetIsClientStored() ?? ConfigurationNetwork.IsClient,
+      ["isInboundAllowed"] = IsInboundAllowed,
+      ["isEnabled"] = Inbounds.Count > 0,
+      ["isEnabledNextStart"] = isEnabledNextStart,
+      ["countBoxes"] = Inbounds.Count,
+      ["countBoxesNextStart"] = countBoxesNextStart,
       ["feePerByteEstimate"] = GetFeePerByteEstimate()
     };
   }
@@ -159,12 +224,6 @@ internal partial class NetworkBToken : Network
       HashesOwn.Add(tX.Hash);
 
     QueueTXForRelay(tX);
-  }
-
-  protected override bool IsBlockMinedOwn(Block block)
-  {
-    return block.TXs.Count > 0
-      && block.TXs[0].TXOutputs.OfType<TXOutputP2PKH>().Any(o => BlockchainBToken.MinerBToken.IDsAccountCoinbase.Contains(o.IDAccount));
   }
 
   void QueueTXForRelay(TX tX)

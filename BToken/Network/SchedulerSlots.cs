@@ -2,7 +2,7 @@ namespace BTokenCore;
 
 internal partial class NetworkBToken : Network
 {
-  class SchedulerSlots
+  protected class SchedulerSlots
   {
     internal class Slot
     {

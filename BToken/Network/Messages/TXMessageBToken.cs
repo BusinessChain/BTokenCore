@@ -32,8 +32,7 @@ internal partial class NetworkBToken : Network
 
         TimeDeliveredLast = DateTime.UtcNow;
 
-        if (!peer.Network.ConfigurationNetwork.IsClient)
-          ((NetworkBToken)peer.Network).QueueTXForRelay(tX);
+        ((NetworkBToken)peer.Network).QueueTXForRelay(tX);
       }
       catch (ProtocolException)
       { }

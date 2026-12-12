@@ -46,8 +46,7 @@ internal partial class NetworkBToken : Network
 
       bool isBlockNewestServable = blockNewest != null && indexStart >= 0 && indexStart < blockNewest.Length;
 
-      if (inventory.Type == Inventory.InventoryType.MSG_BLOCK && !network.IsItemServable(inventory.Hash)
-        || peer.Connection == Peer.ConnectionType.OUTBOUND && !isBlockNewestServable)
+      if (peer.Connection == Peer.ConnectionType.OUTBOUND && !isBlockNewestServable)
       {
         DOSMonitor.Decrement(1);
         await SendInventories(peer, NotFoundMessage.Command, [inventory]);
@@ -69,10 +68,12 @@ internal partial class NetworkBToken : Network
         return;
       }
 
+      ModuleInbound inbound = ((PeerBToken)peer).Inbound;
+
       SchedulerSlots scheduler = inventory.Type switch
       {
-        Inventory.InventoryType.MSG_SEGMENT_SWEEP => network.Inbound.SchedulerSegments,
-        Inventory.InventoryType.MSG_BLOCK or Inventory.InventoryType.MSG_BLOCKS_COMPACT => network.Inbound.SchedulerBlocks,
+        Inventory.InventoryType.MSG_SEGMENT_SWEEP => inbound.SchedulerSegments,
+        Inventory.InventoryType.MSG_BLOCK or Inventory.InventoryType.MSG_BLOCKS_COMPACT => inbound.SchedulerBlocks,
         _ => throw new ProtocolException($"{Command} message requests inventory type {inventory.Type}, which is not sent in parts.")
       };
 

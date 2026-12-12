@@ -127,8 +127,10 @@ public partial class Node
             result = await GetBalanceAccount(ReadIDAccount(parameters, "address")).ConfigureAwait(false);
             break;
 
-          case "setClient":
-            Node.NetworkBToken.SetClientNextStart(ReadBool(parameters, "isClient"));
+          case "setInbound":
+            Node.NetworkBToken.SetInboundNextStart(
+              ReadBool(parameters, "isEnabled"),
+              ReadInt32(parameters, "countBoxes"));
             break;
 
           case "getSnapshotState":
@@ -287,7 +289,7 @@ public partial class Node
           ["Bitcoin"] = Node.NetworkBitcoin.GetSnapshotState(),
           ["BToken"] = Node.NetworkBToken.GetSnapshotState()
         },
-        ["clientBToken"] = Node.NetworkBToken.GetSnapshotClient(),
+        ["settingsInboundBToken"] = Node.NetworkBToken.GetSnapshotSettingsInbound(),
         ["inboundBToken"] = Node.NetworkBToken.GetSnapshotInbound(),
         ["blocksDelivered"] = new Dictionary<string, object>
         {
