@@ -26,6 +26,7 @@ internal partial class BlockchainBToken : Blockchain
     long FeeAnchor;
     Dictionary<byte[], long> BalancesRevenue;
     string KeyPublicExtended;
+    byte[] IDAccountMain;
     uint IndexDerivationNext;
     string ReasonIdle;
     string ReasonStop;
@@ -70,6 +71,7 @@ internal partial class BlockchainBToken : Blockchain
       if (SettingsStored.FindById(ID_KEY_PUBLIC_EXTENDED) is BsonDocument documentKey)
       {
         KeyPublicExtended = documentKey[ID_KEY_PUBLIC_EXTENDED].AsString;
+        IDAccountMain = Crypto.ComputeHash160(Crypto.DecodeKeyPublicExtended(KeyPublicExtended).keyPublic);
         IndexDerivationNext = (uint)documentKey[NAME_FIELD_INDEX_DERIVATION_NEXT].AsInt64;
         IDsAccountCoinbase.UnionWith(documentKey[NAME_FIELD_IDS_ACCOUNT].AsArray.Select(iDAccount => iDAccount.AsBinary));
       }
@@ -99,14 +101,14 @@ internal partial class BlockchainBToken : Blockchain
       int height = block.Header.Height;
 
       HashSet<byte[]> iDsAccountDebited = new(
-        block.TXs.Skip(1).Cast<TXBToken>().Select(t => t.IDAccountSource).Where(IDsAccountCoinbase.Contains),
+        block.TXs.Skip(1).Cast<TXBToken>().Select(t => t.IDAccountSource).Where(IsAccountTracked),
         new EqualityComparerByteArray());
 
       SetHeightSpent(CreditsStored.Find(Query.EQ(NAME_FIELD_HEIGHT_SPENT, 0)).Where(c => iDsAccountDebited.Contains(c[NAME_FIELD_ID_ACCOUNT].AsBinary)), height);
 
       foreach (TXBToken tX in block.TXs.Cast<TXBToken>())
         for (int i = 0; i < tX.TXOutputs.Count; i++)
-          if (tX.TXOutputs[i] is TXOutputP2PKH tXOutput && tXOutput.Value > 0 && IDsAccountCoinbase.Contains(tXOutput.IDAccount))
+          if (tX.TXOutputs[i] is TXOutputP2PKH tXOutput && tXOutput.Value > 0 && IsAccountTracked(tXOutput.IDAccount))
             CreditsStored.Insert(new BsonDocument
             {
               [NAME_FIELD_HASH_TX] = tX.Hash,
@@ -119,6 +121,11 @@ internal partial class BlockchainBToken : Blockchain
             });
 
       CreditsStored.DeleteMany(Query.Between(NAME_FIELD_HEIGHT_SPENT, 1, height - COUNT_MAX_BLOCKS_STORED));
+    }
+
+    bool IsAccountTracked(byte[] iDAccount)
+    {
+      return IDsAccountCoinbase.Contains(iDAccount) || IDAccountMain?.IsAllBytesEqual(iDAccount) == true;
     }
 
     void RollBackCredits(Block block)
@@ -203,18 +210,24 @@ internal partial class BlockchainBToken : Blockchain
         {
           ["address"] = balance.Key.BinaryToBase58Check(),
           ["balance"] = balance.Value,
-          ["credits"] = creditsUnspent
-            .Where(c => c[NAME_FIELD_ID_ACCOUNT].AsBinary.IsAllBytesEqual(balance.Key))
-            .Select(c => new Dictionary<string, object>
-            {
-              ["hashTX"] = c[NAME_FIELD_HASH_TX].AsBinary.ToHexString(),
-              ["index"] = c[NAME_FIELD_INDEX].AsInt32,
-              ["hashBlock"] = c[NAME_FIELD_HASH_BLOCK].AsBinary.ToHexString(),
-              ["value"] = c[NAME_FIELD_VALUE].AsInt64
-            })
-            .ToList()
-        }).ToList()
+          ["credits"] = GetCredits(creditsUnspent, balance.Key)
+        }).ToList(),
+        ["creditsMain"] = IDAccountMain == null ? null : GetCredits(creditsUnspent, IDAccountMain)
       };
+    }
+
+    static List<Dictionary<string, object>> GetCredits(List<BsonDocument> credits, byte[] iDAccount)
+    {
+      return credits
+        .Where(c => c[NAME_FIELD_ID_ACCOUNT].AsBinary.IsAllBytesEqual(iDAccount))
+        .Select(c => new Dictionary<string, object>
+        {
+          ["hashTX"] = c[NAME_FIELD_HASH_TX].AsBinary.ToHexString(),
+          ["index"] = c[NAME_FIELD_INDEX].AsInt32,
+          ["hashBlock"] = c[NAME_FIELD_HASH_BLOCK].AsBinary.ToHexString(),
+          ["value"] = c[NAME_FIELD_VALUE].AsInt64
+        })
+        .ToList();
     }
 
     internal void PruneBlocksMinedAwaitingAnchor(int heightParent)
@@ -237,7 +250,7 @@ internal partial class BlockchainBToken : Blockchain
       {
         try
         {
-          Crypto.DecodeKeyPublicExtended(keyPublicExtended);
+          IDAccountMain = Crypto.ComputeHash160(Crypto.DecodeKeyPublicExtended(keyPublicExtended).keyPublic);
         }
         catch (FormatException exception)
         {
