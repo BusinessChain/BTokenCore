@@ -15,7 +15,8 @@ public abstract partial class Header
       ["nonce"] = Nonce,
       ["height"] = Height,
       ["anchors"] = Anchors.Select(a => a.GetSnapshotState()).ToList(),
-      ["anchorsWinner"] = AnchorsWinner.Values.Select(a => a.GetSnapshotState()).ToList()
+      ["anchorsWinner"] = AnchorsWinner.Values.Select(a => a.GetSnapshotState()).ToList(),
+      ["settlements"] = Settlements.Select(s => s.GetSnapshotState()).ToList()
     };
 
     if (HeaderParent != null)

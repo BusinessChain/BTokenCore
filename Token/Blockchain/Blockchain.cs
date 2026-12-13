@@ -9,6 +9,7 @@ internal abstract partial class Blockchain
   internal const string NAME_FIELD_BLOCK_BYTES = "blockBytes";
   internal const string NAME_FIELD_HEIGHT = "height";
   const string NAME_FIELD_TXS_WALLET = "tXsWallet";
+  const string NAME_FIELD_SETTLEMENTS = "settlements";
   internal const int SECONDS_DELAY_REQUEST_HEDGED = 5;
   internal const int BITCOIN_REORG_MARGIN = 6;
 
@@ -127,6 +128,12 @@ internal abstract partial class Blockchain
 
     ParserToken.DrawAnchorsWinner(block.Header, ParserToken.ParseAnchors(block.Buffer, ref startIndex), CountLevelsBelowRoot);
 
+    if (documentBlock.TryGetValue(NAME_FIELD_SETTLEMENTS, out BsonValue settlements))
+    {
+      int indexSettlements = 0;
+      block.Header.Settlements = ParserToken.ParseSettlements(settlements.AsBinary, ref indexSettlements);
+    }
+
     if (!documentBlock.TryGetValue(NAME_FIELD_TXS_WALLET, out BsonValue tXsWallet))
       return;
 
@@ -143,13 +150,16 @@ internal abstract partial class Blockchain
     }
   }
 
-  protected BsonDocument CreateDocumentBlockCompact(Header header, IEnumerable<TXOutputTokenAnchor> anchors, List<TX> tXsWallet)
+  protected BsonDocument CreateDocumentBlockCompact(Header header, IEnumerable<TXOutputTokenAnchor> anchors, List<TXOutputSettlement> settlements, List<TX> tXsWallet)
   {
     BsonDocument documentBlock = new()
     {
       [NAME_FIELD_ID] = header.Height,
       [NAME_FIELD_BLOCK_BYTES] = (byte[])[.. header.Serialize(), .. ParserToken.SerializeAnchors(anchors)]
     };
+
+    if (settlements.Count > 0)
+      documentBlock[NAME_FIELD_SETTLEMENTS] = ParserToken.SerializeSettlements(settlements);
 
     if (tXsWallet.Count > 0)
       documentBlock[NAME_FIELD_TXS_WALLET] = (byte[])[.. VarInt.GetBytes(tXsWallet.Count), .. tXsWallet.SelectMany(t => t.TXRaw)];
@@ -342,6 +352,7 @@ internal abstract partial class Blockchain
     while (ChainRoot.BlocksQueued.Remove(ChainRoot.HeaderTipBlockchain.Height + 1, out Block block))
     {
       List<TXOutputTokenAnchor> anchors = ParserToken.EnumerateAnchorsEligible(block.TXs, block.Header.Height).ToList();
+      List<TXOutputSettlement> settlements = ParserToken.EnumerateSettlements(block.TXs);
 
       try
       {
@@ -353,7 +364,7 @@ internal abstract partial class Blockchain
 
           ChainRoot.HeaderTipBlockchain = block.Header;
 
-          BlocksCompact.Upsert(CreateDocumentBlockCompact(block.Header, anchors, block.TXsWallet));
+          BlocksCompact.Upsert(CreateDocumentBlockCompact(block.Header, anchors, settlements, block.TXsWallet));
         });
       }
       catch (ProtocolException ex)
@@ -363,6 +374,7 @@ internal abstract partial class Blockchain
       }
 
       ParserToken.DrawAnchorsWinner(block.Header, anchors, CountLevelsBelowRoot);
+      block.Header.Settlements = settlements;
 
       OnBlockInserted.Announce(block);
     }
@@ -372,7 +384,7 @@ internal abstract partial class Blockchain
   {
     LiteDatabase.RunTransaction(() =>
     {
-      BlocksCompact.Upsert(CreateDocumentBlockCompact(header, anchors, []));
+      BlocksCompact.Upsert(CreateDocumentBlockCompact(header, anchors, [], []));
       ChainRoot.HeaderTipBlockchain = header;
     });
 

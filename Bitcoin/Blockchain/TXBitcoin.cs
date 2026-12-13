@@ -42,6 +42,16 @@ internal partial class BlockchainBitcoin : Blockchain
       Hash = Crypto.ComputeHash256(buffer.AsSpan(indexTxStart, index - indexTxStart));
     }
 
+    protected override TXOutput ParseScript(byte[] buffer, int indexScript, int lengthScript)
+    {
+      if (lengthScript == TXOutputSettlement.LENGTH_SCRIPT_SETTLEMENT &&
+        (TXOutputSettlement.PREFIX_RESERVATION.IsAllBytesEqual(buffer, indexScript) ||
+        TXOutputSettlement.PREFIX_PAYMENT.IsAllBytesEqual(buffer, indexScript)))
+        return new TXOutputSettlement(buffer, ref indexScript);
+
+      return base.ParseScript(buffer, indexScript, lengthScript);
+    }
+
 
     internal void Serialize(Wallet wallet, List<byte[]> iDsAccountInput)
     {

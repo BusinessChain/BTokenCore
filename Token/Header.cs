@@ -16,6 +16,7 @@ public abstract partial class Header
   internal Header HeaderParent;
   internal List<TXOutputTokenAnchor> Anchors = new();
   internal Dictionary<byte[], TXOutputTokenAnchor> AnchorsWinner = new(new EqualityComparerByteArray());
+  internal List<TXOutputSettlement> Settlements = new();
 
   internal int Height;
   internal BigInteger WorkAccumulated;

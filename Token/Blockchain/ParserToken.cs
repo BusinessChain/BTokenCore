@@ -93,6 +93,82 @@ internal abstract partial class Blockchain
       return tXs.Where(t => t.LockTime == height - 1).SelectMany(t => t.TXOutputs.OfType<TXOutputTokenAnchor>());
     }
 
+    internal static byte[] SerializeSettlements(List<TXOutputSettlement> settlements)
+    {
+      List<byte> bytes = [.. VarInt.GetBytes(settlements.Count)];
+
+      foreach (TXOutputSettlement settlement in settlements)
+      {
+        settlement.Serialize();
+        bytes.AddRange(settlement.Script);
+
+        if (!settlement.IsPayment)
+          continue;
+
+        bytes.AddRange(VarInt.GetBytes(settlement.OutputsPaid.Count));
+
+        foreach (TXOutputP2PKH outputPaid in settlement.OutputsPaid)
+        {
+          bytes.AddRange(BitConverter.GetBytes(outputPaid.Value));
+          bytes.AddRange(outputPaid.IDAccount);
+        }
+      }
+
+      return bytes.ToArray();
+    }
+
+    internal static List<TXOutputSettlement> ParseSettlements(byte[] buffer, ref int index)
+    {
+      int countSettlements = VarInt.GetInt(buffer, ref index);
+      List<TXOutputSettlement> settlements = new();
+
+      for (int i = 0; i < countSettlements; i++)
+      {
+        TXOutputSettlement settlement = new(buffer, ref index);
+
+        if (settlement.IsPayment)
+        {
+          int countOutputsPaid = VarInt.GetInt(buffer, ref index);
+
+          for (int j = 0; j < countOutputsPaid; j++)
+          {
+            long value = buffer.Read<long>(ref index);
+            settlement.OutputsPaid.Add(new(value, buffer.ReadBytes(ref index, Crypto.LENGTH_HASH160)));
+          }
+        }
+
+        settlements.Add(settlement);
+      }
+
+      return settlements;
+    }
+
+    internal static List<TXOutputSettlement> EnumerateSettlements(List<TX> tXs)
+    {
+      List<TXOutputSettlement> settlements = new();
+
+      foreach (TX tX in tXs)
+      {
+        bool isPaymentFound = false;
+
+        foreach (TXOutputSettlement settlement in tX.TXOutputs.OfType<TXOutputSettlement>())
+        {
+          if (settlement.IsPayment)
+          {
+            if (isPaymentFound)
+              continue;
+
+            isPaymentFound = true;
+            settlement.OutputsPaid = tX.TXOutputs.OfType<TXOutputP2PKH>().ToList();
+          }
+
+          settlements.Add(settlement);
+        }
+      }
+
+      return settlements;
+    }
+
     internal static byte[] ComputeHashAnchors(IEnumerable<TXOutputTokenAnchor> anchors)
     {
       return SHA256.HashData(anchors.SelectMany(a => a.IDToken.Concat(a.HashBlockReferenced).Concat(a.HashBlockPreviousReferenced)).ToArray());
