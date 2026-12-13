@@ -38,14 +38,22 @@ internal partial class BlockchainBToken : Blockchain
             .ToEnumerable();
         }
 
-        internal void Write(T record)
+        void RecordUndo(byte[] iD)
         {
-          byte[] iD = GetID(record);
-
           if (!Undo.ContainsKey(iD))
             Undo.Add(iD, Stored.FindById(iD) ?? CreateAbsent(iD));
+        }
 
+        internal void Write(T record)
+        {
+          RecordUndo(GetID(record));
           Stored.Upsert(record);
+        }
+
+        internal void Delete(byte[] iD)
+        {
+          RecordUndo(iD);
+          Stored.Delete(iD);
         }
 
         internal void Create(T record)

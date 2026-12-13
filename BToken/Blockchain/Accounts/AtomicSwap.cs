@@ -7,7 +7,7 @@ internal partial class BlockchainBToken : Blockchain
 {
   internal class AtomicSwap
   {
-    internal const int LENGTH_ATOMIC_SWAP = 88;
+    internal const int LENGTH_ATOMIC_SWAP = 112;
 
     [BsonId]
     internal byte[] ID;
@@ -32,6 +32,12 @@ internal partial class BlockchainBToken : Blockchain
 
     [BsonField]
     internal int DeadlinePayment;
+
+    [BsonField]
+    internal byte[] IDAccountReceive;
+
+    [BsonField]
+    internal int HeightReservation;
 
 
     internal AtomicSwap() { }

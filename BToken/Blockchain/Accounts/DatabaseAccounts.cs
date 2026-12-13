@@ -238,9 +238,11 @@ internal partial class BlockchainBToken : Blockchain
 
         foreach (TXOutput tXOutput in tX.TXOutputs)
           if (tXOutput is TXOutputP2PKH tXOutputP2PKH && tXOutputP2PKH.Value > 0 && isSegmentApplied(GetIndexSegment(tXOutputP2PKH.IDAccount)))
-            ChangeBalance(tXOutputP2PKH.IDAccount, height, tXOutputP2PKH.Value);
+            ChangeBalance(tXOutputP2PKH.IDAccount, height, tXOutputP2PKH.Value, isLimitChecked: true);
           else if (tXOutput is TXOutputAtomicSwap tXOutputAtomicSwap && isSegmentApplied(GetIndexSegment(tXOutputAtomicSwap.IDAtomicSwap)))
             CreateAtomicSwap(tXOutputAtomicSwap);
+          else if (tXOutput is TXOutputNote tXOutputNote)
+            ApplyNote(tXOutputNote, height, isSegmentApplied);
 
         if (i > 0 && isSegmentApplied(GetIndexSegment(tX.IDAccountSource)))
         {
@@ -285,9 +287,9 @@ internal partial class BlockchainBToken : Blockchain
       SetBlockAppliedLast(height - 1, header.HashPrevious);
     }
 
-    void CountRecordCreated(byte[] iD, int indexSegment)
+    void CountRecordCreated(byte[] iD, int indexSegment, bool isLimitChecked)
     {
-      if (CountsAccountsPerSegment[indexSegment] + 1 > CountAccountsMax)
+      if (isLimitChecked && CountsAccountsPerSegment[indexSegment] + 1 > CountAccountsMax)
         throw new ProtocolException($"Record {iD.ToHexString()} exceeds the limit of {CountAccountsMax} accounts in segment {indexSegment}.");
 
       CountsAccountsPerSegment[indexSegment] += 1;
@@ -297,19 +299,35 @@ internal partial class BlockchainBToken : Blockchain
     {
       int indexSegment = GetIndexSegment(tXOutputAtomicSwap.IDAtomicSwap);
 
-      CountRecordCreated(tXOutputAtomicSwap.IDAtomicSwap, indexSegment);
+      CountRecordCreated(tXOutputAtomicSwap.IDAtomicSwap, indexSegment, isLimitChecked: true);
 
       GetSegmentWritable(indexSegment).CreateAtomicSwap(tXOutputAtomicSwap);
     }
 
-    void ChangeBalance(byte[] iDAccount, int height, long valueChange)
+    void ApplyNote(TXOutputNote tXOutputNote, int height, Func<int, bool> isSegmentApplied)
+    {
+      int indexSegment = GetIndexSegment(tXOutputNote.IDAtomicSwap);
+
+      if (isSegmentApplied(indexSegment))
+      {
+        GetSegmentWritable(indexSegment).ApplyNote(tXOutputNote, height);
+
+        if (tXOutputNote.IsCredit())
+          CountsAccountsPerSegment[indexSegment] -= 1;
+      }
+
+      if (tXOutputNote.IsCredit() && isSegmentApplied(GetIndexSegment(tXOutputNote.IDAccount)))
+        ChangeBalance(tXOutputNote.IDAccount, height, tXOutputNote.Amount, isLimitChecked: false);
+    }
+
+    void ChangeBalance(byte[] iDAccount, int height, long valueChange, bool isLimitChecked)
     {
       int indexSegment = GetIndexSegment(iDAccount);
       Account account = Segments[indexSegment].LoadAccount(iDAccount, height);
 
       if (account == null)
       {
-        CountRecordCreated(iDAccount, indexSegment);
+        CountRecordCreated(iDAccount, indexSegment, isLimitChecked);
 
         account = new()
         {
