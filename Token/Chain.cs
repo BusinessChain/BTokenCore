@@ -298,7 +298,7 @@ internal partial class Blockchain
 
     internal List<byte[]> GetLocator()
     {
-      Header header = HeaderTip;
+      Header header = HeaderTip.HeaderPrevious ?? HeaderTip;
       List<byte[]> locator = new();
       int depth = 0;
       int nextLocationDepth = 0;
