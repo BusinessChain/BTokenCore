@@ -5,7 +5,7 @@ namespace BTokenCore;
 
 internal abstract partial class Blockchain
 {
-  internal abstract class Anchorer
+  internal abstract partial class Anchorer
   {
     protected Blockchain Blockchain;
     internal Wallet Wallet;
@@ -34,27 +34,6 @@ internal abstract partial class Blockchain
     internal abstract long GetCostAnchor(long feeAnchor);
 
     internal abstract long GetFunds();
-
-    internal virtual Dictionary<string, object> GetSnapshotState()
-    {
-      return new Dictionary<string, object>
-      {
-        ["funds"] = GetFunds(),
-        ["addressFunding"] = Wallet.AddressAccountReceiving,
-        ["anchors"] = AnchorsStored.FindAll().Select(documentAnchor =>
-        {
-          TX anchor = ParseAnchor(documentAnchor);
-          int heightConfirmed = documentAnchor[NAME_FIELD_HEIGHT_CONFIRMED].AsInt32;
-
-          Dictionary<string, object> snapshotAnchor = anchor.GetSnapshotState();
-          snapshotAnchor["heightConfirmed"] = heightConfirmed;
-          snapshotAnchor["isSent"] = !IsAnchorQueued(anchor);
-          snapshotAnchor["isMissed"] = heightConfirmed == 0 ? IsAnchorMissed(anchor) : heightConfirmed != anchor.LockTime + 1;
-
-          return snapshotAnchor;
-        }).ToList()
-      };
-    }
 
     internal abstract long GetFeeAnchorMin();
 
@@ -98,7 +77,7 @@ internal abstract partial class Blockchain
         {
           AnchorsStored.Delete(documentAnchor[NAME_FIELD_ID]);
           TryRemoveAnchorQueued(anchor);
-          Blockchain.Transitions.Add(Blockchain.NameToken, RecordTransitions.KIND_ANCHOR_DELETED, [anchor.Hash]);
+          Blockchain.AnnounceTransition(KIND_ANCHOR_DELETED, [anchor.Hash]);
 
           Console.WriteLine($"Anchor TX {documentAnchor[NAME_FIELD_ID].AsBinary.ToHexString()} evicted by a conflicting TX at {Blockchain.NameToken} height {height}.");
         }
@@ -115,7 +94,7 @@ internal abstract partial class Blockchain
       {
         documentAnchor[NAME_FIELD_HEIGHT_CONFIRMED] = 0;
         AnchorsStored.Update(documentAnchor);
-        Blockchain.Transitions.Add(Blockchain.NameToken, RecordTransitions.KIND_ANCHOR_CONFIRMATION_LOST, [documentAnchor[NAME_FIELD_ID].AsBinary]);
+        Blockchain.AnnounceTransition(KIND_ANCHOR_CONFIRMATION_LOST, [documentAnchor[NAME_FIELD_ID].AsBinary]);
       }
     }
 
@@ -156,7 +135,7 @@ internal abstract partial class Blockchain
         {
           AnchorsStored.Delete(anchor.Hash);
           TryRemoveAnchorQueued(anchor);
-          Blockchain.Transitions.Add(Blockchain.NameToken, RecordTransitions.KIND_ANCHOR_DELETED, [anchor.Hash]);
+          Blockchain.AnnounceTransition(KIND_ANCHOR_DELETED, [anchor.Hash]);
         }
     }
 

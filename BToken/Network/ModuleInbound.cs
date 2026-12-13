@@ -2,7 +2,7 @@ namespace BTokenCore;
 
 internal partial class NetworkBToken : Network
 {
-  protected class ModuleInbound
+  protected partial class ModuleInbound
   {
     const int COUNT_PEERS_PROTECTED_PER_CRITERION = 4;
     const int SECONDS_GRACE_EVICTION = 600;
@@ -25,22 +25,6 @@ internal partial class NetworkBToken : Network
       Network = network;
 
       network.BlockchainBToken.OnBlockRolledBack += SchedulerSegments.DropItemsRolledBack;
-    }
-
-    internal Dictionary<string, object> GetSnapshotState()
-    {
-      Dictionary<string, object> snapshotState;
-
-      lock (Network.LOCK_Peers)
-        snapshotState = new Dictionary<string, object>
-        {
-          ["queue"] = QueueInbound.Select(s => s.GetIP()).ToList()
-        };
-
-      snapshotState["slotsSegments"] = SchedulerSegments.GetIPsSlotsActive();
-      snapshotState["slotsBlocks"] = SchedulerBlocks.GetIPsSlotsActive();
-
-      return snapshotState;
     }
 
     internal int CountPeers()

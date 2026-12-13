@@ -1,7 +1,7 @@
 namespace BTokenCore;
 
 
-public class TXOutputP2PKH : TXOutput
+public partial class TXOutputP2PKH : TXOutput
 {
   internal const byte LENGTH_SCRIPT_P2PKH = 25;
   internal static byte[] PREFIX_P2PKH = [0x76, 0xA9, 0x14];
@@ -22,15 +22,5 @@ public class TXOutputP2PKH : TXOutput
     IDAccount = new byte[Crypto.LENGTH_HASH160];
 
     Array.Copy(buffer, indexScript + PREFIX_P2PKH.Length, IDAccount, 0, Crypto.LENGTH_HASH160);
-  }
-
-  internal override Dictionary<string, object> GetSnapshotState()
-  {
-    Dictionary<string, object> snapshotState = base.GetSnapshotState();
-
-    snapshotState["value"] = Value;
-    snapshotState["address"] = IDAccount.BinaryToBase58Check();
-
-    return snapshotState;
   }
 }

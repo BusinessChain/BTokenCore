@@ -1,6 +1,6 @@
 namespace BTokenCore;
 
-public abstract class TX
+public abstract partial class TX
 {
   internal byte[] Hash;
 
@@ -66,16 +66,5 @@ public abstract class TX
   internal long GetValueOutputs()
   {
     return TXOutputs.Sum(t => t.Value);
-  }
-
-  internal virtual Dictionary<string, object> GetSnapshotState()
-  {
-    return new Dictionary<string, object>
-    {
-      ["hash"] = Hash.ToHexString(),
-      ["fee"] = Fee,
-      ["lockTime"] = LockTime,
-      ["outputs"] = TXOutputs.Select(o => o.GetSnapshotState()).ToList()
-    };
   }
 }

@@ -3,7 +3,7 @@ namespace BTokenCore;
 
 internal partial class Network
 {
-  internal class DOSMonitor
+  internal partial class DOSMonitor
   {
     double Level;
     int MaxLevel;
@@ -46,11 +46,6 @@ internal partial class Network
     internal void Decrement(int amount)
     {
       Level = Math.Max(0, Level - amount);
-    }
-
-    internal Dictionary<string, object> GetSnapshotState()
-    {
-      return new() { ["level"] = GetLevelDrained(DateTime.UtcNow), ["levelMax"] = MaxLevel };
     }
 
     double GetLevelDrained(DateTime now)

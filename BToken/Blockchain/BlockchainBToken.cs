@@ -65,7 +65,7 @@ internal partial class BlockchainBToken : Blockchain
         return;
 
       TXPool.ReturnTXs(block);
-      Transitions.Add(NameToken, RecordTransitions.KIND_TXS_RETURNED, block.TXs.Skip(1).Select(t => t.Hash).ToList());
+      AnnounceTransition(KIND_TXS_RETURNED, block.TXs.Skip(1).Select(t => t.Hash).ToList());
     };
 
     blockchainParent.OnBlockInserted += HandleBlockParentInserted;
@@ -438,25 +438,6 @@ internal partial class BlockchainBToken : Blockchain
     Synchronizer.HandleTipUpdated();
   }
 
-  internal List<Dictionary<string, object>> GetSnapshotTXPool(int countTXs)
-  {
-    List<Dictionary<string, object>> snapshotsTX = new();
-
-    foreach (TXBToken tX in TXPool.GetTXsRanked().Take(countTXs))
-    {
-      Dictionary<string, object> snapshotTX = tX.GetSnapshotState();
-
-      string iPPeerRelaying = TXPool.TXsByHash[tX.Hash].iPPeerRelaying;
-
-      if (iPPeerRelaying != null)
-        snapshotTX["ipPeerRelaying"] = iPPeerRelaying;
-
-      snapshotsTX.Add(snapshotTX);
-    }
-
-    return snapshotsTX;
-  }
-
   internal override Block GetBlockStoredParsed(byte[] hash)
   {
     return BlocksAwaitingInsertion.FindBlockAwaitingAnchor(hash) ?? base.GetBlockStoredParsed(hash);
@@ -541,7 +522,7 @@ internal partial class BlockchainBToken : Blockchain
     if (!ChainRoot.TryGetHeaderPlaceholder(blockParent.Header, out Header headerPlaceholder, out Chain chain))
       return;
 
-    Transitions.Add(NameToken, RecordTransitions.KIND_BLOCK_ANCHOR_LOST, [headerPlaceholder.Hash, blockParent.Header.Hash]);
+    AnnounceTransition(KIND_BLOCK_ANCHOR_LOST, [headerPlaceholder.Hash, blockParent.Header.Hash]);
 
     RemoveHeader(chain, headerPlaceholder);
   }

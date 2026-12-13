@@ -2,7 +2,7 @@
 
 namespace BTokenCore;
 
-public abstract class Header
+public abstract partial class Header
 {
   internal byte[] Hash;
   internal uint Version;
@@ -68,11 +68,6 @@ public abstract class Header
     return HeaderParent != null && HeaderParent.HeaderNext == null;
   }
 
-  internal virtual uint GetUnixTimeSeconds()
-  {
-    return HeaderParent.GetUnixTimeSeconds();
-  }
-
   internal Header GetHeaderAncestor(int height)
   {
     Header header = this;
@@ -81,29 +76,6 @@ public abstract class Header
       header = header.HeaderPrevious;
 
     return header;
-  }
-
-  internal virtual Dictionary<string, object> GetSnapshotState()
-  {
-    Dictionary<string, object> snapshotState = new()
-    {
-      ["hash"] = Hash.ToHexString(),
-      ["version"] = Version,
-      ["hashPrevious"] = HashPrevious.ToHexString(),
-      ["merkleRoot"] = MerkleRoot.ToHexString(),
-      ["nonce"] = Nonce,
-      ["height"] = Height,
-      ["anchors"] = Anchors.Select(a => a.GetSnapshotState()).ToList(),
-      ["anchorsWinner"] = AnchorsWinner.Values.Select(a => a.GetSnapshotState()).ToList()
-    };
-
-    if (HeaderParent != null)
-    {
-      snapshotState["heightParent"] = HeaderParent.Height;
-      snapshotState["unixTimeSeconds"] = GetUnixTimeSeconds();
-    }
-
-    return snapshotState;
   }
 
   internal virtual void CopyTo(Header header) { }

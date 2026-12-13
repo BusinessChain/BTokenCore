@@ -25,8 +25,6 @@ internal partial class NetworkBToken : Network
   List<BlockchainBToken.ItemWanted> ItemsWanted = new();
   Dictionary<(Inventory.InventoryType type, Header header), ItemPartial> ItemsPartial = new();
   HashSet<string> IPsPeersProven = new();
-  List<(byte[] hash, List<(string iPPeer, int length)> parts)> BlocksRejected = new();
-  List<(byte[] hash, List<string> iPsPeers)> BlocksServed = new();
 
   List<ModuleInbound> Inbounds = new();
 
@@ -149,17 +147,6 @@ internal partial class NetworkBToken : Network
     }
   }
 
-  internal Dictionary<string, object> GetSnapshotInbound()
-  {
-    if (Inbounds.Count == 0)
-      return null;
-
-    Dictionary<string, object> snapshotInbound = Inbounds[0].GetSnapshotState();
-    snapshotInbound["countBoxes"] = Inbounds.Count;
-
-    return snapshotInbound;
-  }
-
   (bool isEnabled, int countBoxes) GetSettingsInboundNextStart()
   {
     BsonDocument settingsInbound = SettingsStored.FindById(ID_INBOUND);
@@ -181,38 +168,6 @@ internal partial class NetworkBToken : Network
       ["isEnabled"] = isEnabled,
       ["countBoxes"] = countBoxes
     });
-  }
-
-  internal Dictionary<string, object> GetSnapshotSettingsInbound()
-  {
-    (bool isEnabledNextStart, int countBoxesNextStart) = GetSettingsInboundNextStart();
-
-    return new Dictionary<string, object>
-    {
-      ["isInboundAllowed"] = IsInboundAllowed,
-      ["isEnabled"] = Inbounds.Count > 0,
-      ["isEnabledNextStart"] = isEnabledNextStart,
-      ["countBoxes"] = Inbounds.Count,
-      ["countBoxesNextStart"] = countBoxesNextStart,
-      ["feePerByteEstimate"] = GetFeePerByteEstimate()
-    };
-  }
-
-  double? GetFeePerByteEstimate()
-  {
-    List<double> feesReported;
-
-    lock (LOCK_Peers)
-      feesReported = Peers
-        .Select(p => ((PeerBToken)p).FeePerByteBlockNextReceived)
-        .OfType<double>()
-        .Order()
-        .ToList();
-
-    if (feesReported.Count == 0)
-      return null;
-
-    return (feesReported[(feesReported.Count - 1) / 2] + feesReported[feesReported.Count / 2]) / 2;
   }
 
   internal void SendTX(byte[] tXRaw)
@@ -349,37 +304,6 @@ internal partial class NetworkBToken : Network
 
       return (isItemValid, item.Finish(isItemValid.Value));
     }
-  }
-
-  void RecordBlock(Inventory.InventoryType type, bool isItemValid, ItemPartial item)
-  {
-    if (type != Inventory.InventoryType.MSG_BLOCK)
-      return;
-
-    AddRecord(isItemValid ? BlocksDelivered : BlocksRejected, (item.Header.Hash, item.GetParts()));
-  }
-
-  internal List<Dictionary<string, object>> GetSnapshotBlocksRejected()
-  {
-    return GetSnapshotBlocks(BlocksRejected);
-  }
-
-  void RecordBlockServed(byte[] hash, string iPPeer)
-  {
-    lock (BlocksServed)
-    {
-      (byte[] hash, List<string> iPsPeers) record = BlocksServed.Find(b => b.hash.IsAllBytesEqual(hash));
-
-      if (record.hash == null)
-        AddRecord(BlocksServed, (hash, [iPPeer]));
-      else
-        record.iPsPeers.Add(iPPeer);
-    }
-  }
-
-  internal List<Dictionary<string, object>> GetSnapshotBlocksServed()
-  {
-    return GetSnapshotSent(BlocksServed);
   }
 
   void DisconnectPeers(List<string> iPs)

@@ -11,8 +11,6 @@ internal abstract partial class Blockchain
   const string NAME_FIELD_TXS_WALLET = "tXsWallet";
   internal const int SECONDS_DELAY_REQUEST_HEDGED = 5;
   internal const int BITCOIN_REORG_MARGIN = 6;
-  const int COUNT_HEADERS_SNAPSHOT_MIN = 10;
-  const int COUNT_MAX_BLOCKS_REJECTED = 16;
 
   internal readonly string NameToken;
 
@@ -30,9 +28,7 @@ internal abstract partial class Blockchain
   protected ILiteCollection<BsonDocument> BlocksCompact;
 
   SemaphoreSlim SemaphoreBlockchain;
-  internal RecordTransitions Transitions;
 
-  List<byte[]> HashesBlockRejected = new();
 
   internal event Action<Block> OnBlockInserted;
   internal event Action<Block> OnBlockRolledBack;
@@ -40,6 +36,7 @@ internal abstract partial class Blockchain
   internal event Action<Block> OnBlockRolledBackInTransaction;
   internal event Action<Block> OnBlockLoaded;
   internal event Action OnUnlocking;
+  internal event Action<string, List<byte[]>> OnTransition;
 
 
   protected Blockchain(
@@ -60,10 +57,9 @@ internal abstract partial class Blockchain
       CountLevelsBelowRoot = blockchainParent.CountLevelsBelowRoot + 1;
 
     SemaphoreBlockchain = semaphoreBlockchain;
-    Transitions = blockchainParent?.Transitions ?? new();
 
-    OnBlockRolledBack += block => Transitions.Add(NameToken, RecordTransitions.KIND_BLOCK_ROLLED_BACK, [block.Header.Hash]);
-    OnBlockInserted += block => Transitions.Add(NameToken, RecordTransitions.KIND_BLOCK_INSERTED, [block.Header.Hash]);
+    OnBlockRolledBack += block => AnnounceTransition(KIND_BLOCK_ROLLED_BACK, [block.Header.Hash]);
+    OnBlockInserted += block => AnnounceTransition(KIND_BLOCK_INSERTED, [block.Header.Hash]);
 
     ChainRoot = new(CreateHeaderRoot());
     ChainRoot.HeaderRoot.HeaderParent = blockchainParent?.ChainRoot.HeaderRoot;
@@ -102,6 +98,11 @@ internal abstract partial class Blockchain
       action();
       return true;
     });
+  }
+
+  internal void AnnounceTransition(string kind, List<byte[]> hashes)
+  {
+    OnTransition?.Invoke(kind, hashes);
   }
 
   protected abstract Header CreateHeaderRoot();
@@ -329,20 +330,17 @@ internal abstract partial class Blockchain
 
   protected void UpdateTipBlockchain(Chain chain)
   {
-    Transitions.RecordReorg(this, () =>
+    if (chain != ChainRoot)
+      chain.AdvanceTipBlockchain();
+
+    do
     {
-      if (chain != ChainRoot)
-        chain.AdvanceTipBlockchain();
+      InsertBlocksQueued();
+      ChainRoot.DropForksDeep(GetHeightBlockStoredOldest());
+    }
+    while (TryReorgToForkStrongest());
 
-      do
-      {
-        InsertBlocksQueued();
-        ChainRoot.DropForksDeep(GetHeightBlockStoredOldest());
-      }
-      while (TryReorgToForkStrongest());
-
-      HandleTipUpdated();
-    });
+    HandleTipUpdated();
   }
 
   void InsertBlocksQueued()
@@ -436,7 +434,7 @@ internal abstract partial class Blockchain
         Header header = ChainRoot.HeaderTipBlockchain;
         Block block = LoadBlockParsed(header);
 
-        Transitions.StartReorg();
+        AnnounceTransition(KIND_ROLLBACK_STARTED, [header.Hash]);
 
         LiteDatabase.RunTransaction(() =>
         {
@@ -473,46 +471,6 @@ internal abstract partial class Blockchain
   internal int GetHeightHeaderTip()
   {
     return ChainRoot.HeaderTip.Height;
-  }
-
-  internal virtual Dictionary<string, object> GetSnapshotState(int secondsAgeMax)
-  {
-    List<Dictionary<string, object>> snapshotsHeader = new();
-    long timeNow = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-
-    for (Header header = ChainRoot.HeaderTipBlockchain; header != null && (snapshotsHeader.Count < COUNT_HEADERS_SNAPSHOT_MIN || timeNow - header.GetUnixTimeSeconds() < secondsAgeMax); header = header.HeaderPrevious)
-      snapshotsHeader.Add(header.GetSnapshotState());
-
-    List<Dictionary<string, object>> snapshotsHeaderTree = new();
-
-    ChainRoot.FindInTree<Chain>(chain =>
-    {
-      for (
-        Header header = chain == ChainRoot ? ChainRoot.HeaderTipBlockchain.HeaderNext : chain.HeaderRoot;
-        header != null && header.Height <= chain.HeaderTip.Height;
-        header = header.HeaderNext)
-      {
-        Dictionary<string, object> snapshotHeader = header.GetSnapshotState();
-        snapshotHeader["queued"] = chain.BlocksQueued.ContainsKey(header.Height);
-        snapshotsHeaderTree.Add(snapshotHeader);
-      }
-
-      return null;
-    });
-
-    return new Dictionary<string, object>
-    {
-      ["tip"] = new Dictionary<string, object>
-      {
-        ["hash"] = ChainRoot.HeaderTipBlockchain.Hash.ToHexString(),
-        ["height"] = ChainRoot.HeaderTipBlockchain.Height
-      },
-      ["headers"] = snapshotsHeader,
-      ["headersTree"] = snapshotsHeaderTree,
-      ["heightBlockStoredOldest"] = GetHeightBlockStoredOldest(),
-      ["blocksRejected"] = HashesBlockRejected.Select(h => h.ToHexString()).ToList(),
-      ["blocksAwaitingInsertion"] = BlocksAwaitingInsertion.GetSnapshotState()
-    };
   }
 
   internal Header InsertHeadersInTree(List<Header> headers)

@@ -1,7 +1,7 @@
 ﻿namespace BTokenCore;
 
 
-public class TXOutputTokenAnchor : TXOutput
+public partial class TXOutputTokenAnchor : TXOutput
 {
   internal const int LENGTH_ID_TOKEN = 4;
 
@@ -34,16 +34,5 @@ public class TXOutputTokenAnchor : TXOutput
   internal void Serialize()
   {
     Script = [.. PREFIX_ANCHOR_TOKEN, .. IDToken, .. HashBlockReferenced, .. HashBlockPreviousReferenced];
-  }
-
-  internal override Dictionary<string, object> GetSnapshotState()
-  {
-    Dictionary<string, object> snapshotState = base.GetSnapshotState();
-
-    snapshotState["iDToken"] = IDToken.ToHexString();
-    snapshotState["hashBlockReferenced"] = HashBlockReferenced.ToHexString();
-    snapshotState["hashBlockPreviousReferenced"] = HashBlockPreviousReferenced.ToHexString();
-
-    return snapshotState;
   }
 }

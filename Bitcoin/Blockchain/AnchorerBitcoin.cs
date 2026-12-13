@@ -5,7 +5,7 @@ namespace BTokenCore;
 
 internal partial class BlockchainBitcoin
 {
-  internal class AnchorerBitcoin : Anchorer
+  internal partial class AnchorerBitcoin : Anchorer
   {
     const double FEE_PER_BYTE_RAISE_ANCHOR = 1;
     const double FEE_PER_BYTE_DECREASE_ANCHOR = 0.1;
@@ -128,7 +128,7 @@ internal partial class BlockchainBitcoin
         {
           AnchorsStored.Delete(anchor.Hash);
           TryRemoveAnchorQueued(anchor);
-          Blockchain.Transitions.Add(Blockchain.NameToken, RecordTransitions.KIND_ANCHOR_DELETED, [anchor.Hash]);
+          Blockchain.AnnounceTransition(KIND_ANCHOR_DELETED, [anchor.Hash]);
         }
 
       if (height <= HeightSpentDeleted)
@@ -170,34 +170,6 @@ internal partial class BlockchainBitcoin
     {
       return OutputsOwnedStored.Find(Query.EQ(nameof(TXOutputOwned.HeightSpent), 0)).Where(o => !IDsOutputWithdrawn.Contains(o.ID)).Sum(o => o.Value)
         - LoadAnchorTXsUnconfirmed().Sum(t => t.Fee);
-    }
-
-    internal override Dictionary<string, object> GetSnapshotState()
-    {
-      Dictionary<string, object> snapshotState = base.GetSnapshotState();
-
-      List<TXBitcoin> anchorsUnconfirmed = LoadAnchorTXsUnconfirmed().Cast<TXBitcoin>().ToList();
-
-      snapshotState["chipsOutputSpendable"] = CreateSnapshotOutputs(LoadOutputsFree(anchorsUnconfirmed));
-      snapshotState["outputsAnchored"] = CreateSnapshotOutputs(anchorsUnconfirmed
-        .SelectMany(t => t.Inputs)
-        .Select(i => OutputsOwnedStored.FindById(TXOutputOwned.CreateID(i.TXIDOutput, i.IndexOutput)))
-        .OfType<TXOutputOwned>());
-
-      return snapshotState;
-    }
-
-    static List<Dictionary<string, object>> CreateSnapshotOutputs(IEnumerable<TXOutputOwned> outputs)
-    {
-      return outputs
-        .Select(o => new Dictionary<string, object>
-        {
-          ["hashTX"] = o.TXID.ToHexString(),
-          ["index"] = o.Index,
-          ["value"] = o.Value,
-          ["hashBlock"] = o.HashBlockCreated.ToHexString()
-        })
-        .ToList();
     }
 
     List<TXOutputOwned> LoadOutputsFree(List<TXBitcoin> anchorsUnconfirmed)
@@ -426,9 +398,8 @@ internal partial class BlockchainBitcoin
 
       InsertAnchor(tXAnchor);
 
-      Blockchain.Transitions.Add(
-        Blockchain.NameToken,
-        anchorReplaced == null ? RecordTransitions.KIND_ANCHOR_CREATED : RecordTransitions.KIND_ANCHOR_REPLACED,
+      Blockchain.AnnounceTransition(
+        anchorReplaced == null ? KIND_ANCHOR_CREATED : KIND_ANCHOR_REPLACED,
         anchorReplaced == null ? [tXAnchor.Hash] : [anchorReplaced.Hash, tXAnchor.Hash]);
 
       Console.WriteLine(

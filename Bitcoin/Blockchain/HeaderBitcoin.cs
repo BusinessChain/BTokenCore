@@ -4,7 +4,7 @@ namespace BTokenCore;
 
 internal partial class BlockchainBitcoin : Blockchain
 {
-  internal class HeaderBitcoin : Header
+  internal partial class HeaderBitcoin : Header
   {
     internal const int COUNT_HEADER_BYTES = 80;
 
@@ -74,11 +74,6 @@ internal partial class BlockchainBitcoin : Blockchain
       base.AppendToHeader(headerPrevious);
     }
 
-    internal override uint GetUnixTimeSeconds()
-    {
-      return UnixTimeSeconds;
-    }
-
     protected override BigInteger GetWork()
     {
       return UInt256.ParseFromCompact(NBits).ComputeWork();
@@ -130,16 +125,6 @@ internal partial class BlockchainBitcoin : Blockchain
         .DivideBy(RETARGETING_TIMESPAN_INTERVAL_SECONDS);
 
       return UInt256.Min(DIFFICULTY_1_TARGET, targetNew).GetCompact();
-    }
-
-    internal override Dictionary<string, object> GetSnapshotState()
-    {
-      Dictionary<string, object> snapshotState = base.GetSnapshotState();
-
-      snapshotState["nBits"] = NBits;
-      snapshotState["unixTimeSeconds"] = UnixTimeSeconds;
-
-      return snapshotState;
     }
 
     internal override byte[] Serialize()
