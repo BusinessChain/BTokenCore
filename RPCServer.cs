@@ -9,11 +9,13 @@ public partial class Node
   {
     Node Node;
     HttpListener HttpListener = new();
+    RecordTransitions Transitions;
 
 
     public RPCServer(Node node, int port)
     {
       Node = node;
+      Transitions = new([node.NetworkBitcoin.Blockchain, node.NetworkBToken.Blockchain]);
       HttpListener.Prefixes.Add($"http://127.0.0.1:{port}/");
     }
 
@@ -313,7 +315,7 @@ public partial class Node
           {
             ["Bitcoin"] = snapshotBitcoin,
             ["BToken"] = snapshotBToken,
-            ["reorg"] = Node.Transitions.GetSnapshotState()
+            ["reorg"] = Transitions.GetSnapshotState()
           };
         })
       };

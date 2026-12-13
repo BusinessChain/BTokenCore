@@ -7,7 +7,6 @@ public partial class Node
   internal NetworkBitcoin NetworkBitcoin;
   internal NetworkBToken NetworkBToken;
   internal BlockchainBToken.Miner MinerBToken;
-  internal RecordTransitions Transitions;
 
 
   public Node(ICommunication communication)
@@ -31,8 +30,6 @@ public partial class Node
       isInboundAllowed: !OperatingSystem.IsAndroid());
 
     MinerBToken = new(NetworkBToken.BlockchainBToken, NetworkBitcoin);
-
-    Transitions = new([NetworkBitcoin.Blockchain, NetworkBToken.Blockchain]);
   }
 
   internal static LiteDatabase OpenDatabase(string nameToken)
