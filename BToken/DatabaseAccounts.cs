@@ -10,15 +10,17 @@ internal partial class BlockchainBToken : Blockchain
   protected partial class DatabaseAccounts
   {
     const string NAME_COLLECTION = "accounts";
+    const string NAME_COLLECTION_ATOMIC_SWAPS = "atomicSwaps";
     const string NAME_COLLECTION_UNDO = "accountsUndo";
     const string NAME_COLLECTION_BLOCK_APPLIED_LAST = "accountsBlockAppliedLast";
     const string NAME_COLLECTION_HEIGHT_INSTALLED = "accountsHeightInstalled";
     const string NAME_COLLECTION_COUNTS = "accountsCounts";
     const string NAME_FIELD_ACCOUNT = "account";
+    const string NAME_FIELD_ATOMIC_SWAP = "atomicSwap";
+    const string NAME_FIELD_ID_RECORD = "iDRecord";
     const string NAME_FIELD_COUNTS = "counts";
     const string NAME_FIELD_HASH_BLOCK = "hashBlock";
     const string NAME_FIELD_IS_SWEEP = "isSweep";
-    const string PATH_ID_ACCOUNT_UNDO = "$." + NAME_FIELD_ACCOUNT + "." + NAME_FIELD_ID;
     const int SHIFT_INDEX_SEGMENT = 16 - COUNT_BITS_INDEX_SEGMENT;
 
     LiteDatabase LiteDatabase;
@@ -49,7 +51,7 @@ internal partial class BlockchainBToken : Blockchain
     void OpenAccounts()
     {
       UndoStored.EnsureIndex(NAME_FIELD_HEIGHT);
-      UndoStored.EnsureIndex(PATH_ID_ACCOUNT_UNDO);
+      UndoStored.EnsureIndex(NAME_FIELD_ID_RECORD);
 
       Segments = new Segment[COUNT_SEGMENTS];
 
@@ -60,6 +62,7 @@ internal partial class BlockchainBToken : Blockchain
     internal void Drop()
     {
       LiteDatabase.DropCollection(NAME_COLLECTION);
+      LiteDatabase.DropCollection(NAME_COLLECTION_ATOMIC_SWAPS);
       LiteDatabase.DropCollection(NAME_COLLECTION_UNDO);
       LiteDatabase.DropCollection(NAME_COLLECTION_BLOCK_APPLIED_LAST);
       LiteDatabase.DropCollection(NAME_COLLECTION_HEIGHT_INSTALLED);
@@ -230,12 +233,14 @@ internal partial class BlockchainBToken : Blockchain
       {
         TXBToken tX = (TXBToken)block.TXs[i];
 
-        if (!tX.IsLockTimeValid(height))
-          throw new ProtocolException($"Anchor TX {tX.Hash.ToHexString()} with LockTime {tX.LockTime} is invalid at height {height}.");
+        if (!tX.IsHeightValid(height))
+          throw new ProtocolException($"TX {tX.Hash.ToHexString()} with LockTime {tX.LockTime} is invalid at height {height}.");
 
         foreach (TXOutput tXOutput in tX.TXOutputs)
           if (tXOutput is TXOutputP2PKH tXOutputP2PKH && tXOutputP2PKH.Value > 0 && isSegmentApplied(GetIndexSegment(tXOutputP2PKH.IDAccount)))
             ChangeBalance(tXOutputP2PKH.IDAccount, height, tXOutputP2PKH.Value);
+          else if (tXOutput is TXOutputAtomicSwap tXOutputAtomicSwap && isSegmentApplied(GetIndexSegment(tXOutputAtomicSwap.IDAtomicSwap)))
+            CreateAtomicSwap(tXOutputAtomicSwap);
 
         if (i > 0 && isSegmentApplied(GetIndexSegment(tX.IDAccountSource)))
         {
@@ -265,7 +270,7 @@ internal partial class BlockchainBToken : Blockchain
         .Where(Query.EQ(NAME_FIELD_HEIGHT, height))
         .OrderBy(NAME_FIELD_IS_SWEEP)
         .ToEnumerable()
-        .GroupBy(d => GetIndexSegment(d[NAME_FIELD_ACCOUNT][NAME_FIELD_ID].AsBinary))
+        .GroupBy(d => GetIndexSegment(d[NAME_FIELD_ID_RECORD].AsBinary))
         .ToList();
 
       LoadCountsAccountsPerSegment();
@@ -280,6 +285,33 @@ internal partial class BlockchainBToken : Blockchain
       SetBlockAppliedLast(height - 1, header.HashPrevious);
     }
 
+    void CountRecordCreated(byte[] iD, int indexSegment)
+    {
+      if (CountsAccountsPerSegment[indexSegment] + 1 > CountAccountsMax)
+        throw new ProtocolException($"Record {iD.ToHexString()} exceeds the limit of {CountAccountsMax} accounts in segment {indexSegment}.");
+
+      CountsAccountsPerSegment[indexSegment] += 1;
+    }
+
+    void CreateAtomicSwap(TXOutputAtomicSwap tXOutputAtomicSwap)
+    {
+      int indexSegment = GetIndexSegment(tXOutputAtomicSwap.IDAtomicSwap);
+
+      CountRecordCreated(tXOutputAtomicSwap.IDAtomicSwap, indexSegment);
+
+      GetSegmentWritable(indexSegment).AtomicSwaps.Create(new AtomicSwap
+      {
+        ID = tXOutputAtomicSwap.IDAtomicSwap,
+        Value = tXOutputAtomicSwap.Value,
+        AmountBitcoin = tXOutputAtomicSwap.AmountBitcoin,
+        IDAccountBitcoin = tXOutputAtomicSwap.IDAccountBitcoin,
+        HeightRefund = tXOutputAtomicSwap.HeightRefund,
+        IDAccountRefund = tXOutputAtomicSwap.IDAccountRefund,
+        Depth = tXOutputAtomicSwap.Depth,
+        DeadlinePayment = tXOutputAtomicSwap.DeadlinePayment
+      });
+    }
+
     void ChangeBalance(byte[] iDAccount, int height, long valueChange)
     {
       int indexSegment = GetIndexSegment(iDAccount);
@@ -287,10 +319,7 @@ internal partial class BlockchainBToken : Blockchain
 
       if (account == null)
       {
-        if (CountsAccountsPerSegment[indexSegment] + 1 > CountAccountsMax)
-          throw new ProtocolException($"Account {iDAccount.ToHexString()} exceeds the limit of {CountAccountsMax} accounts in segment {indexSegment}.");
-
-        CountsAccountsPerSegment[indexSegment] += 1;
+        CountRecordCreated(iDAccount, indexSegment);
 
         account = new()
         {
@@ -320,7 +349,7 @@ internal partial class BlockchainBToken : Blockchain
 
     internal static byte[] ComputeHashSegmentEmpty()
     {
-      return SHA256.HashData(Segment.SerializeAccounts([]));
+      return SHA256.HashData(Segment.SerializeSegment([], []));
     }
 
     void VerifyHashAccounts(HeaderBToken header)

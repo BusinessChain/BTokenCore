@@ -73,8 +73,8 @@ internal partial class BlockchainBToken : Blockchain
     {
       TXBToken tXBToken = tX as TXBToken;
 
-      if (!tXBToken.IsLockTimeValid(Accounts.GetHeightBlockAppliedLast() + 1))
-        throw new ProtocolException($"Anchor TX {tXBToken.Hash.ToHexString()} with LockTime {tXBToken.LockTime} is invalid for the next block.");
+      if (!tXBToken.IsHeightValid(Accounts.GetHeightBlockAppliedLast() + 1))
+        throw new ProtocolException($"TX {tXBToken.Hash.ToHexString()} with LockTime {tXBToken.LockTime} is invalid for the next block.");
 
       if (CountBytesTXs + tXBToken.CountBytes > CountBytesMaxPool &&
         tXBToken.GetFeePerByte() < TXBundlesSortedByFee.Max.FeePerByte + FEE_PER_BYTE_INCREMENT)
@@ -134,7 +134,7 @@ internal partial class BlockchainBToken : Blockchain
       for (int i = block.TXs.Count - 1; i > 0; i--)
         InsertTX((TXBToken)block.TXs[i], iPPeerRelaying: null, isFromBlockRolledBack: true);
 
-      RemoveTXsLockTimeInvalid(block.Header.Height);
+      RemoveTXsHeightInvalid(block.Header.Height);
 
       CountsAccountNext = null;
 
@@ -159,17 +159,19 @@ internal partial class BlockchainBToken : Blockchain
       SequenceNumberTXLowest = 0;
     }
 
-    static IEnumerable<TXOutputP2PKH> GetOutputsPaid(TXBToken tX)
+    static IEnumerable<(byte[] iD, long value)> GetOutputsPaid(TXBToken tX)
     {
-      return tX.TXOutputs
-        .OfType<TXOutputP2PKH>()
-        .Where(o => o.Value > 0);
+      foreach (TXOutput tXOutput in tX.TXOutputs)
+        if (tXOutput is TXOutputP2PKH tXOutputP2PKH && tXOutputP2PKH.Value > 0)
+          yield return (tXOutputP2PKH.IDAccount, tXOutputP2PKH.Value);
+        else if (tXOutput is TXOutputAtomicSwap tXOutputAtomicSwap)
+          yield return (tXOutputAtomicSwap.IDAtomicSwap, tXOutputAtomicSwap.Value);
     }
 
     static IEnumerable<byte[]> GetIDsPaid(TXBToken tX)
     {
       return GetOutputsPaid(tX)
-        .Select(o => o.IDAccount)
+        .Select(o => o.iD)
         .Distinct(new EqualityComparerByteArray());
     }
 
@@ -280,8 +282,8 @@ internal partial class BlockchainBToken : Blockchain
     {
       CountBytesTXs += tX.CountBytes;
 
-      foreach (TXOutputP2PKH tXOutput in GetOutputsPaid(tX))
-        ValuePendingByIDPaid[tXOutput.IDAccount] = ValuePendingByIDPaid.GetValueOrDefault(tXOutput.IDAccount) + tXOutput.Value;
+      foreach ((byte[] iD, long value) in GetOutputsPaid(tX))
+        ValuePendingByIDPaid[iD] = ValuePendingByIDPaid.GetValueOrDefault(iD) + value;
 
       if (!isFromBlockRolledBack)
       {
@@ -322,7 +324,7 @@ internal partial class BlockchainBToken : Blockchain
           iDsAccountReverified.Add(tXOutput.IDAccount);
       }
 
-      iDsAccountReverified.UnionWith(RemoveTXsLockTimeInvalid(block.Header.Height + 1));
+      iDsAccountReverified.UnionWith(RemoveTXsHeightInvalid(block.Header.Height + 1));
 
       ReverifyAccounts(iDsAccountReverified);
 
@@ -332,11 +334,11 @@ internal partial class BlockchainBToken : Blockchain
         .ToList());
     }
 
-    List<byte[]> RemoveTXsLockTimeInvalid(int heightBlockNext)
+    List<byte[]> RemoveTXsHeightInvalid(int heightBlockNext)
     {
       List<TXBToken> tXsInvalid = TXsByHash.Values
         .Select(t => t.tX)
-        .Where(t => !t.IsLockTimeValid(heightBlockNext))
+        .Where(t => !t.IsHeightValid(heightBlockNext))
         .ToList();
 
       foreach (TXBToken tX in tXsInvalid)
@@ -387,11 +389,11 @@ internal partial class BlockchainBToken : Blockchain
 
       CountBytesTXs -= tX.CountBytes;
 
-      foreach (TXOutputP2PKH tXOutput in GetOutputsPaid(tX))
-        if ((ValuePendingByIDPaid[tXOutput.IDAccount] -= tXOutput.Value) == 0)
+      foreach ((byte[] iD, long value) in GetOutputsPaid(tX))
+        if ((ValuePendingByIDPaid[iD] -= value) == 0)
         {
-          ValuePendingByIDPaid.Remove(tXOutput.IDAccount);
-          SetCreationPending(tXOutput.IDAccount, isCreationPending: false);
+          ValuePendingByIDPaid.Remove(iD);
+          SetCreationPending(iD, isCreationPending: false);
         }
     }
 

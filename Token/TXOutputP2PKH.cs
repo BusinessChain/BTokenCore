@@ -9,8 +9,6 @@ public class TXOutputP2PKH : TXOutput
 
   internal byte[] IDAccount;
 
-  internal long Value;
-
 
   internal TXOutputP2PKH(long value, byte[] iDAccount)
   {
@@ -19,10 +17,8 @@ public class TXOutputP2PKH : TXOutput
     Script = [.. PREFIX_P2PKH, .. iDAccount, .. POSTFIX_P2PKH];
   }
 
-  internal TXOutputP2PKH(long value, byte[] buffer, int indexScript)
+  internal TXOutputP2PKH(byte[] buffer, int indexScript)
   {
-    Value = value;
-
     IDAccount = new byte[Crypto.LENGTH_HASH160];
 
     Array.Copy(buffer, indexScript + PREFIX_P2PKH.Length, IDAccount, 0, Crypto.LENGTH_HASH160);

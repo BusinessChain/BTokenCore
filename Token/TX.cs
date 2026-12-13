@@ -31,15 +31,22 @@ public abstract class TX
       TXOutputP2PKH.PREFIX_P2PKH.IsAllBytesEqual(buffer, indexScript) &&
       TXOutputP2PKH.POSTFIX_P2PKH.IsAllBytesEqual(buffer, indexScript + TXOutputP2PKH.LENGTH_SCRIPT_P2PKH - TXOutputP2PKH.POSTFIX_P2PKH.Length))
     {
-      tXOutput = new TXOutputP2PKH(value, buffer, indexScript);
+      tXOutput = new TXOutputP2PKH(buffer, indexScript);
     }
     else if (lengthScript == TXOutputTokenAnchor.LENGTH_SCRIPT_ANCHOR_TOKEN &&
       TXOutputTokenAnchor.PREFIX_ANCHOR_TOKEN.IsAllBytesEqual(buffer, indexScript))
     {
       tXOutput = new TXOutputTokenAnchor(buffer, ref indexScript);
     }
+    else if (lengthScript == TXOutputAtomicSwap.LENGTH_SCRIPT_ATOMIC_SWAP &&
+      TXOutputAtomicSwap.PREFIX_ATOMIC_SWAP.IsAllBytesEqual(buffer, indexScript))
+    {
+      tXOutput = new TXOutputAtomicSwap(buffer, ref indexScript);
+    }
     else
       tXOutput = new TXOutput();
+
+    tXOutput.Value = value;
 
     return tXOutput;
   }
@@ -50,9 +57,7 @@ public abstract class TX
 
     foreach (TXOutput output in TXOutputs)
     {
-      long value = output is TXOutputP2PKH outputP2PKH ? outputP2PKH.Value : 0;
-
-      tXRaw.AddRange(BitConverter.GetBytes(value));
+      tXRaw.AddRange(BitConverter.GetBytes(output.Value));
       tXRaw.AddRange(VarInt.GetBytes(output.Script.Length));
       tXRaw.AddRange(output.Script);
     }
@@ -65,7 +70,7 @@ public abstract class TX
 
   internal long GetValueOutputs()
   {
-    return TXOutputs.OfType<TXOutputP2PKH>().Sum(t => t.Value);
+    return TXOutputs.Sum(t => t.Value);
   }
 
   internal virtual Dictionary<string, object> GetSnapshotState()

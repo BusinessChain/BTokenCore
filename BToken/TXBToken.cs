@@ -70,22 +70,35 @@ internal partial class BlockchainBToken : Blockchain
 
       for (int i = 0; i < countOutputs; i++)
       {
-        int indexOutput = index;
-
         TXOutput tXOutput = ParseTXOutput(buffer, ref index);
 
         if (tXOutput.GetType() == typeof(TXOutput))
-          throw new ProtocolException("TX output script is neither P2PKH nor token anchor.");
+          throw new ProtocolException("TX output script is neither P2PKH nor token anchor nor atomic swap.");
 
-        if (tXOutput is TXOutputTokenAnchor && BitConverter.ToInt64(buffer, indexOutput) != 0)
+        if (tXOutput is TXOutputTokenAnchor && tXOutput.Value != 0)
           throw new ProtocolException("Value of token anchor output not zero.");
 
-        if (tXOutput is TXOutputP2PKH tXOutputP2PKH)
-        {
-          if (tXOutputP2PKH.Value < 0 || tXOutputP2PKH.Value > SUPPLY_MAX - valueTX)
-            throw new ProtocolException($"Value {tXOutputP2PKH.Value} of TX output out of range.");
+        if (tXOutput.Value < 0 || tXOutput.Value > SUPPLY_MAX - valueTX)
+          throw new ProtocolException($"Value {tXOutput.Value} of TX output out of range.");
 
-          valueTX += tXOutputP2PKH.Value;
+        valueTX += tXOutput.Value;
+
+        if (tXOutput is TXOutputAtomicSwap tXOutputAtomicSwap)
+        {
+          if (isCoinbase)
+            throw new ProtocolException("Coinbase contains a atomic swap output.");
+
+          if (tXOutputAtomicSwap.Value <= 0)
+            throw new ProtocolException($"Value {tXOutputAtomicSwap.Value} of atomic swap output not above zero.");
+
+          if (tXOutputAtomicSwap.AmountBitcoin <= 0)
+            throw new ProtocolException($"AmountBitcoin {tXOutputAtomicSwap.AmountBitcoin} of atomic swap output not above zero.");
+
+          if (tXOutputAtomicSwap.Depth < 1 || tXOutputAtomicSwap.Depth > TXOutputAtomicSwap.COUNT_BLOCKS_MAX)
+            throw new ProtocolException($"Depth {tXOutputAtomicSwap.Depth} of atomic swap output out of range.");
+
+          if (tXOutputAtomicSwap.DeadlinePayment < 1 || tXOutputAtomicSwap.DeadlinePayment > TXOutputAtomicSwap.COUNT_BLOCKS_MAX)
+            throw new ProtocolException($"DeadlinePayment {tXOutputAtomicSwap.DeadlinePayment} of atomic swap output out of range.");
         }
 
         TXOutputs.Add(tXOutput);
@@ -94,6 +107,10 @@ internal partial class BlockchainBToken : Blockchain
       LockTime = buffer.Read<int>(ref index);
 
       Hash = Crypto.ComputeHash256(buffer.AsSpan(indexTxStart, index - indexTxStart));
+
+      for (int i = 0; i < TXOutputs.Count; i += 1)
+        if (TXOutputs[i] is TXOutputAtomicSwap tXOutputAtomicSwap)
+          tXOutputAtomicSwap.IDAtomicSwap = Crypto.ComputeHash160([.. Hash, .. BitConverter.GetBytes(i)]);
 
       if (!isCoinbase)
       {
@@ -116,9 +133,10 @@ internal partial class BlockchainBToken : Blockchain
       TXRaw = buffer[indexTxStart..index];
     }
 
-    internal bool IsLockTimeValid(int heightBlock)
+    internal bool IsHeightValid(int heightBlock)
     {
-      return !TXOutputs.Any(o => o is TXOutputTokenAnchor) || LockTime == heightBlock - 1;
+      return (!TXOutputs.Any(o => o is TXOutputTokenAnchor) || LockTime == heightBlock - 1)
+        && TXOutputs.OfType<TXOutputAtomicSwap>().All(o => o.HeightRefund > heightBlock && o.HeightRefund <= heightBlock + TXOutputAtomicSwap.COUNT_BLOCKS_MAX);
     }
 
     internal void Serialize(Wallet wallet, byte[] iDToken)
