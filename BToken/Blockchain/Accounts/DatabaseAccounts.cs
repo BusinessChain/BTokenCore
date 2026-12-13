@@ -230,6 +230,8 @@ internal partial class BlockchainBToken : Blockchain
             .Height,
           new EqualityComparerByteArray());
 
+      HashSet<byte[]> iDsAtomicSwapLapsed = new(new EqualityComparerByteArray());
+
       foreach (Header headerBitcoin in getHeadersBitcoinCovered(height))
       {
         foreach (TXOutputSettlement payment in headerBitcoin.Settlements.Where(s => s.IsPayment))
@@ -261,11 +263,13 @@ internal partial class BlockchainBToken : Blockchain
           });
 
           heightsBitcoinDeadline.Remove(iDAtomicSwap);
+          iDsAtomicSwapLapsed.Add(iDAtomicSwap);
         }
 
         foreach (TXOutputSettlement reservation in headerBitcoin.Settlements.Where(s => !s.IsPayment))
           if (atomicSwaps.TryGetValue(reservation.IDAtomicSwap, out AtomicSwap atomicSwap)
             && !heightsBitcoinDeadline.ContainsKey(atomicSwap.ID)
+            && !iDsAtomicSwapLapsed.Contains(atomicSwap.ID)
             && height < atomicSwap.HeightRefund)
           {
             notesDue.Add(new()
@@ -333,7 +337,7 @@ internal partial class BlockchainBToken : Blockchain
           if (tXOutput is TXOutputP2PKH tXOutputP2PKH && tXOutputP2PKH.Value > 0 && isSegmentApplied(GetIndexSegment(tXOutputP2PKH.IDAccount)))
             ChangeBalance(tXOutputP2PKH.IDAccount, height, tXOutputP2PKH.Value, isLimitChecked: true);
           else if (tXOutput is TXOutputAtomicSwap tXOutputAtomicSwap && isSegmentApplied(GetIndexSegment(tXOutputAtomicSwap.IDAtomicSwap)))
-            CreateAtomicSwap(tXOutputAtomicSwap);
+            CreateAtomicSwap(tXOutputAtomicSwap, isLimitChecked);
           else if (tXOutput is TXOutputNote tXOutputNote)
             ApplyNote(tXOutputNote, height, isSegmentApplied);
 
@@ -388,11 +392,19 @@ internal partial class BlockchainBToken : Blockchain
       CountsAccountsPerSegment[indexSegment] += 1;
     }
 
-    void CreateAtomicSwap(TXOutputAtomicSwap tXOutputAtomicSwap)
+    internal int CountAtomicSwaps()
     {
+      return LiteDatabase.GetCollection<AtomicSwap>(NAME_COLLECTION_ATOMIC_SWAPS).Count();
+    }
+
+    void CreateAtomicSwap(TXOutputAtomicSwap tXOutputAtomicSwap, bool isLimitChecked)
+    {
+      if (isLimitChecked && CountAtomicSwaps() >= TXOutputAtomicSwap.COUNT_ATOMIC_SWAPS_MAX)
+        throw new ProtocolException($"Atomic swap {tXOutputAtomicSwap.IDAtomicSwap.ToHexString()} exceeds the limit of {TXOutputAtomicSwap.COUNT_ATOMIC_SWAPS_MAX} live atomic swaps.");
+
       int indexSegment = GetIndexSegment(tXOutputAtomicSwap.IDAtomicSwap);
 
-      CountRecordCreated(tXOutputAtomicSwap.IDAtomicSwap, indexSegment, isLimitChecked: true);
+      CountRecordCreated(tXOutputAtomicSwap.IDAtomicSwap, indexSegment, isLimitChecked);
 
       GetSegmentWritable(indexSegment).CreateAtomicSwap(tXOutputAtomicSwap);
     }

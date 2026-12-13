@@ -6,6 +6,8 @@ internal partial class BlockchainBToken : Blockchain
   {
     internal const int COUNT_BLOCKS_MAX = 100;
 
+    internal const int COUNT_ATOMIC_SWAPS_MAX = 10000;
+
     internal const int LENGTH_SCRIPT_ATOMIC_SWAP = 5 + sizeof(long) + Crypto.LENGTH_HASH160 + sizeof(int) + Crypto.LENGTH_HASH160 + sizeof(int) + sizeof(int);
 
     internal static readonly byte[] PREFIX_ATOMIC_SWAP =
