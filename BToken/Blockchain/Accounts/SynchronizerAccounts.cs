@@ -175,7 +175,7 @@ internal partial class BlockchainBToken : Blockchain
 
           try
           {
-            Blockchain.LiteDatabase.RunTransaction(() => Blockchain.Accounts.InsertBlock(block));
+            Blockchain.LiteDatabase.RunTransaction(() => Blockchain.Accounts.InsertBlock(block, Blockchain.GetHeadersBitcoinCovered));
           }
           catch (ProtocolException exception)
           {

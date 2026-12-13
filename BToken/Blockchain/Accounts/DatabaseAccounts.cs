@@ -23,6 +23,8 @@ internal partial class BlockchainBToken : Blockchain
     const string NAME_FIELD_IS_SWEEP = "isSweep";
     const int SHIFT_INDEX_SEGMENT = 16 - COUNT_BITS_INDEX_SEGMENT;
 
+    static readonly Comparer<byte[]> ComparerID = Comparer<byte[]>.Create((a, b) => a.AsSpan().SequenceCompareTo(b));
+
     LiteDatabase LiteDatabase;
     Segment[] Segments;
     ILiteCollection<BsonDocument> UndoStored;
@@ -197,11 +199,102 @@ internal partial class BlockchainBToken : Blockchain
       return Segments[indexSegment];
     }
 
-    internal void InsertBlock(Block block)
+    internal void InsertBlock(Block block, Func<int, List<Header>> getHeadersBitcoinCovered)
     {
+      List<TXOutputNote> notesDue = ComputeNotesDue(block.Header.Height, getHeadersBitcoinCovered);
+      List<TXOutputNote> notesCoinbase = block.TXs[0].TXOutputs.OfType<TXOutputNote>().ToList();
+
+      notesCoinbase.ForEach(n => n.Serialize());
+
+      if (notesCoinbase.Count != notesDue.Count || notesCoinbase.Zip(notesDue).Any(n => !n.First.Script.SequenceEqual(n.Second.Script)))
+        throw new ProtocolException($"Notes of coinbase of block {block.Header.Hash.ToHexString()} differ from the due notes.");
+
       long rent = InsertTXs(block, i => true, isLimitChecked: true);
       VerifyCoinbase(block, rent);
       VerifyHashAccounts((HeaderBToken)block.Header);
+    }
+
+    internal List<TXOutputNote> ComputeNotesDue(int height, Func<int, List<Header>> getHeadersBitcoinCovered)
+    {
+      List<TXOutputNote> notesDue = new();
+
+      Dictionary<byte[], AtomicSwap> atomicSwaps = LiteDatabase.GetCollection<AtomicSwap>(NAME_COLLECTION_ATOMIC_SWAPS).FindAll()
+        .ToDictionary(s => s.ID, new EqualityComparerByteArray());
+
+      Dictionary<byte[], int> heightsBitcoinDeadline = atomicSwaps.Values
+        .Where(s => s.HeightReservation > 0)
+        .ToDictionary(
+          s => s.ID,
+          s => s.DeadlinePayment + getHeadersBitcoinCovered(s.HeightReservation)
+            .First(h => h.Settlements.Any(r => !r.IsPayment && r.IDAtomicSwap.IsAllBytesEqual(s.ID) && r.IDAccountReceive.IsAllBytesEqual(s.IDAccountReceive)))
+            .Height,
+          new EqualityComparerByteArray());
+
+      foreach (Header headerBitcoin in getHeadersBitcoinCovered(height))
+      {
+        foreach (TXOutputSettlement payment in headerBitcoin.Settlements.Where(s => s.IsPayment))
+          if (atomicSwaps.TryGetValue(payment.IDAtomicSwap, out AtomicSwap atomicSwap)
+            && heightsBitcoinDeadline.TryGetValue(atomicSwap.ID, out int heightBitcoinDeadline)
+            && payment.IDAccountReceive.IsAllBytesEqual(atomicSwap.IDAccountReceive)
+            && payment.OutputsPaid.Where(o => o.IDAccount.IsAllBytesEqual(atomicSwap.IDAccountBitcoin)).Sum(o => o.Value) >= atomicSwap.AmountBitcoin
+            && headerBitcoin.Height <= heightBitcoinDeadline
+            && height >= atomicSwap.HeightReservation + atomicSwap.Depth)
+          {
+            notesDue.Add(new()
+            {
+              Kind = TXOutputNote.KIND_RELEASE,
+              IDAtomicSwap = atomicSwap.ID,
+              IDAccount = atomicSwap.IDAccountReceive,
+              Amount = atomicSwap.Value
+            });
+
+            atomicSwaps.Remove(atomicSwap.ID);
+            heightsBitcoinDeadline.Remove(atomicSwap.ID);
+          }
+
+        foreach (byte[] iDAtomicSwap in heightsBitcoinDeadline.Where(d => d.Value == headerBitcoin.Height).Select(d => d.Key).OrderBy(i => i, ComparerID).ToList())
+        {
+          notesDue.Add(new()
+          {
+            Kind = TXOutputNote.KIND_LAPSE,
+            IDAtomicSwap = iDAtomicSwap
+          });
+
+          heightsBitcoinDeadline.Remove(iDAtomicSwap);
+        }
+
+        foreach (TXOutputSettlement reservation in headerBitcoin.Settlements.Where(s => !s.IsPayment))
+          if (atomicSwaps.TryGetValue(reservation.IDAtomicSwap, out AtomicSwap atomicSwap)
+            && !heightsBitcoinDeadline.ContainsKey(atomicSwap.ID)
+            && height < atomicSwap.HeightRefund)
+          {
+            notesDue.Add(new()
+            {
+              Kind = TXOutputNote.KIND_RESERVATION,
+              IDAtomicSwap = atomicSwap.ID,
+              IDAccount = reservation.IDAccountReceive
+            });
+
+            atomicSwap.IDAccountReceive = reservation.IDAccountReceive;
+            atomicSwap.HeightReservation = height;
+            heightsBitcoinDeadline.Add(atomicSwap.ID, headerBitcoin.Height + atomicSwap.DeadlinePayment);
+          }
+      }
+
+      notesDue.AddRange(atomicSwaps.Values
+        .Where(s => !heightsBitcoinDeadline.ContainsKey(s.ID) && s.HeightRefund <= height)
+        .OrderBy(s => s.ID, ComparerID)
+        .Select(s => new TXOutputNote
+        {
+          Kind = TXOutputNote.KIND_REFUND,
+          IDAtomicSwap = s.ID,
+          IDAccount = s.IDAccountRefund,
+          Amount = s.Value
+        }));
+
+      notesDue.ForEach(n => n.Serialize());
+
+      return notesDue;
     }
 
     internal long LoadRentSweep(int height)

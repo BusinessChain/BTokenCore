@@ -13,8 +13,6 @@ internal partial class BlockchainBToken : Blockchain
       const long RENT_PER_BYTE = 1;
       const long RENT_SWEEP = RENT_PER_BYTE * Account.LENGTH_ACCOUNT;
 
-      static readonly Comparer<byte[]> ComparerID = Comparer<byte[]>.Create((a, b) => a.AsSpan().SequenceCompareTo(b));
-
       Records<Account> Accounts;
       Records<AtomicSwap> AtomicSwaps;
       ILiteCollection<BsonDocument> UndoStored;

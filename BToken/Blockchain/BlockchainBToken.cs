@@ -175,7 +175,23 @@ internal partial class BlockchainBToken : Blockchain
       Query.LT(NAME_FIELD_HEIGHT, heightPrune),
       Query.EQ(PoolBlocksAwaitingInsertion.NAME_FIELD_KIND, PoolBlocksAwaitingInsertion.KIND_ROLLED_BACK)));
 
-    Accounts.InsertBlock(block);
+    Accounts.InsertBlock(block, GetHeadersBitcoinCovered);
+  }
+
+  List<Header> GetHeadersBitcoinCovered(int height)
+  {
+    List<Header> headersBitcoin = new();
+    Header headerParent = ChainRoot.HeaderTipBlockchain.GetHeaderAncestor(height - 1);
+
+    if (headerParent == ChainRoot.HeaderRoot)
+      return headersBitcoin;
+
+    for (Header headerBitcoin = headerParent.HeaderParent; headerBitcoin != headerParent.HeaderPrevious.HeaderParent; headerBitcoin = headerBitcoin.HeaderPrevious)
+      headersBitcoin.Add(headerBitcoin);
+
+    headersBitcoin.Reverse();
+
+    return headersBitcoin;
   }
 
   protected override void RollBackBlock(Block block)
@@ -366,14 +382,17 @@ internal partial class BlockchainBToken : Blockchain
 
     Block block = new(SizeBlockMax);
 
+    List<TXOutputNote> notesDue = Accounts.ComputeNotesDue(height, GetHeadersBitcoinCovered);
+
     int countBytesTXsMax = block.Buffer.Length
       - HeaderBToken.COUNT_HEADER_BYTES
       - VarInt.GetBytes(int.MaxValue).Length
-      - TXBToken.LENGTH_TX_COINBASE;
+      - TXBToken.LENGTH_TX_COINBASE
+      - notesDue.Sum(n => sizeof(long) + VarInt.GetBytes(n.Script.Length).Length + n.Script.Length);
 
     block.TXs = TXPool.GetTXs(countBytesTXsMax);
 
-    block.TXs.Insert(0, CreateTXCoinbase(iDAccountCoinbase, height, block.TXs.Sum(t => t.Fee), Accounts.LoadRentSweep(height)));
+    block.TXs.Insert(0, CreateTXCoinbase(iDAccountCoinbase, height, block.TXs.Sum(t => t.Fee), Accounts.LoadRentSweep(height), notesDue));
 
     HeaderBToken header = new()
     {
@@ -390,7 +409,7 @@ internal partial class BlockchainBToken : Blockchain
     return block;
   }
 
-  TXBToken CreateTXCoinbase(byte[] iDAccountCoinbase, int height, long fees, long rent)
+  TXBToken CreateTXCoinbase(byte[] iDAccountCoinbase, int height, long fees, long rent, List<TXOutputNote> notes)
   {
     TXOutputP2PKH outputCoinbase = new(GetBlockReward(height) + fees + rent, iDAccountCoinbase);
 
@@ -400,6 +419,7 @@ internal partial class BlockchainBToken : Blockchain
     };
 
     tXCoinbase.TXOutputs.Add(outputCoinbase);
+    tXCoinbase.TXOutputs.AddRange(notes);
 
     tXCoinbase.SerializeUnsigned();
 
