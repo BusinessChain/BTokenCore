@@ -239,8 +239,7 @@ internal partial class BlockchainBToken : Blockchain
             && heightsBitcoinDeadline.TryGetValue(atomicSwap.ID, out int heightBitcoinDeadline)
             && payment.IDAccountReceive.IsAllBytesEqual(atomicSwap.IDAccountReceive)
             && payment.OutputsPaid.Where(o => o.IDAccount.IsAllBytesEqual(atomicSwap.IDAccountBitcoin)).Sum(o => o.Value) >= atomicSwap.AmountBitcoin
-            && headerBitcoin.Height <= heightBitcoinDeadline
-            && height >= atomicSwap.HeightReservation + atomicSwap.Depth)
+            && headerBitcoin.Height <= heightBitcoinDeadline)
           {
             notesDue.Add(new()
             {
