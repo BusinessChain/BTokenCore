@@ -32,7 +32,7 @@ internal partial class BlockchainBToken : Blockchain
     {
       try
       {
-        return new BlockchainBToken.TXBToken(buffer, ref index, isCoinbase, verifySignatures, IDToken);
+        return new TXBToken(buffer, ref index, isCoinbase, verifySignatures, IDToken);
       }
       catch (Exception exception) when (exception is ArgumentException or IndexOutOfRangeException)
       {
