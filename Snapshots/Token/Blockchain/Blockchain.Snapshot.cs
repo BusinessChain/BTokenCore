@@ -19,6 +19,22 @@ internal abstract partial class Blockchain
   internal const string KIND_ANCHOR_CREATED = "anchorCreated";
   internal const string KIND_ANCHOR_REPLACED = "anchorReplaced";
 
+  internal event Action<string, List<byte[]>> OnTransition;
+
+
+  internal void AnnounceTransition(string kind, List<byte[]> hashes)
+  {
+    OnTransition?.Invoke(kind, hashes);
+  }
+
+  void RecordBlockRejected(byte[] hash)
+  {
+    HashesBlockRejected.Add(hash);
+
+    if (HashesBlockRejected.Count > COUNT_MAX_BLOCKS_REJECTED)
+      HashesBlockRejected.RemoveAt(0);
+  }
+
   internal virtual Dictionary<string, object> GetSnapshotState(int secondsAgeMax)
   {
     List<Dictionary<string, object>> snapshotsHeader = new();

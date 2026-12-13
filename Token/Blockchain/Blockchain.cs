@@ -36,7 +36,6 @@ internal abstract partial class Blockchain
   internal event Action<Block> OnBlockRolledBackInTransaction;
   internal event Action<Block> OnBlockLoaded;
   internal event Action OnUnlocking;
-  internal event Action<string, List<byte[]>> OnTransition;
 
 
   protected Blockchain(
@@ -98,11 +97,6 @@ internal abstract partial class Blockchain
       action();
       return true;
     });
-  }
-
-  internal void AnnounceTransition(string kind, List<byte[]> hashes)
-  {
-    OnTransition?.Invoke(kind, hashes);
   }
 
   protected abstract Header CreateHeaderRoot();
@@ -393,10 +387,7 @@ internal abstract partial class Blockchain
       $"Block {header.Hash.ToHexString()} at height {header.Height} was rejected: {exception.Message} " +
       $"If the network builds on it, the local database may be corrupt.");
 
-    HashesBlockRejected.Add(header.Hash);
-
-    if (HashesBlockRejected.Count > COUNT_MAX_BLOCKS_REJECTED)
-      HashesBlockRejected.RemoveAt(0);
+    RecordBlockRejected(header.Hash);
 
     RollBack(heightAfterRollBack: header.Height - 1);
 
