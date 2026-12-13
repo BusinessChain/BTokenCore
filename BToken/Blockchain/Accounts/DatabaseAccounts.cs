@@ -230,7 +230,7 @@ internal partial class BlockchainBToken : Blockchain
             .Height,
           new EqualityComparerByteArray());
 
-      HashSet<byte[]> iDsAtomicSwapLapsed = new(new EqualityComparerByteArray());
+      HashSet<byte[]> iDsAtomicSwapExpired = new(new EqualityComparerByteArray());
 
       foreach (Header headerBitcoin in getHeadersBitcoinCovered(height))
       {
@@ -258,18 +258,18 @@ internal partial class BlockchainBToken : Blockchain
         {
           notesDue.Add(new()
           {
-            Kind = TXOutputNote.KIND_LAPSE,
+            Kind = TXOutputNote.KIND_EXPIRY,
             IDAtomicSwap = iDAtomicSwap
           });
 
           heightsBitcoinDeadline.Remove(iDAtomicSwap);
-          iDsAtomicSwapLapsed.Add(iDAtomicSwap);
+          iDsAtomicSwapExpired.Add(iDAtomicSwap);
         }
 
         foreach (TXOutputSettlement reservation in headerBitcoin.Settlements.Where(s => !s.IsPayment))
           if (atomicSwaps.TryGetValue(reservation.IDAtomicSwap, out AtomicSwap atomicSwap)
             && !heightsBitcoinDeadline.ContainsKey(atomicSwap.ID)
-            && !iDsAtomicSwapLapsed.Contains(atomicSwap.ID)
+            && !iDsAtomicSwapExpired.Contains(atomicSwap.ID)
             && height < atomicSwap.HeightRefund)
           {
             notesDue.Add(new()

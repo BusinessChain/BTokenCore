@@ -133,7 +133,7 @@ internal partial class BlockchainBToken : Blockchain
           atomicSwap.HeightReservation = height;
           AtomicSwaps.Write(atomicSwap);
         }
-        else if (note.Kind == TXOutputNote.KIND_LAPSE && isReserved)
+        else if (note.Kind == TXOutputNote.KIND_EXPIRY && isReserved)
         {
           atomicSwap.IDAccountReceive = new byte[Crypto.LENGTH_HASH160];
           atomicSwap.HeightReservation = 0;

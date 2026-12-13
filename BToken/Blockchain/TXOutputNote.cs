@@ -5,11 +5,11 @@ internal partial class BlockchainBToken : Blockchain
   internal partial class TXOutputNote : TXOutput
   {
     internal const byte KIND_RESERVATION = 0;
-    internal const byte KIND_LAPSE = 1;
+    internal const byte KIND_EXPIRY = 1;
     internal const byte KIND_RELEASE = 2;
     internal const byte KIND_REFUND = 3;
 
-    const int LENGTH_SCRIPT_LAPSE = 6 + Crypto.LENGTH_HASH160;
+    const int LENGTH_SCRIPT_EXPIRY = 6 + Crypto.LENGTH_HASH160;
 
     static readonly byte[] PREFIX_NOTE = [(byte)'N', (byte)'T', (byte)'E'];
 
@@ -30,7 +30,7 @@ internal partial class BlockchainBToken : Blockchain
       Kind = buffer[startIndex++];
       IDAtomicSwap = buffer.ReadBytes(ref startIndex, Crypto.LENGTH_HASH160);
 
-      if (Kind != KIND_LAPSE)
+      if (Kind != KIND_EXPIRY)
         IDAccount = buffer.ReadBytes(ref startIndex, Crypto.LENGTH_HASH160);
 
       if (IsCredit())
@@ -46,16 +46,16 @@ internal partial class BlockchainBToken : Blockchain
     {
       return kind switch
       {
-        KIND_LAPSE => LENGTH_SCRIPT_LAPSE,
-        KIND_RESERVATION => LENGTH_SCRIPT_LAPSE + Crypto.LENGTH_HASH160,
-        KIND_RELEASE or KIND_REFUND => LENGTH_SCRIPT_LAPSE + Crypto.LENGTH_HASH160 + sizeof(long),
+        KIND_EXPIRY => LENGTH_SCRIPT_EXPIRY,
+        KIND_RESERVATION => LENGTH_SCRIPT_EXPIRY + Crypto.LENGTH_HASH160,
+        KIND_RELEASE or KIND_REFUND => LENGTH_SCRIPT_EXPIRY + Crypto.LENGTH_HASH160 + sizeof(long),
         _ => 0
       };
     }
 
     internal static bool IsNote(byte[] buffer, int indexScript, int lengthScript)
     {
-      return lengthScript >= LENGTH_SCRIPT_LAPSE
+      return lengthScript >= LENGTH_SCRIPT_EXPIRY
         && buffer[indexScript] == 0x6A
         && buffer[indexScript + 1] == lengthScript - 2
         && PREFIX_NOTE.IsAllBytesEqual(buffer, indexScript + 2)
@@ -72,7 +72,7 @@ internal partial class BlockchainBToken : Blockchain
         .. PREFIX_NOTE,
         Kind,
         .. IDAtomicSwap,
-        .. Kind != KIND_LAPSE ? IDAccount : [],
+        .. Kind != KIND_EXPIRY ? IDAccount : [],
         .. IsCredit() ? BitConverter.GetBytes(Amount) : []];
     }
   }
