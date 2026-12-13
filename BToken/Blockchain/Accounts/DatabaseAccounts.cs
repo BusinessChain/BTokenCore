@@ -221,71 +221,44 @@ internal partial class BlockchainBToken : Blockchain
       Dictionary<byte[], AtomicSwap> atomicSwaps = LiteDatabase.GetCollection<AtomicSwap>(NAME_COLLECTION_ATOMIC_SWAPS).FindAll()
         .ToDictionary(s => s.ID, new EqualityComparerByteArray());
 
-      Dictionary<byte[], int> heightsBitcoinDeadline = atomicSwaps.Values
-        .Where(s => s.HeightReservation > 0)
-        .ToDictionary(
-          s => s.ID,
-          s => s.DeadlinePayment + getHeadersBitcoinCovered(s.HeightReservation)
-            .First(h => h.Settlements.Any(r => !r.IsPayment && r.IDAtomicSwap.IsAllBytesEqual(s.ID) && r.IDAccountReceive.IsAllBytesEqual(s.IDAccountReceive)))
-            .Height,
-          new EqualityComparerByteArray());
+      Dictionary<byte[], (byte[] iDAccountReceive, int heightBitcoinDeadline)> reservations = new(new EqualityComparerByteArray());
 
-      HashSet<byte[]> iDsAtomicSwapExpired = new(new EqualityComparerByteArray());
-
-      foreach (Header headerBitcoin in getHeadersBitcoinCovered(height))
-      {
-        foreach (TXOutputSettlement payment in headerBitcoin.Settlements.Where(s => s.IsPayment))
-          if (atomicSwaps.TryGetValue(payment.IDAtomicSwap, out AtomicSwap atomicSwap)
-            && heightsBitcoinDeadline.TryGetValue(atomicSwap.ID, out int heightBitcoinDeadline)
-            && payment.IDAccountReceive.IsAllBytesEqual(atomicSwap.IDAccountReceive)
-            && payment.OutputsPaid.Where(o => o.IDAccount.IsAllBytesEqual(atomicSwap.IDAccountBitcoin)).Sum(o => o.Value) >= atomicSwap.AmountBitcoin
-            && headerBitcoin.Height <= heightBitcoinDeadline)
-          {
-            notesDue.Add(new()
-            {
-              Kind = TXOutputNote.KIND_RELEASE,
-              IDAtomicSwap = atomicSwap.ID,
-              IDAccount = atomicSwap.IDAccountReceive,
-              Amount = atomicSwap.Value
-            });
-
-            atomicSwaps.Remove(atomicSwap.ID);
-            heightsBitcoinDeadline.Remove(atomicSwap.ID);
-          }
-
-        foreach (byte[] iDAtomicSwap in heightsBitcoinDeadline.Where(d => d.Value == headerBitcoin.Height).Select(d => d.Key).OrderBy(i => i, ComparerID).ToList())
+      for (int heightWalk = atomicSwaps.Values.Select(s => s.HeightCreated + 1).DefaultIfEmpty(height + 1).Min(); heightWalk <= height; heightWalk += 1)
+        foreach (Header headerBitcoin in getHeadersBitcoinCovered(heightWalk))
         {
-          notesDue.Add(new()
-          {
-            Kind = TXOutputNote.KIND_EXPIRY,
-            IDAtomicSwap = iDAtomicSwap
-          });
+          foreach (TXOutputSettlement payment in headerBitcoin.Settlements.Where(s => s.IsPayment))
+            if (atomicSwaps.TryGetValue(payment.IDAtomicSwap, out AtomicSwap atomicSwap)
+              && reservations.TryGetValue(atomicSwap.ID, out (byte[] iDAccountReceive, int heightBitcoinDeadline) reservation)
+              && payment.IDAccountReceive.IsAllBytesEqual(reservation.iDAccountReceive)
+              && payment.OutputsPaid.Where(o => o.IDAccount.IsAllBytesEqual(atomicSwap.IDAccountBitcoin)).Sum(o => o.Value) >= atomicSwap.AmountBitcoin
+              && headerBitcoin.Height <= reservation.heightBitcoinDeadline)
+            {
+              if (heightWalk == height)
+                notesDue.Add(new()
+                {
+                  Kind = TXOutputNote.KIND_RELEASE,
+                  IDAtomicSwap = atomicSwap.ID,
+                  IDAccount = reservation.iDAccountReceive,
+                  Amount = atomicSwap.Value
+                });
 
-          heightsBitcoinDeadline.Remove(iDAtomicSwap);
-          iDsAtomicSwapExpired.Add(iDAtomicSwap);
+              atomicSwaps.Remove(atomicSwap.ID);
+              reservations.Remove(atomicSwap.ID);
+            }
+
+          foreach (byte[] iDAtomicSwap in reservations.Where(r => r.Value.heightBitcoinDeadline == headerBitcoin.Height).Select(r => r.Key).ToList())
+            reservations.Remove(iDAtomicSwap);
+
+          foreach (TXOutputSettlement reservation in headerBitcoin.Settlements.Where(s => !s.IsPayment))
+            if (atomicSwaps.TryGetValue(reservation.IDAtomicSwap, out AtomicSwap atomicSwap)
+              && atomicSwap.HeightCreated < heightWalk
+              && !reservations.ContainsKey(atomicSwap.ID)
+              && heightWalk < atomicSwap.HeightRefund)
+              reservations.Add(atomicSwap.ID, (reservation.IDAccountReceive, headerBitcoin.Height + atomicSwap.DeadlinePayment));
         }
 
-        foreach (TXOutputSettlement reservation in headerBitcoin.Settlements.Where(s => !s.IsPayment))
-          if (atomicSwaps.TryGetValue(reservation.IDAtomicSwap, out AtomicSwap atomicSwap)
-            && !heightsBitcoinDeadline.ContainsKey(atomicSwap.ID)
-            && !iDsAtomicSwapExpired.Contains(atomicSwap.ID)
-            && height < atomicSwap.HeightRefund)
-          {
-            notesDue.Add(new()
-            {
-              Kind = TXOutputNote.KIND_RESERVATION,
-              IDAtomicSwap = atomicSwap.ID,
-              IDAccount = reservation.IDAccountReceive
-            });
-
-            atomicSwap.IDAccountReceive = reservation.IDAccountReceive;
-            atomicSwap.HeightReservation = height;
-            heightsBitcoinDeadline.Add(atomicSwap.ID, headerBitcoin.Height + atomicSwap.DeadlinePayment);
-          }
-      }
-
       notesDue.AddRange(atomicSwaps.Values
-        .Where(s => !heightsBitcoinDeadline.ContainsKey(s.ID) && s.HeightRefund <= height)
+        .Where(s => !reservations.ContainsKey(s.ID) && s.HeightRefund <= height)
         .OrderBy(s => s.ID, ComparerID)
         .Select(s => new TXOutputNote
         {
@@ -336,7 +309,7 @@ internal partial class BlockchainBToken : Blockchain
           if (tXOutput is TXOutputP2PKH tXOutputP2PKH && tXOutputP2PKH.Value > 0 && isSegmentApplied(GetIndexSegment(tXOutputP2PKH.IDAccount)))
             ChangeBalance(tXOutputP2PKH.IDAccount, height, tXOutputP2PKH.Value, isLimitChecked: true);
           else if (tXOutput is TXOutputAtomicSwap tXOutputAtomicSwap && isSegmentApplied(GetIndexSegment(tXOutputAtomicSwap.IDAtomicSwap)))
-            CreateAtomicSwap(tXOutputAtomicSwap, isLimitChecked);
+            CreateAtomicSwap(tXOutputAtomicSwap, height, isLimitChecked);
           else if (tXOutput is TXOutputNote tXOutputNote)
             ApplyNote(tXOutputNote, height, isSegmentApplied);
 
@@ -396,7 +369,7 @@ internal partial class BlockchainBToken : Blockchain
       return LiteDatabase.GetCollection<AtomicSwap>(NAME_COLLECTION_ATOMIC_SWAPS).Count();
     }
 
-    void CreateAtomicSwap(TXOutputAtomicSwap tXOutputAtomicSwap, bool isLimitChecked)
+    void CreateAtomicSwap(TXOutputAtomicSwap tXOutputAtomicSwap, int height, bool isLimitChecked)
     {
       if (isLimitChecked && CountAtomicSwaps() >= TXOutputAtomicSwap.COUNT_ATOMIC_SWAPS_MAX)
         throw new ProtocolException($"Atomic swap {tXOutputAtomicSwap.IDAtomicSwap.ToHexString()} exceeds the limit of {TXOutputAtomicSwap.COUNT_ATOMIC_SWAPS_MAX} live atomic swaps.");
@@ -405,7 +378,7 @@ internal partial class BlockchainBToken : Blockchain
 
       CountRecordCreated(tXOutputAtomicSwap.IDAtomicSwap, indexSegment, isLimitChecked);
 
-      GetSegmentWritable(indexSegment).CreateAtomicSwap(tXOutputAtomicSwap);
+      GetSegmentWritable(indexSegment).CreateAtomicSwap(tXOutputAtomicSwap, height);
     }
 
     void ApplyNote(TXOutputNote tXOutputNote, int height, Func<int, bool> isSegmentApplied)
@@ -414,13 +387,11 @@ internal partial class BlockchainBToken : Blockchain
 
       if (isSegmentApplied(indexSegment))
       {
-        GetSegmentWritable(indexSegment).ApplyNote(tXOutputNote, height);
-
-        if (tXOutputNote.IsCredit())
-          CountsAccountsPerSegment[indexSegment] -= 1;
+        GetSegmentWritable(indexSegment).ApplyNote(tXOutputNote);
+        CountsAccountsPerSegment[indexSegment] -= 1;
       }
 
-      if (tXOutputNote.IsCredit() && isSegmentApplied(GetIndexSegment(tXOutputNote.IDAccount)))
+      if (isSegmentApplied(GetIndexSegment(tXOutputNote.IDAccount)))
         ChangeBalance(tXOutputNote.IDAccount, height, tXOutputNote.Amount, isLimitChecked: false);
     }
 

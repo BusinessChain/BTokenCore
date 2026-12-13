@@ -104,7 +104,7 @@ internal partial class BlockchainBToken : Blockchain
         });
       }
 
-      internal void CreateAtomicSwap(TXOutputAtomicSwap tXOutputAtomicSwap)
+      internal void CreateAtomicSwap(TXOutputAtomicSwap tXOutputAtomicSwap, int height)
       {
         AtomicSwaps.Create(new AtomicSwap
         {
@@ -116,35 +116,20 @@ internal partial class BlockchainBToken : Blockchain
           IDAccountRefund = tXOutputAtomicSwap.IDAccountRefund,
           Depth = tXOutputAtomicSwap.Depth,
           DeadlinePayment = tXOutputAtomicSwap.DeadlinePayment,
-          IDAccountReceive = new byte[Crypto.LENGTH_HASH160]
+          HeightCreated = height
         });
       }
 
-      internal void ApplyNote(TXOutputNote note, int height)
+      internal void ApplyNote(TXOutputNote note)
       {
         AtomicSwap atomicSwap = AtomicSwaps.Stored.FindById(note.IDAtomicSwap)
           ?? throw new ProtocolException($"Atomic swap {note.IDAtomicSwap.ToHexString()} of note not found.");
 
-        bool isReserved = atomicSwap.HeightReservation > 0;
-
-        if (note.Kind == TXOutputNote.KIND_RESERVATION && !isReserved)
-        {
-          atomicSwap.IDAccountReceive = note.IDAccount;
-          atomicSwap.HeightReservation = height;
-          AtomicSwaps.Write(atomicSwap);
-        }
-        else if (note.Kind == TXOutputNote.KIND_EXPIRY && isReserved)
-        {
-          atomicSwap.IDAccountReceive = new byte[Crypto.LENGTH_HASH160];
-          atomicSwap.HeightReservation = 0;
-          AtomicSwaps.Write(atomicSwap);
-        }
-        else if (atomicSwap.Value == note.Amount
-          && (note.Kind == TXOutputNote.KIND_RELEASE && atomicSwap.IDAccountReceive.IsAllBytesEqual(note.IDAccount)
-          || note.Kind == TXOutputNote.KIND_REFUND && atomicSwap.IDAccountRefund.IsAllBytesEqual(note.IDAccount)))
-          AtomicSwaps.Delete(atomicSwap.ID);
-        else
+        if (atomicSwap.Value != note.Amount
+          || note.Kind == TXOutputNote.KIND_REFUND && !atomicSwap.IDAccountRefund.IsAllBytesEqual(note.IDAccount))
           throw new ProtocolException($"Note of kind {note.Kind} does not match atomic swap {note.IDAtomicSwap.ToHexString()}.");
+
+        AtomicSwaps.Delete(atomicSwap.ID);
       }
 
       internal void ClearUndo()
@@ -240,8 +225,7 @@ internal partial class BlockchainBToken : Blockchain
           bytesAtomicSwaps.AddRange(atomicSwapSerialized.IDAccountRefund);
           bytesAtomicSwaps.AddRange(BitConverter.GetBytes(atomicSwapSerialized.Depth));
           bytesAtomicSwaps.AddRange(BitConverter.GetBytes(atomicSwapSerialized.DeadlinePayment));
-          bytesAtomicSwaps.AddRange(atomicSwapSerialized.IDAccountReceive);
-          bytesAtomicSwaps.AddRange(BitConverter.GetBytes(atomicSwapSerialized.HeightReservation));
+          bytesAtomicSwaps.AddRange(BitConverter.GetBytes(atomicSwapSerialized.HeightCreated));
 
           countAtomicSwaps += 1;
         }
@@ -322,8 +306,7 @@ internal partial class BlockchainBToken : Blockchain
             IDAccountRefund = segment.ReadBytes(ref index, Crypto.LENGTH_HASH160),
             Depth = segment.Read<int>(ref index),
             DeadlinePayment = segment.Read<int>(ref index),
-            IDAccountReceive = segment.ReadBytes(ref index, Crypto.LENGTH_HASH160),
-            HeightReservation = segment.Read<int>(ref index)
+            HeightCreated = segment.Read<int>(ref index)
           });
 
         return (accounts, atomicSwaps);
