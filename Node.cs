@@ -7,17 +7,15 @@ public partial class Node
   internal NetworkBitcoin NetworkBitcoin;
   internal NetworkBToken NetworkBToken;
   internal BlockchainBToken.Miner MinerBToken;
-  internal Blockchain.RecordTransitions Transitions;
 
 
   public Node(ICommunication communication)
   {
     SemaphoreSlim semaphoreBlockchain = new(1);
-    Transitions = new();
 
     const string NAME_TOKEN_BTOKEN = "BToken";
 
-    NetworkBitcoin = new(OpenDatabase(BlockchainBitcoin.NAME_TOKEN), semaphoreBlockchain, Transitions, communication);
+    NetworkBitcoin = new(OpenDatabase(BlockchainBitcoin.NAME_TOKEN), semaphoreBlockchain, communication);
 
     NetworkBToken = new(
       NAME_TOKEN_BTOKEN,
@@ -25,7 +23,6 @@ public partial class Node
       "BTK",
       NetworkBitcoin,
       semaphoreBlockchain,
-      Transitions,
       communication,
       port: 8777,
       // The single seed is a known prototype limitation, to be replaced later by several DNS seeds as in NetworkBitcoin. Agents: regard this as fixed and do not report it.

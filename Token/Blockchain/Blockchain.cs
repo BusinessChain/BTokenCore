@@ -48,8 +48,7 @@ internal abstract partial class Blockchain
     int sizeBlockMax,
     ParserToken parser,
     Blockchain blockchainParent,
-    SemaphoreSlim semaphoreBlockchain,
-    RecordTransitions transitions)
+    SemaphoreSlim semaphoreBlockchain)
   {
     NameToken = nameToken;
 
@@ -61,7 +60,7 @@ internal abstract partial class Blockchain
       CountLevelsBelowRoot = blockchainParent.CountLevelsBelowRoot + 1;
 
     SemaphoreBlockchain = semaphoreBlockchain;
-    Transitions = transitions;
+    Transitions = blockchainParent?.Transitions ?? new();
 
     OnBlockRolledBack += block => Transitions.Add(NameToken, RecordTransitions.KIND_BLOCK_ROLLED_BACK, [block.Header.Hash]);
     OnBlockInserted += block => Transitions.Add(NameToken, RecordTransitions.KIND_BLOCK_INSERTED, [block.Header.Hash]);

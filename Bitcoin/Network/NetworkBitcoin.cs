@@ -12,10 +12,9 @@ internal partial class NetworkBitcoin : Network
   internal NetworkBitcoin(
     LiteDatabase liteDatabase,
     SemaphoreSlim semaphoreBlockchain,
-    Blockchain.RecordTransitions transitions,
     ICommunication communication)
     : base(
-      new BlockchainBitcoin(liteDatabase, semaphoreBlockchain, transitions),
+      new BlockchainBitcoin(liteDatabase, semaphoreBlockchain),
       communication,
       new Configuration()
       {

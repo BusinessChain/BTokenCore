@@ -71,13 +71,12 @@ internal partial class NetworkBToken : Network
     string iDToken,
     Network networkParent,
     SemaphoreSlim semaphoreBlockchain,
-    Blockchain.RecordTransitions transitions,
     ICommunication communication,
     int port,
     string[] seedAddresses,
     bool isInboundAllowed)
     : base(
-      new BlockchainBToken(nameToken, liteDatabase, iDToken, networkParent.Blockchain, semaphoreBlockchain, transitions),
+      new BlockchainBToken(nameToken, liteDatabase, iDToken, networkParent.Blockchain, semaphoreBlockchain),
       communication,
       new Configuration()
       {

@@ -313,7 +313,7 @@ public partial class Node
           {
             ["Bitcoin"] = snapshotBitcoin,
             ["BToken"] = snapshotBToken,
-            ["reorg"] = Node.Transitions.GetSnapshotState()
+            ["reorg"] = Node.NetworkBToken.BlockchainBToken.Transitions.GetSnapshotState()
           };
         })
       };

@@ -45,9 +45,8 @@ internal partial class BlockchainBToken : Blockchain
     LiteDatabase liteDatabase,
     string iDToken,
     Blockchain blockchainParent,
-    SemaphoreSlim semaphoreBlockchain,
-    RecordTransitions transitions)
-    : base(nameToken, liteDatabase, SIZE_BLOCK_MAX, new ParserBToken(iDToken), blockchainParent, semaphoreBlockchain, transitions)
+    SemaphoreSlim semaphoreBlockchain)
+    : base(nameToken, liteDatabase, SIZE_BLOCK_MAX, new ParserBToken(iDToken), blockchainParent, semaphoreBlockchain)
   {
     IDToken = ((ParserBToken)Parser).IDToken;
 
