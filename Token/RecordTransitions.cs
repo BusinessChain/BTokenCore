@@ -13,11 +13,10 @@ internal abstract partial class Blockchain
     internal const string KIND_ANCHOR_CREATED = "anchorCreated";
     internal const string KIND_ANCHOR_REPLACED = "anchorReplaced";
 
-    const int COUNT_MAX_REORGS = 8;
-
     int CountCallsUpdateTip;
     List<(string nameToken, string kind, List<byte[]> hashes)> TransitionsReorg;
-    List<(byte[] hashTip, List<(string nameToken, string kind, List<byte[]> hashes)> transitions)> Reorgs = new();
+    byte[] HashTipReorgLast;
+    List<(string nameToken, string kind, List<byte[]> hashes)> TransitionsReorgLast;
 
 
     internal void RecordReorg(Blockchain blockchain, Action updateTip)
@@ -34,11 +33,9 @@ internal abstract partial class Blockchain
 
         if (CountCallsUpdateTip == 0 && TransitionsReorg != null)
         {
-          Reorgs.Add((blockchain.ChainRoot.HeaderTipBlockchain.Hash, TransitionsReorg));
+          HashTipReorgLast = blockchain.ChainRoot.HeaderTipBlockchain.Hash;
+          TransitionsReorgLast = TransitionsReorg;
           TransitionsReorg = null;
-
-          if (Reorgs.Count > COUNT_MAX_REORGS)
-            Reorgs.RemoveAt(0);
         }
       }
     }
@@ -53,18 +50,21 @@ internal abstract partial class Blockchain
       TransitionsReorg?.Add((nameToken, kind, hashes));
     }
 
-    internal List<Dictionary<string, object>> GetSnapshotState()
+    internal Dictionary<string, object> GetSnapshotState()
     {
-      return Reorgs.Select(r => new Dictionary<string, object>
+      if (HashTipReorgLast == null)
+        return null;
+
+      return new Dictionary<string, object>
       {
-        ["hashTip"] = r.hashTip.ToHexString(),
-        ["transitions"] = r.transitions.Select(t => new Dictionary<string, object>
+        ["hashTip"] = HashTipReorgLast.ToHexString(),
+        ["transitions"] = TransitionsReorgLast.Select(t => new Dictionary<string, object>
         {
           ["chain"] = t.nameToken,
           ["kind"] = t.kind,
           ["hashes"] = t.hashes.Select(h => h.ToHexString()).ToList()
         }).ToList()
-      }).ToList();
+      };
     }
   }
 }

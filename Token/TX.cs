@@ -1,4 +1,4 @@
-﻿namespace BTokenCore;
+namespace BTokenCore;
 
 public abstract class TX
 {
@@ -25,30 +25,25 @@ public abstract class TX
     int indexScript = startIndex;
     startIndex += lengthScript;
 
-    TXOutput tXOutput;
-
-    if (lengthScript == TXOutputP2PKH.LENGTH_SCRIPT_P2PKH &&
-      TXOutputP2PKH.PREFIX_P2PKH.IsAllBytesEqual(buffer, indexScript) &&
-      TXOutputP2PKH.POSTFIX_P2PKH.IsAllBytesEqual(buffer, indexScript + TXOutputP2PKH.LENGTH_SCRIPT_P2PKH - TXOutputP2PKH.POSTFIX_P2PKH.Length))
-    {
-      tXOutput = new TXOutputP2PKH(buffer, indexScript);
-    }
-    else if (lengthScript == TXOutputTokenAnchor.LENGTH_SCRIPT_ANCHOR_TOKEN &&
-      TXOutputTokenAnchor.PREFIX_ANCHOR_TOKEN.IsAllBytesEqual(buffer, indexScript))
-    {
-      tXOutput = new TXOutputTokenAnchor(buffer, ref indexScript);
-    }
-    else if (lengthScript == TXOutputAtomicSwap.LENGTH_SCRIPT_ATOMIC_SWAP &&
-      TXOutputAtomicSwap.PREFIX_ATOMIC_SWAP.IsAllBytesEqual(buffer, indexScript))
-    {
-      tXOutput = new TXOutputAtomicSwap(buffer, ref indexScript);
-    }
-    else
-      tXOutput = new TXOutput();
+    TXOutput tXOutput = ParseScript(buffer, indexScript, lengthScript);
 
     tXOutput.Value = value;
 
     return tXOutput;
+  }
+
+  protected virtual TXOutput ParseScript(byte[] buffer, int indexScript, int lengthScript)
+  {
+    if (lengthScript == TXOutputP2PKH.LENGTH_SCRIPT_P2PKH &&
+      TXOutputP2PKH.PREFIX_P2PKH.IsAllBytesEqual(buffer, indexScript) &&
+      TXOutputP2PKH.POSTFIX_P2PKH.IsAllBytesEqual(buffer, indexScript + TXOutputP2PKH.LENGTH_SCRIPT_P2PKH - TXOutputP2PKH.POSTFIX_P2PKH.Length))
+      return new TXOutputP2PKH(buffer, indexScript);
+
+    if (lengthScript == TXOutputTokenAnchor.LENGTH_SCRIPT_ANCHOR_TOKEN &&
+      TXOutputTokenAnchor.PREFIX_ANCHOR_TOKEN.IsAllBytesEqual(buffer, indexScript))
+      return new TXOutputTokenAnchor(buffer, ref indexScript);
+
+    return new TXOutput();
   }
 
   internal void SerializeTXOutputs(List<byte> tXRaw)

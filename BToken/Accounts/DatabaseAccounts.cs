@@ -299,17 +299,7 @@ internal partial class BlockchainBToken : Blockchain
 
       CountRecordCreated(tXOutputAtomicSwap.IDAtomicSwap, indexSegment);
 
-      GetSegmentWritable(indexSegment).AtomicSwaps.Create(new AtomicSwap
-      {
-        ID = tXOutputAtomicSwap.IDAtomicSwap,
-        Value = tXOutputAtomicSwap.Value,
-        AmountBitcoin = tXOutputAtomicSwap.AmountBitcoin,
-        IDAccountBitcoin = tXOutputAtomicSwap.IDAccountBitcoin,
-        HeightRefund = tXOutputAtomicSwap.HeightRefund,
-        IDAccountRefund = tXOutputAtomicSwap.IDAccountRefund,
-        Depth = tXOutputAtomicSwap.Depth,
-        DeadlinePayment = tXOutputAtomicSwap.DeadlinePayment
-      });
+      GetSegmentWritable(indexSegment).CreateAtomicSwap(tXOutputAtomicSwap);
     }
 
     void ChangeBalance(byte[] iDAccount, int height, long valueChange)

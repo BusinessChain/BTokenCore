@@ -16,7 +16,7 @@ internal partial class BlockchainBToken : Blockchain
       static readonly Comparer<byte[]> ComparerID = Comparer<byte[]>.Create((a, b) => a.AsSpan().SequenceCompareTo(b));
 
       Records<Account> Accounts;
-      internal Records<AtomicSwap> AtomicSwaps;
+      Records<AtomicSwap> AtomicSwaps;
       ILiteCollection<BsonDocument> UndoStored;
       BsonMapper Mapper;
       int Index;
@@ -103,6 +103,21 @@ internal partial class BlockchainBToken : Blockchain
           HeightAccountCreated = account.HeightAccountCreated,
           Nonce = account.Nonce,
           Balance = account.Balance + GetOffsetRent(height)
+        });
+      }
+
+      internal void CreateAtomicSwap(TXOutputAtomicSwap tXOutputAtomicSwap)
+      {
+        AtomicSwaps.Create(new AtomicSwap
+        {
+          ID = tXOutputAtomicSwap.IDAtomicSwap,
+          Value = tXOutputAtomicSwap.Value,
+          AmountBitcoin = tXOutputAtomicSwap.AmountBitcoin,
+          IDAccountBitcoin = tXOutputAtomicSwap.IDAccountBitcoin,
+          HeightRefund = tXOutputAtomicSwap.HeightRefund,
+          IDAccountRefund = tXOutputAtomicSwap.IDAccountRefund,
+          Depth = tXOutputAtomicSwap.Depth,
+          DeadlinePayment = tXOutputAtomicSwap.DeadlinePayment
         });
       }
 

@@ -133,6 +133,15 @@ internal partial class BlockchainBToken : Blockchain
       TXRaw = buffer[indexTxStart..index];
     }
 
+    protected override TXOutput ParseScript(byte[] buffer, int indexScript, int lengthScript)
+    {
+      if (lengthScript == TXOutputAtomicSwap.LENGTH_SCRIPT_ATOMIC_SWAP &&
+        TXOutputAtomicSwap.PREFIX_ATOMIC_SWAP.IsAllBytesEqual(buffer, indexScript))
+        return new TXOutputAtomicSwap(buffer, ref indexScript);
+
+      return base.ParseScript(buffer, indexScript, lengthScript);
+    }
+
     internal bool IsHeightValid(int heightBlock)
     {
       return (!TXOutputs.Any(o => o is TXOutputTokenAnchor) || LockTime == heightBlock - 1)
