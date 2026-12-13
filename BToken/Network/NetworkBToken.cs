@@ -4,7 +4,7 @@ namespace BTokenCore;
 
 internal partial class NetworkBToken : Network
 {
-  BlockchainBToken BlockchainBToken;
+  internal BlockchainBToken BlockchainBToken;
 
   const string ID_INBOUND = "inbound";
   ILiteCollection<BsonDocument> SettingsStored;
@@ -66,13 +66,18 @@ internal partial class NetworkBToken : Network
 
 
   internal NetworkBToken(
-    BlockchainBToken blockchain,
+    string nameToken,
+    LiteDatabase liteDatabase,
+    string iDToken,
+    Network networkParent,
+    SemaphoreSlim semaphoreBlockchain,
+    Blockchain.RecordTransitions transitions,
     ICommunication communication,
     int port,
     string[] seedAddresses,
     bool isInboundAllowed)
     : base(
-      blockchain,
+      new BlockchainBToken(nameToken, liteDatabase, iDToken, networkParent.Blockchain, semaphoreBlockchain, transitions),
       communication,
       new Configuration()
       {
@@ -85,7 +90,7 @@ internal partial class NetworkBToken : Network
         EnableRelay = true
       })
   {
-    BlockchainBToken = blockchain;
+    BlockchainBToken = (BlockchainBToken)Blockchain;
     BlockchainBToken.OnItemsWantedChanged += ReceiveItemsWanted;
 
     SettingsStored = Node.OpenDatabase("BTokenSettings").GetCollection<BsonDocument>("settingsNetwork");

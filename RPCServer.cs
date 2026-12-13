@@ -272,12 +272,12 @@ public partial class Node
 
     async Task StartMining(long budget, string keyPublicExtended)
     {
-      await Node.BlockchainBToken.RunLocked(() => Node.MinerBToken.StartMining(budget, keyPublicExtended));
+      await Node.NetworkBToken.BlockchainBToken.RunLocked(() => Node.MinerBToken.StartMining(budget, keyPublicExtended));
     }
 
     async Task StopMining()
     {
-      await Node.BlockchainBToken.RunLocked(() => Node.MinerBToken.StopMining(null));
+      await Node.NetworkBToken.BlockchainBToken.RunLocked(() => Node.MinerBToken.StopMining(null));
     }
 
     async Task<Dictionary<string, object>> GetSnapshotState(int secondsAgeMax, int countTXsPool)
@@ -300,14 +300,14 @@ public partial class Node
         ["tXsSentBitcoin"] = Node.NetworkBitcoin.GetSnapshotTXsSent(),
         ["tXsSentBToken"] = Node.NetworkBToken.GetSnapshotTXsSent(),
         ["blocksServedBToken"] = Node.NetworkBToken.GetSnapshotBlocksServed(),
-        ["blockchains"] = await Node.BlockchainBToken.RunLocked(() =>
+        ["blockchains"] = await Node.NetworkBToken.BlockchainBToken.RunLocked(() =>
         {
-          Dictionary<string, object> snapshotBitcoin = Node.BlockchainBitcoin.GetSnapshotState(secondsAgeMax);
+          Dictionary<string, object> snapshotBitcoin = Node.NetworkBitcoin.Blockchain.GetSnapshotState(secondsAgeMax);
           snapshotBitcoin["anchorer"] = Node.MinerBToken.AnchorerParent.GetSnapshotState();
 
-          Dictionary<string, object> snapshotBToken = Node.BlockchainBToken.GetSnapshotState(secondsAgeMax);
+          Dictionary<string, object> snapshotBToken = Node.NetworkBToken.BlockchainBToken.GetSnapshotState(secondsAgeMax);
           snapshotBToken["miner"] = Node.MinerBToken.GetSnapshotState();
-          snapshotBToken["tXPool"] = Node.BlockchainBToken.GetSnapshotTXPool(countTXsPool);
+          snapshotBToken["tXPool"] = Node.NetworkBToken.BlockchainBToken.GetSnapshotTXPool(countTXsPool);
 
           return new Dictionary<string, object>
           {
@@ -323,8 +323,8 @@ public partial class Node
     {
       Blockchain blockchain = nameBlockchain switch
       {
-        "Bitcoin" => Node.BlockchainBitcoin,
-        "BToken" => Node.BlockchainBToken,
+        "Bitcoin" => Node.NetworkBitcoin.Blockchain,
+        "BToken" => Node.NetworkBToken.BlockchainBToken,
         _ => throw new ProtocolException($"The blockchain {nameBlockchain} does not exist.", "blockchain")
       };
 
@@ -339,7 +339,7 @@ public partial class Node
         throw new ProtocolException("The parameter hash is not hexadecimal.", "hash");
       }
 
-      return await Node.BlockchainBToken.RunLocked(() =>
+      return await Node.NetworkBToken.BlockchainBToken.RunLocked(() =>
         blockchain.GetBlockStoredParsed(hashBlock) is Block block
           ? block.TXs.Concat(block.TXsWallet).Select(t => t.GetSnapshotState()).ToList()
           : null);
@@ -349,12 +349,12 @@ public partial class Node
     {
       List<TXOutputP2PKH> tXOutputs = outputs.Select(o => new TXOutputP2PKH(o.value, o.iDAccount)).ToList();
 
-      BlockchainBToken.TXBToken tX = await Node.BlockchainBToken.RunLocked(() => Node.BlockchainBToken.CreateTXBTokenUnsigned(keyPublic, fee, tXOutputs));
+      BlockchainBToken.TXBToken tX = await Node.NetworkBToken.BlockchainBToken.RunLocked(() => Node.NetworkBToken.BlockchainBToken.CreateTXBTokenUnsigned(keyPublic, fee, tXOutputs));
 
       return new Dictionary<string, object>
       {
         ["tXUnsigned"] = Convert.ToHexString(tX.TXRaw),
-        ["dataToBeSigned"] = Convert.ToHexString([.. Node.BlockchainBToken.IDToken, .. tX.TXRaw]),
+        ["dataToBeSigned"] = Convert.ToHexString([.. Node.NetworkBToken.BlockchainBToken.IDToken, .. tX.TXRaw]),
         ["hash"] = Convert.ToHexString(tX.Hash),
         ["nonce"] = tX.Nonce,
         ["heightAccountCreated"] = tX.HeightAccountCreated
@@ -363,7 +363,7 @@ public partial class Node
 
     async Task<Dictionary<string, object>> GetKeysMiner()
     {
-      return await Node.BlockchainBToken.RunLocked(() => new Dictionary<string, object>
+      return await Node.NetworkBToken.BlockchainBToken.RunLocked(() => new Dictionary<string, object>
       {
         ["bitcoin"] = Node.MinerBToken.AnchorerParent.Wallet.GetKeysPrivate()
       });
@@ -371,7 +371,7 @@ public partial class Node
 
     async Task<Dictionary<string, object>> WithdrawBitcoin(byte[] iDAccount, long fee)
     {
-      BlockchainBitcoin.TXBitcoin tX = await Node.BlockchainBToken.RunLocked(() =>
+      BlockchainBitcoin.TXBitcoin tX = await Node.NetworkBToken.BlockchainBToken.RunLocked(() =>
       {
         Node.MinerBToken.StopMining(BlockchainBToken.Miner.REASON_STOP_WITHDRAWAL);
         return ((BlockchainBitcoin.AnchorerBitcoin)Node.MinerBToken.AnchorerParent).CreateTXWithdrawal(iDAccount, fee);
@@ -387,7 +387,7 @@ public partial class Node
 
     async Task ImportKeysMiner(List<string> keysBitcoin)
     {
-      await Node.BlockchainBToken.RunLocked(() =>
+      await Node.NetworkBToken.BlockchainBToken.RunLocked(() =>
       {
         try
         {
@@ -402,7 +402,7 @@ public partial class Node
 
     async Task<Dictionary<string, object>> GetAccount(byte[] iDAccount)
     {
-      if (await Node.BlockchainBToken.RunLocked(() => Node.BlockchainBToken.GetAccount(iDAccount)) is not BlockchainBToken.Account account)
+      if (await Node.NetworkBToken.BlockchainBToken.RunLocked(() => Node.NetworkBToken.BlockchainBToken.GetAccount(iDAccount)) is not BlockchainBToken.Account account)
         return null;
 
       return new Dictionary<string, object>
@@ -414,7 +414,7 @@ public partial class Node
 
     async Task<Dictionary<string, object>> GetTXsAccount(byte[] iDAccount, int height)
     {
-      if (await Node.BlockchainBToken.RunLocked(() => Node.BlockchainBToken.GetBlockTXsAccount(iDAccount, height)) is not Block block)
+      if (await Node.NetworkBToken.BlockchainBToken.RunLocked(() => Node.NetworkBToken.BlockchainBToken.GetBlockTXsAccount(iDAccount, height)) is not Block block)
         return null;
 
       return new Dictionary<string, object>
@@ -437,16 +437,16 @@ public partial class Node
 
     async Task<Dictionary<string, object>> GetBalanceAccount(byte[] iDAccount)
     {
-      return await Node.BlockchainBToken.RunLocked(() =>
+      return await Node.NetworkBToken.BlockchainBToken.RunLocked(() =>
       {
-        if (Node.BlockchainBToken.GetBalanceAccount(iDAccount) is not long balance
-          || Node.BlockchainBToken.GetRent(iDAccount) is not (long rentCharged, int heightSweepNext, long rentSweepNext))
+        if (Node.NetworkBToken.BlockchainBToken.GetBalanceAccount(iDAccount) is not long balance
+          || Node.NetworkBToken.BlockchainBToken.GetRent(iDAccount) is not (long rentCharged, int heightSweepNext, long rentSweepNext))
           return null;
 
         return new Dictionary<string, object>
         {
           ["balance"] = balance,
-          ["valueIncomingPending"] = Node.BlockchainBToken.GetValueIncomingPending(iDAccount),
+          ["valueIncomingPending"] = Node.NetworkBToken.BlockchainBToken.GetValueIncomingPending(iDAccount),
           ["rentCharged"] = rentCharged,
           ["heightSweepNext"] = heightSweepNext,
           ["rentSweepNext"] = rentSweepNext
@@ -460,7 +460,7 @@ public partial class Node
 
       try
       {
-        await Node.BlockchainBToken.RunLocked(() => Node.NetworkBToken.SendTX(tXRaw));
+        await Node.NetworkBToken.BlockchainBToken.RunLocked(() => Node.NetworkBToken.SendTX(tXRaw));
       }
       catch (ProtocolException exception)
       {

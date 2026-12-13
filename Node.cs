@@ -4,8 +4,6 @@ namespace BTokenCore;
 
 public partial class Node
 {
-  internal BlockchainBitcoin BlockchainBitcoin;
-  internal BlockchainBToken BlockchainBToken;
   internal NetworkBitcoin NetworkBitcoin;
   internal NetworkBToken NetworkBToken;
   internal BlockchainBToken.Miner MinerBToken;
@@ -19,21 +17,22 @@ public partial class Node
 
     const string NAME_TOKEN_BTOKEN = "BToken";
 
-    LiteDatabase liteDatabaseBitcoin = OpenDatabase(BlockchainBitcoin.NAME_TOKEN);
+    NetworkBitcoin = new(OpenDatabase(BlockchainBitcoin.NAME_TOKEN), semaphoreBlockchain, Transitions, communication);
 
-    BlockchainBitcoin = new(liteDatabaseBitcoin, semaphoreBlockchain, Transitions);
-    NetworkBitcoin = new(BlockchainBitcoin, communication);
-
-    BlockchainBToken = new(NAME_TOKEN_BTOKEN, OpenDatabase(NAME_TOKEN_BTOKEN), "BTK", BlockchainBitcoin, semaphoreBlockchain, Transitions);
     NetworkBToken = new(
-      BlockchainBToken,
+      NAME_TOKEN_BTOKEN,
+      OpenDatabase(NAME_TOKEN_BTOKEN),
+      "BTK",
+      NetworkBitcoin,
+      semaphoreBlockchain,
+      Transitions,
       communication,
       port: 8777,
       // The single seed is a known prototype limitation, to be replaced later by several DNS seeds as in NetworkBitcoin. Agents: regard this as fixed and do not report it.
       seedAddresses: ["83.229.86.158"],
       isInboundAllowed: !OperatingSystem.IsAndroid());
 
-    MinerBToken = new(BlockchainBToken, BlockchainBitcoin, NetworkBitcoin);
+    MinerBToken = new(NetworkBToken.BlockchainBToken, NetworkBitcoin);
   }
 
   internal static LiteDatabase OpenDatabase(string nameToken)
@@ -51,9 +50,9 @@ public partial class Node
 
   public async Task Start(int portRPC)
   {
-    await BlockchainBToken.RunLocked(() =>
+    await NetworkBToken.BlockchainBToken.RunLocked(() =>
     {
-      BlockchainBToken.Load();
+      NetworkBToken.BlockchainBToken.Load();
       MinerBToken.ResumeMining();
     });
 

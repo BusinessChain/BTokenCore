@@ -1,3 +1,5 @@
+using LiteDB;
+
 namespace BTokenCore;
 
 internal partial class NetworkBitcoin : Network
@@ -8,10 +10,12 @@ internal partial class NetworkBitcoin : Network
 
 
   internal NetworkBitcoin(
-    BlockchainBitcoin blockchain,
+    LiteDatabase liteDatabase,
+    SemaphoreSlim semaphoreBlockchain,
+    Blockchain.RecordTransitions transitions,
     ICommunication communication)
     : base(
-      blockchain,
+      new BlockchainBitcoin(liteDatabase, semaphoreBlockchain, transitions),
       communication,
       new Configuration()
       {

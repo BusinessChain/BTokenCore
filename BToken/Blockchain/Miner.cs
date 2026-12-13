@@ -8,7 +8,6 @@ internal partial class BlockchainBToken : Blockchain
   internal class Miner
   {
     BlockchainBToken Blockchain;
-    Blockchain BlockchainParent;
     Network NetworkParent;
     internal Anchorer AnchorerParent;
     internal HashSet<byte[]> IDsAccountCoinbase = new(new EqualityComparerByteArray());
@@ -56,12 +55,11 @@ internal partial class BlockchainBToken : Blockchain
     ILiteCollection<BsonDocument> CreditsStored;
 
 
-    internal Miner(BlockchainBToken blockchain, Blockchain blockchainParent, Network networkParent)
+    internal Miner(BlockchainBToken blockchain, Network networkParent)
     {
       Blockchain = blockchain;
-      BlockchainParent = blockchainParent;
       NetworkParent = networkParent;
-      AnchorerParent = blockchainParent.CreateAnchorer(networkParent);
+      AnchorerParent = blockchain.BlockchainParent.CreateAnchorer(networkParent);
       NonceBlockNext = (uint)Random.Shared.Next();
 
       SettingsStored = blockchain.LiteDatabase.GetCollection<BsonDocument>("settingsMiner");
@@ -79,7 +77,7 @@ internal partial class BlockchainBToken : Blockchain
 
       blockchain.MinerBToken = this;
 
-      blockchainParent.OnBlockInserted += HandleParentTip;
+      blockchain.BlockchainParent.OnBlockInserted += HandleParentTip;
       blockchain.OnBlockInsertedInTransaction += InsertCredits;
       blockchain.OnBlockRolledBackInTransaction += RollBackCredits;
       blockchain.OnBlockInserted += block =>
@@ -333,7 +331,7 @@ internal partial class BlockchainBToken : Blockchain
 
     void ScheduleReanchor(byte[] hashTip)
     {
-      if (BlockchainParent.GetHeight() == HeightTipParentRound
+      if (Blockchain.BlockchainParent.GetHeight() == HeightTipParentRound
         && !hashTip.IsAllBytesEqual(HashTipRound))
         TimerMining?.Change(0, Timeout.Infinite);
     }
@@ -366,7 +364,7 @@ internal partial class BlockchainBToken : Blockchain
 
     internal void MineBlock(int countAnchorsMissed)
     {
-      if (!BlockchainParent.IsBlockTipAtHeaderTip())
+      if (!Blockchain.BlockchainParent.IsBlockTipAtHeaderTip())
       {
         ReasonIdle = REASON_IDLE_BITCOIN_BEHIND;
         return;
@@ -404,7 +402,7 @@ internal partial class BlockchainBToken : Blockchain
 
       Header header = block.Header;
 
-      int heightParent = BlockchainParent.GetHeight();
+      int heightParent = Blockchain.BlockchainParent.GetHeight();
 
       if (heightParent != HeightTipParentRound)
         CountAnchorsRound = 0;
@@ -451,7 +449,7 @@ internal partial class BlockchainBToken : Blockchain
 
       block.Serialize();
       BsonDocument documentBlock = PoolBlocksAwaitingInsertion.CreateDocumentBlockAwaitingAnchor(block, PoolBlocksAwaitingInsertion.KIND_MINED);
-      documentBlock[PoolBlocksAwaitingInsertion.NAME_FIELD_LOCK_TIME_ANCHOR] = BlockchainParent.GetHeight();
+      documentBlock[PoolBlocksAwaitingInsertion.NAME_FIELD_LOCK_TIME_ANCHOR] = Blockchain.BlockchainParent.GetHeight();
       Blockchain.BlocksAwaitingInsertion.BlocksAwaitingAnchor.Upsert(documentBlock);
 
       return true;
