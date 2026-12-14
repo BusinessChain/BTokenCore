@@ -218,7 +218,7 @@ internal partial class BlockchainBToken : Blockchain
     {
       (Dictionary<byte[], AtomicSwap> atomicSwaps,
         Dictionary<byte[], (byte[] iDAccountReceive, int heightBitcoinDeadline)> reservations,
-        List<(AtomicSwap atomicSwap, byte[] iDAccountReceive)> releases) = WalkSettlements(height, getHeadersBitcoinCovered);
+        List<(AtomicSwap atomicSwap, byte[] iDAccountReceive, int heightBitcoinPayment)> releases) = WalkSettlements(height, getHeadersBitcoinCovered);
 
       List<TXOutputNote> notesDue = releases.Select(r => new TXOutputNote
       {
@@ -244,28 +244,29 @@ internal partial class BlockchainBToken : Blockchain
       return notesDue;
     }
 
-    internal List<(AtomicSwap atomicSwap, (byte[] iDAccountReceive, int heightBitcoinDeadline)? reservation)> LoadAtomicSwaps(int height, Func<int, List<Header>> getHeadersBitcoin)
+    internal List<(AtomicSwap atomicSwap, (byte[] iDAccountReceive, int heightBitcoinDeadline)? reservation, (byte[] iDAccountReceive, int heightBitcoinPayment)? payment)> LoadAtomicSwaps(int height, Func<int, List<Header>> getHeadersBitcoin)
     {
       (Dictionary<byte[], AtomicSwap> atomicSwaps,
         Dictionary<byte[], (byte[] iDAccountReceive, int heightBitcoinDeadline)> reservations,
-        _) = WalkSettlements(height, getHeadersBitcoin);
+        List<(AtomicSwap atomicSwap, byte[] iDAccountReceive, int heightBitcoinPayment)> releases) = WalkSettlements(height, getHeadersBitcoin);
 
       return atomicSwaps.Values
-        .OrderBy(s => s.ID, ComparerID)
-        .Select(s => (s, reservations.TryGetValue(s.ID, out (byte[] iDAccountReceive, int heightBitcoinDeadline) reservation) ? reservation : ((byte[], int)?)null))
-        .ToList();
+        .Select(s => (s, reservations.TryGetValue(s.ID, out (byte[] iDAccountReceive, int heightBitcoinDeadline) reservation) ? reservation : ((byte[], int)?)null, ((byte[], int)?)null))
+        .Concat(releases.Select(r => (r.atomicSwap, ((byte[], int)?)null, ((byte[], int)?)(r.iDAccountReceive, r.heightBitcoinPayment))))
+        .OrderBy(e => e.Item1.ID, ComparerID)
+        .ToList<(AtomicSwap, (byte[], int)?, (byte[], int)?)>();
     }
 
     (Dictionary<byte[], AtomicSwap> atomicSwaps,
       Dictionary<byte[], (byte[] iDAccountReceive, int heightBitcoinDeadline)> reservations,
-      List<(AtomicSwap atomicSwap, byte[] iDAccountReceive)> releases) WalkSettlements(int height, Func<int, List<Header>> getHeadersBitcoin)
+      List<(AtomicSwap atomicSwap, byte[] iDAccountReceive, int heightBitcoinPayment)> releases) WalkSettlements(int height, Func<int, List<Header>> getHeadersBitcoin)
     {
       Dictionary<byte[], AtomicSwap> atomicSwaps = LiteDatabase.GetCollection<AtomicSwap>(NAME_COLLECTION_ATOMIC_SWAPS).FindAll()
         .ToDictionary(s => s.ID, new EqualityComparerByteArray());
 
       Dictionary<byte[], (byte[] iDAccountReceive, int heightBitcoinDeadline)> reservations = new(new EqualityComparerByteArray());
 
-      List<(AtomicSwap atomicSwap, byte[] iDAccountReceive)> releases = new();
+      List<(AtomicSwap atomicSwap, byte[] iDAccountReceive, int heightBitcoinPayment)> releases = new();
 
       for (int heightWalk = atomicSwaps.Values.Select(s => s.HeightCreated + 1).DefaultIfEmpty(height + 1).Min(); heightWalk <= height; heightWalk += 1)
         foreach (Header headerBitcoin in getHeadersBitcoin(heightWalk))
@@ -278,7 +279,7 @@ internal partial class BlockchainBToken : Blockchain
               && headerBitcoin.Height <= reservation.heightBitcoinDeadline)
             {
               if (heightWalk == height)
-                releases.Add((atomicSwap, reservation.iDAccountReceive));
+                releases.Add((atomicSwap, reservation.iDAccountReceive, headerBitcoin.Height));
 
               atomicSwaps.Remove(atomicSwap.ID);
               reservations.Remove(atomicSwap.ID);

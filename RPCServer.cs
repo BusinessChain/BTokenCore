@@ -470,7 +470,7 @@ public partial class Node
     {
       return await Node.NetworkBToken.BlockchainBToken.RunLocked(() =>
       {
-        if (Node.NetworkBToken.BlockchainBToken.GetAtomicSwaps() is not List<(BlockchainBToken.AtomicSwap atomicSwap, (byte[] iDAccountReceive, int heightBitcoinDeadline)? reservation)> atomicSwaps)
+        if (Node.NetworkBToken.BlockchainBToken.GetAtomicSwaps() is not { } atomicSwaps)
           return null;
 
         int heightNext = Node.NetworkBToken.BlockchainBToken.GetHeight() + 1;
@@ -488,7 +488,8 @@ public partial class Node
             ["deadlinePayment"] = s.atomicSwap.DeadlinePayment,
             ["heightCreated"] = s.atomicSwap.HeightCreated,
             ["heightRefund"] = heightRefund,
-            ["isOpen"] = s.reservation == null && heightNext < heightRefund
+            ["isOpen"] = s.reservation == null && s.payment == null && heightNext < heightRefund,
+            ["isPaid"] = s.payment != null
           };
 
           if (s.reservation is (byte[] iDAccountReceive, int heightBitcoinDeadline))
@@ -496,6 +497,12 @@ public partial class Node
             atomicSwap["addressReceive"] = iDAccountReceive.BinaryToBase58Check();
             atomicSwap["heightBitcoinReservation"] = heightBitcoinDeadline - s.atomicSwap.DeadlinePayment;
             atomicSwap["heightBitcoinDeadline"] = heightBitcoinDeadline;
+          }
+
+          if (s.payment is (byte[] iDAccountReceivePaid, int heightBitcoinPayment))
+          {
+            atomicSwap["addressReceive"] = iDAccountReceivePaid.BinaryToBase58Check();
+            atomicSwap["heightBitcoinPayment"] = heightBitcoinPayment;
           }
 
           return atomicSwap;

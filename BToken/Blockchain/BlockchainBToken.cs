@@ -194,7 +194,7 @@ internal partial class BlockchainBToken : Blockchain
     return headersBitcoin;
   }
 
-  internal List<(AtomicSwap atomicSwap, (byte[] iDAccountReceive, int heightBitcoinDeadline)? reservation)> GetAtomicSwaps()
+  internal List<(AtomicSwap atomicSwap, (byte[] iDAccountReceive, int heightBitcoinDeadline)? reservation, (byte[] iDAccountReceive, int heightBitcoinPayment)? payment)> GetAtomicSwaps()
   {
     if (!Synchronizer.IsAccountsAtTip())
       return null;
