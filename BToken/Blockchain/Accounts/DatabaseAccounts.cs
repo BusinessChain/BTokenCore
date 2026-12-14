@@ -310,8 +310,6 @@ internal partial class BlockchainBToken : Blockchain
             ChangeBalance(tXOutputP2PKH.IDAccount, height, tXOutputP2PKH.Value, isLimitChecked: true);
           else if (tXOutput is TXOutputAtomicSwap tXOutputAtomicSwap && isSegmentApplied(GetIndexSegment(tXOutputAtomicSwap.IDAtomicSwap)))
             CreateAtomicSwap(tXOutputAtomicSwap, tX.IDAccountSource, height, isLimitChecked);
-          else if (tXOutput is TXOutputNote tXOutputNote)
-            ApplyNote(tXOutputNote, height, isSegmentApplied);
 
         if (i > 0 && isSegmentApplied(GetIndexSegment(tX.IDAccountSource)))
         {
@@ -322,6 +320,9 @@ internal partial class BlockchainBToken : Blockchain
           WriteAccount(accountSource, height);
         }
       }
+
+      foreach (TXOutputNote tXOutputNote in block.TXs[0].TXOutputs.OfType<TXOutputNote>())
+        ApplyNote(tXOutputNote, height, isSegmentApplied);
 
       foreach (int indexSegment in IndicesSegmentTouched)
         CountsAccountsPerSegment[indexSegment] -= Segments[indexSegment].FinishBlock(height);
