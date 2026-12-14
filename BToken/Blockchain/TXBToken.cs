@@ -93,10 +93,7 @@ internal partial class BlockchainBToken : Blockchain
           if (tXOutputAtomicSwap.AmountBitcoin <= 0)
             throw new ProtocolException($"AmountBitcoin {tXOutputAtomicSwap.AmountBitcoin} of atomic swap output not above zero.");
 
-          if (tXOutputAtomicSwap.Depth < 1 || tXOutputAtomicSwap.Depth > TXOutputAtomicSwap.COUNT_BLOCKS_MAX)
-            throw new ProtocolException($"Depth {tXOutputAtomicSwap.Depth} of atomic swap output out of range.");
-
-          if (tXOutputAtomicSwap.DeadlinePayment < 1 || tXOutputAtomicSwap.DeadlinePayment > TXOutputAtomicSwap.COUNT_BLOCKS_MAX)
+          if (tXOutputAtomicSwap.DeadlinePayment < 1 || tXOutputAtomicSwap.DeadlinePayment > TXOutputAtomicSwap.COUNT_BLOCKS_DEADLINE_MAX)
             throw new ProtocolException($"DeadlinePayment {tXOutputAtomicSwap.DeadlinePayment} of atomic swap output out of range.");
         }
 
@@ -146,8 +143,7 @@ internal partial class BlockchainBToken : Blockchain
 
     internal bool IsHeightValid(int heightBlock)
     {
-      return (!TXOutputs.Any(o => o is TXOutputTokenAnchor) || LockTime == heightBlock - 1)
-        && TXOutputs.OfType<TXOutputAtomicSwap>().All(o => o.HeightRefund > heightBlock && o.HeightRefund <= heightBlock + TXOutputAtomicSwap.COUNT_BLOCKS_MAX);
+      return !TXOutputs.Any(o => o is TXOutputTokenAnchor) || LockTime == heightBlock - 1;
     }
 
     internal void Serialize(Wallet wallet, byte[] iDToken)

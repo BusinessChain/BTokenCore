@@ -253,12 +253,12 @@ internal partial class BlockchainBToken : Blockchain
             if (atomicSwaps.TryGetValue(reservation.IDAtomicSwap, out AtomicSwap atomicSwap)
               && atomicSwap.HeightCreated < heightWalk
               && !reservations.ContainsKey(atomicSwap.ID)
-              && heightWalk < atomicSwap.HeightRefund)
+              && heightWalk < atomicSwap.HeightCreated + TXOutputAtomicSwap.COUNT_BLOCKS_REFUND)
               reservations.Add(atomicSwap.ID, (reservation.IDAccountReceive, headerBitcoin.Height + atomicSwap.DeadlinePayment));
         }
 
       notesDue.AddRange(atomicSwaps.Values
-        .Where(s => !reservations.ContainsKey(s.ID) && s.HeightRefund <= height)
+        .Where(s => !reservations.ContainsKey(s.ID) && s.HeightCreated + TXOutputAtomicSwap.COUNT_BLOCKS_REFUND <= height)
         .OrderBy(s => s.ID, ComparerID)
         .Select(s => new TXOutputNote
         {
@@ -309,7 +309,7 @@ internal partial class BlockchainBToken : Blockchain
           if (tXOutput is TXOutputP2PKH tXOutputP2PKH && tXOutputP2PKH.Value > 0 && isSegmentApplied(GetIndexSegment(tXOutputP2PKH.IDAccount)))
             ChangeBalance(tXOutputP2PKH.IDAccount, height, tXOutputP2PKH.Value, isLimitChecked: true);
           else if (tXOutput is TXOutputAtomicSwap tXOutputAtomicSwap && isSegmentApplied(GetIndexSegment(tXOutputAtomicSwap.IDAtomicSwap)))
-            CreateAtomicSwap(tXOutputAtomicSwap, height, isLimitChecked);
+            CreateAtomicSwap(tXOutputAtomicSwap, tX.IDAccountSource, height, isLimitChecked);
           else if (tXOutput is TXOutputNote tXOutputNote)
             ApplyNote(tXOutputNote, height, isSegmentApplied);
 
@@ -369,7 +369,7 @@ internal partial class BlockchainBToken : Blockchain
       return LiteDatabase.GetCollection<AtomicSwap>(NAME_COLLECTION_ATOMIC_SWAPS).Count();
     }
 
-    void CreateAtomicSwap(TXOutputAtomicSwap tXOutputAtomicSwap, int height, bool isLimitChecked)
+    void CreateAtomicSwap(TXOutputAtomicSwap tXOutputAtomicSwap, byte[] iDAccountRefund, int height, bool isLimitChecked)
     {
       if (isLimitChecked && CountAtomicSwaps() >= TXOutputAtomicSwap.COUNT_ATOMIC_SWAPS_MAX)
         throw new ProtocolException($"Atomic swap {tXOutputAtomicSwap.IDAtomicSwap.ToHexString()} exceeds the limit of {TXOutputAtomicSwap.COUNT_ATOMIC_SWAPS_MAX} live atomic swaps.");
@@ -378,7 +378,7 @@ internal partial class BlockchainBToken : Blockchain
 
       CountRecordCreated(tXOutputAtomicSwap.IDAtomicSwap, indexSegment, isLimitChecked);
 
-      GetSegmentWritable(indexSegment).CreateAtomicSwap(tXOutputAtomicSwap, height);
+      GetSegmentWritable(indexSegment).CreateAtomicSwap(tXOutputAtomicSwap, iDAccountRefund, height);
     }
 
     void ApplyNote(TXOutputNote tXOutputNote, int height, Func<int, bool> isSegmentApplied)

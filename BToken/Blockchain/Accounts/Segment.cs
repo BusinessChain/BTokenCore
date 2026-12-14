@@ -104,7 +104,7 @@ internal partial class BlockchainBToken : Blockchain
         });
       }
 
-      internal void CreateAtomicSwap(TXOutputAtomicSwap tXOutputAtomicSwap, int height)
+      internal void CreateAtomicSwap(TXOutputAtomicSwap tXOutputAtomicSwap, byte[] iDAccountRefund, int height)
       {
         AtomicSwaps.Create(new AtomicSwap
         {
@@ -112,9 +112,7 @@ internal partial class BlockchainBToken : Blockchain
           Value = tXOutputAtomicSwap.Value,
           AmountBitcoin = tXOutputAtomicSwap.AmountBitcoin,
           IDAccountBitcoin = tXOutputAtomicSwap.IDAccountBitcoin,
-          HeightRefund = tXOutputAtomicSwap.HeightRefund,
-          IDAccountRefund = tXOutputAtomicSwap.IDAccountRefund,
-          Depth = tXOutputAtomicSwap.Depth,
+          IDAccountRefund = iDAccountRefund,
           DeadlinePayment = tXOutputAtomicSwap.DeadlinePayment,
           HeightCreated = height
         });
@@ -221,9 +219,7 @@ internal partial class BlockchainBToken : Blockchain
           bytesAtomicSwaps.AddRange(BitConverter.GetBytes(atomicSwapSerialized.Value));
           bytesAtomicSwaps.AddRange(BitConverter.GetBytes(atomicSwapSerialized.AmountBitcoin));
           bytesAtomicSwaps.AddRange(atomicSwapSerialized.IDAccountBitcoin);
-          bytesAtomicSwaps.AddRange(BitConverter.GetBytes(atomicSwapSerialized.HeightRefund));
           bytesAtomicSwaps.AddRange(atomicSwapSerialized.IDAccountRefund);
-          bytesAtomicSwaps.AddRange(BitConverter.GetBytes(atomicSwapSerialized.Depth));
           bytesAtomicSwaps.AddRange(BitConverter.GetBytes(atomicSwapSerialized.DeadlinePayment));
           bytesAtomicSwaps.AddRange(BitConverter.GetBytes(atomicSwapSerialized.HeightCreated));
 
@@ -302,9 +298,7 @@ internal partial class BlockchainBToken : Blockchain
             Value = segment.Read<long>(ref index),
             AmountBitcoin = segment.Read<long>(ref index),
             IDAccountBitcoin = segment.ReadBytes(ref index, Crypto.LENGTH_HASH160),
-            HeightRefund = segment.Read<int>(ref index),
             IDAccountRefund = segment.ReadBytes(ref index, Crypto.LENGTH_HASH160),
-            Depth = segment.Read<int>(ref index),
             DeadlinePayment = segment.Read<int>(ref index),
             HeightCreated = segment.Read<int>(ref index)
           });
