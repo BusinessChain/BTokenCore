@@ -87,6 +87,9 @@ internal partial class BlockchainBToken : Blockchain
           if (isCoinbase)
             throw new ProtocolException("Coinbase contains a atomic swap output.");
 
+          if (TXOutputs.Any(o => o is TXOutputAtomicSwap))
+            throw new ProtocolException("TX contains more than one atomic swap output.");
+
           if (tXOutputAtomicSwap.Value <= 0)
             throw new ProtocolException($"Value {tXOutputAtomicSwap.Value} of atomic swap output not above zero.");
 

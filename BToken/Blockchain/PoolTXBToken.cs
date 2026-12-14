@@ -91,9 +91,7 @@ internal partial class BlockchainBToken : Blockchain
       if (accountInPool.tXBundles.Sum(b => b.TXs.Count) >= COUNT_TXS_MAX_ACCOUNT)
         throw new ProtocolException($"TX {tXBToken.Hash.ToHexString()} exceeds the {COUNT_TXS_MAX_ACCOUNT} pool TXs allowed per account.");
 
-      List<byte[]> iDsCreated = GetIDsPaid(tXBToken)
-        .Where(id => !IsAccountExistingNext(id))
-        .ToList();
+      List<byte[]> iDsCreated = GetIDsCreated(tXBToken);
 
       foreach (IGrouping<int, byte[]> iDsCreatedSegment in iDsCreated.GroupBy(DatabaseAccounts.GetIndexSegment))
         if (!IsSegmentOpen(iDsCreatedSegment.Key, iDsCreatedSegment.Count()))
@@ -101,12 +99,32 @@ internal partial class BlockchainBToken : Blockchain
             $"TX {tXBToken.Hash.ToHexString()} pays to {string.Join(", ", iDsCreatedSegment.Select(id => id.BinaryToBase58Check()))}, " +
             $"whose segment {iDsCreatedSegment.Key} accepts no new accounts at the moment. Ask the receiver for a different address.");
 
-      if (Accounts.CountAtomicSwaps() + CountAtomicSwapsPending + tXBToken.TXOutputs.OfType<TXOutputAtomicSwap>().Count() > TXOutputAtomicSwap.COUNT_ATOMIC_SWAPS_MAX)
-        throw new ProtocolException($"TX {tXBToken.Hash.ToHexString()} exceeds the limit of {TXOutputAtomicSwap.COUNT_ATOMIC_SWAPS_MAX} live atomic swaps.");
+      TXBToken tXAtomicSwapEvicted = null;
+
+      if (tXBToken.TXOutputs.Any(o => o is TXOutputAtomicSwap) &&
+        Accounts.CountAtomicSwaps() + CountAtomicSwapsPending >= TXOutputAtomicSwap.COUNT_ATOMIC_SWAPS_MAX)
+      {
+        tXAtomicSwapEvicted = GetTXsAtomicSwapCheapestFirst()
+          .FirstOrDefault(t => !t.IDAccountSource.IsAllBytesEqual(tXBToken.IDAccountSource));
+
+        if (tXAtomicSwapEvicted == null ||
+          tXBToken.Fee < tXAtomicSwapEvicted.Fee + FEE_PER_BYTE_INCREMENT * tXBToken.CountBytes)
+          throw new ProtocolException(
+            $"TX {tXBToken.Hash.ToHexString()} does not outbid the cheapest pending atomic swap TX by the fee increment " +
+            $"within the limit of {TXOutputAtomicSwap.COUNT_ATOMIC_SWAPS_MAX} live atomic swaps.");
+      }
 
       accountInPool.account.SpendTX(tXBToken);
 
       TXsByIDAccountSource[tXBToken.IDAccountSource] = accountInPool;
+
+      if (tXAtomicSwapEvicted != null)
+      {
+        RemoveTXFromIndexes(tXAtomicSwapEvicted);
+        ReverifyAccounts(new[] { tXAtomicSwapEvicted.IDAccountSource });
+
+        iDsCreated = GetIDsCreated(tXBToken);
+      }
 
       InsertTX(tXBToken, iPPeerRelaying, isFromBlockRolledBack: false);
 
@@ -181,6 +199,13 @@ internal partial class BlockchainBToken : Blockchain
       return GetOutputsPaid(tX)
         .Select(o => o.iD)
         .Distinct(new EqualityComparerByteArray());
+    }
+
+    List<byte[]> GetIDsCreated(TXBToken tX)
+    {
+      return GetIDsPaid(tX)
+        .Where(id => !IsAccountExistingNext(id))
+        .ToList();
     }
 
     internal bool CanReceive(byte[] iDAccount)
@@ -260,13 +285,7 @@ internal partial class BlockchainBToken : Blockchain
 
       HashSet<byte[]> iDsAccountSourceDropped = new(new EqualityComparerByteArray());
 
-      List<TXBToken> tXsCreatingNewestFirst = TXsByHash.Values
-        .OrderByDescending(t => t.sequenceNumberTX)
-        .Select(t => t.tX)
-        .Where(t => t.TXOutputs.Any(o => o is TXOutputAtomicSwap))
-        .ToList();
-
-      foreach (TXBToken tX in tXsCreatingNewestFirst)
+      foreach (TXBToken tX in GetTXsAtomicSwapCheapestFirst().ToList())
       {
         if (countAtomicSwapsLive + CountAtomicSwapsPending <= TXOutputAtomicSwap.COUNT_ATOMIC_SWAPS_MAX)
           break;
@@ -276,6 +295,15 @@ internal partial class BlockchainBToken : Blockchain
       }
 
       ReverifyAccounts(iDsAccountSourceDropped);
+    }
+
+    IEnumerable<TXBToken> GetTXsAtomicSwapCheapestFirst()
+    {
+      return TXsByHash.Values
+        .OrderBy(t => t.tX.Fee)
+        .ThenByDescending(t => t.sequenceNumberTX)
+        .Select(t => t.tX)
+        .Where(t => t.TXOutputs.Any(o => o is TXOutputAtomicSwap));
     }
 
     void EvictTXsOverCap()

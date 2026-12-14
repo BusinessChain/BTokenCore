@@ -8,7 +8,7 @@ internal partial class BlockchainBToken : Blockchain
 
     internal const int COUNT_BLOCKS_DEADLINE_MAX = 24;
 
-    internal const int COUNT_ATOMIC_SWAPS_MAX = 10000;
+    internal const int COUNT_ATOMIC_SWAPS_MAX = 1000;
 
     internal const int LENGTH_SCRIPT_ATOMIC_SWAP = 5 + sizeof(long) + Crypto.LENGTH_HASH160 + sizeof(int);
 
