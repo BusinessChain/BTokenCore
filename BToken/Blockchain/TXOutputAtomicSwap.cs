@@ -18,7 +18,7 @@ internal partial class BlockchainBToken : Blockchain
     internal long AmountBitcoin;
     internal int CountBlocksReservationExpires;
 
-    internal byte[] IDAtomicSwap;
+    internal byte[] ID;
 
 
     internal TXOutputAtomicSwap()

@@ -334,7 +334,7 @@ internal partial class BlockchainBToken : Blockchain
         foreach (TXOutput tXOutput in tX.TXOutputs)
           if (tXOutput is TXOutputP2PKH tXOutputP2PKH && tXOutputP2PKH.Value > 0 && isSegmentApplied(GetIndexSegment(tXOutputP2PKH.IDAccount)))
             ChangeBalance(tXOutputP2PKH.IDAccount, height, tXOutputP2PKH.Value, isLimitChecked: true);
-          else if (tXOutput is TXOutputAtomicSwap tXOutputAtomicSwap && isSegmentApplied(GetIndexSegment(tXOutputAtomicSwap.IDAtomicSwap)))
+          else if (tXOutput is TXOutputAtomicSwap tXOutputAtomicSwap && isSegmentApplied(GetIndexSegment(tXOutputAtomicSwap.ID)))
             CreateAtomicSwap(tXOutputAtomicSwap, tX.IDAccountSource, height, isLimitChecked);
 
         if (i > 0 && isSegmentApplied(GetIndexSegment(tX.IDAccountSource)))
@@ -399,11 +399,11 @@ internal partial class BlockchainBToken : Blockchain
     void CreateAtomicSwap(TXOutputAtomicSwap tXOutputAtomicSwap, byte[] iDAccountRefund, int height, bool isLimitChecked)
     {
       if (isLimitChecked && CountAtomicSwaps() >= TXOutputAtomicSwap.COUNT_ATOMIC_SWAPS_MAX)
-        throw new ProtocolException($"Atomic swap {tXOutputAtomicSwap.IDAtomicSwap.ToHexString()} exceeds the limit of {TXOutputAtomicSwap.COUNT_ATOMIC_SWAPS_MAX} live atomic swaps.");
+        throw new ProtocolException($"Atomic swap {tXOutputAtomicSwap.ID.ToHexString()} exceeds the limit of {TXOutputAtomicSwap.COUNT_ATOMIC_SWAPS_MAX} live atomic swaps.");
 
-      int indexSegment = GetIndexSegment(tXOutputAtomicSwap.IDAtomicSwap);
+      int indexSegment = GetIndexSegment(tXOutputAtomicSwap.ID);
 
-      CountRecordCreated(tXOutputAtomicSwap.IDAtomicSwap, indexSegment, isLimitChecked);
+      CountRecordCreated(tXOutputAtomicSwap.ID, indexSegment, isLimitChecked);
 
       GetSegmentWritable(indexSegment).CreateAtomicSwap(tXOutputAtomicSwap, iDAccountRefund, height);
     }

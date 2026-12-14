@@ -191,7 +191,7 @@ internal partial class BlockchainBToken : Blockchain
         if (tXOutput is TXOutputP2PKH tXOutputP2PKH && tXOutputP2PKH.Value > 0)
           yield return (tXOutputP2PKH.IDAccount, tXOutputP2PKH.Value);
         else if (tXOutput is TXOutputAtomicSwap tXOutputAtomicSwap)
-          yield return (tXOutputAtomicSwap.IDAtomicSwap, tXOutputAtomicSwap.Value);
+          yield return (tXOutputAtomicSwap.ID, tXOutputAtomicSwap.Value);
     }
 
     static IEnumerable<byte[]> GetIDsPaid(TXBToken tX)

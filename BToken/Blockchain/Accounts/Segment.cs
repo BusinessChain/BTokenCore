@@ -108,7 +108,7 @@ internal partial class BlockchainBToken : Blockchain
       {
         AtomicSwaps.Create(new AtomicSwap
         {
-          ID = tXOutputAtomicSwap.IDAtomicSwap,
+          ID = tXOutputAtomicSwap.ID,
           Value = tXOutputAtomicSwap.Value,
           AmountBitcoin = tXOutputAtomicSwap.AmountBitcoin,
           IDAccountRefund = iDAccountRefund,

@@ -109,7 +109,7 @@ internal partial class BlockchainBToken : Blockchain
 
       for (int i = 0; i < TXOutputs.Count; i += 1)
         if (TXOutputs[i] is TXOutputAtomicSwap tXOutputAtomicSwap)
-          tXOutputAtomicSwap.IDAtomicSwap = Crypto.ComputeHash160([.. iDToken, .. Hash, .. BitConverter.GetBytes(i)]);
+          tXOutputAtomicSwap.ID = Crypto.ComputeHash160([.. iDToken, .. Hash, .. BitConverter.GetBytes(i)]);
 
       if (!isCoinbase)
       {
