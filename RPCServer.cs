@@ -91,8 +91,17 @@ public partial class Node
               ReadBytesHex(parameters, "keyPublic"),
               ReadInt64(parameters, "fee"),
               ReadArray(parameters, "outputs")
-                .Select((o, i) => (ReadIDAccount(o, "address", $"outputs[{i}]."), ReadInt64(o, "value", $"outputs[{i}].")))
+                .Select((o, i) => (TXOutput)new TXOutputP2PKH(ReadInt64(o, "value", $"outputs[{i}]."), ReadIDAccount(o, "address", $"outputs[{i}].")))
                 .ToList()).ConfigureAwait(false);
+            break;
+
+          case "createTXAtomicSwapUnsigned":
+            result = await CreateTXAtomicSwapUnsigned(
+              ReadBytesHex(parameters, "keyPublic"),
+              ReadInt64(parameters, "fee"),
+              ReadInt64(parameters, "value"),
+              ReadInt64(parameters, "amountBitcoin"),
+              ReadInt32(parameters, "deadlinePayment")).ConfigureAwait(false);
             break;
 
           case "submitTXBTokenSigned":
@@ -347,10 +356,22 @@ public partial class Node
           : null);
     }
 
-    async Task<Dictionary<string, object>> CreateTXBTokenUnsigned(byte[] keyPublic, long fee, List<(byte[] iDAccount, long value)> outputs)
+    async Task<Dictionary<string, object>> CreateTXAtomicSwapUnsigned(byte[] keyPublic, long fee, long value, long amountBitcoin, int deadlinePayment)
     {
-      List<TXOutputP2PKH> tXOutputs = outputs.Select(o => new TXOutputP2PKH(o.value, o.iDAccount)).ToList();
+      BlockchainBToken.TXOutputAtomicSwap tXOutputAtomicSwap = new()
+      {
+        Value = value,
+        AmountBitcoin = amountBitcoin,
+        DeadlinePayment = deadlinePayment
+      };
 
+      tXOutputAtomicSwap.Serialize();
+
+      return await CreateTXBTokenUnsigned(keyPublic, fee, [tXOutputAtomicSwap]).ConfigureAwait(false);
+    }
+
+    async Task<Dictionary<string, object>> CreateTXBTokenUnsigned(byte[] keyPublic, long fee, List<TXOutput> tXOutputs)
+    {
       BlockchainBToken.TXBToken tX = await Node.NetworkBToken.BlockchainBToken.RunLocked(() => Node.NetworkBToken.BlockchainBToken.CreateTXBTokenUnsigned(keyPublic, fee, tXOutputs));
 
       return new Dictionary<string, object>
