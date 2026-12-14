@@ -111,7 +111,6 @@ internal partial class BlockchainBToken : Blockchain
           ID = tXOutputAtomicSwap.IDAtomicSwap,
           Value = tXOutputAtomicSwap.Value,
           AmountBitcoin = tXOutputAtomicSwap.AmountBitcoin,
-          IDAccountBitcoin = tXOutputAtomicSwap.IDAccountBitcoin,
           IDAccountRefund = iDAccountRefund,
           DeadlinePayment = tXOutputAtomicSwap.DeadlinePayment,
           HeightCreated = height
@@ -218,7 +217,6 @@ internal partial class BlockchainBToken : Blockchain
           bytesAtomicSwaps.AddRange(atomicSwapSerialized.ID);
           bytesAtomicSwaps.AddRange(BitConverter.GetBytes(atomicSwapSerialized.Value));
           bytesAtomicSwaps.AddRange(BitConverter.GetBytes(atomicSwapSerialized.AmountBitcoin));
-          bytesAtomicSwaps.AddRange(atomicSwapSerialized.IDAccountBitcoin);
           bytesAtomicSwaps.AddRange(atomicSwapSerialized.IDAccountRefund);
           bytesAtomicSwaps.AddRange(BitConverter.GetBytes(atomicSwapSerialized.DeadlinePayment));
           bytesAtomicSwaps.AddRange(BitConverter.GetBytes(atomicSwapSerialized.HeightCreated));
@@ -297,7 +295,6 @@ internal partial class BlockchainBToken : Blockchain
             ID = segment.ReadBytes(ref index, Crypto.LENGTH_HASH160),
             Value = segment.Read<long>(ref index),
             AmountBitcoin = segment.Read<long>(ref index),
-            IDAccountBitcoin = segment.ReadBytes(ref index, Crypto.LENGTH_HASH160),
             IDAccountRefund = segment.ReadBytes(ref index, Crypto.LENGTH_HASH160),
             DeadlinePayment = segment.Read<int>(ref index),
             HeightCreated = segment.Read<int>(ref index)

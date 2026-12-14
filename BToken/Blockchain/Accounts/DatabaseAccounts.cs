@@ -230,7 +230,7 @@ internal partial class BlockchainBToken : Blockchain
             if (atomicSwaps.TryGetValue(payment.IDAtomicSwap, out AtomicSwap atomicSwap)
               && reservations.TryGetValue(atomicSwap.ID, out (byte[] iDAccountReceive, int heightBitcoinDeadline) reservation)
               && payment.IDAccountReceive.IsAllBytesEqual(reservation.iDAccountReceive)
-              && payment.OutputsPaid.Where(o => o.IDAccount.IsAllBytesEqual(atomicSwap.IDAccountBitcoin)).Sum(o => (decimal)o.Value) >= atomicSwap.AmountBitcoin
+              && payment.OutputsPaid.Where(o => o.IDAccount.IsAllBytesEqual(atomicSwap.IDAccountRefund)).Sum(o => (decimal)o.Value) >= atomicSwap.AmountBitcoin
               && headerBitcoin.Height <= reservation.heightBitcoinDeadline)
             {
               if (heightWalk == height)

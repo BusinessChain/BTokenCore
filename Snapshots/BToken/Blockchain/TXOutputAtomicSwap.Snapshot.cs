@@ -10,7 +10,6 @@ internal partial class BlockchainBToken : Blockchain
 
       snapshotState["value"] = Value;
       snapshotState["amountBitcoin"] = AmountBitcoin;
-      snapshotState["iDAccountBitcoin"] = IDAccountBitcoin.ToHexString();
       snapshotState["deadlinePayment"] = DeadlinePayment;
 
       snapshotState["iDAtomicSwap"] = IDAtomicSwap.ToHexString();
