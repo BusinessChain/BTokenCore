@@ -101,7 +101,7 @@ public partial class Node
               ReadInt64(parameters, "fee"),
               ReadInt64(parameters, "value"),
               ReadInt64(parameters, "amountBitcoin"),
-              ReadInt32(parameters, "deadlinePayment")).ConfigureAwait(false);
+              ReadInt32(parameters, "countBlocksReservationExpires")).ConfigureAwait(false);
             break;
 
           case "submitTXBTokenSigned":
@@ -388,13 +388,13 @@ public partial class Node
           : null);
     }
 
-    async Task<Dictionary<string, object>> CreateTXAtomicSwapUnsigned(byte[] keyPublic, long fee, long value, long amountBitcoin, int deadlinePayment)
+    async Task<Dictionary<string, object>> CreateTXAtomicSwapUnsigned(byte[] keyPublic, long fee, long value, long amountBitcoin, int countBlocksReservationExpires)
     {
       BlockchainBToken.TXOutputAtomicSwap tXOutputAtomicSwap = new()
       {
         Value = value,
         AmountBitcoin = amountBitcoin,
-        DeadlinePayment = deadlinePayment
+        CountBlocksReservationExpires = countBlocksReservationExpires
       };
 
       tXOutputAtomicSwap.Serialize();
@@ -485,7 +485,7 @@ public partial class Node
             ["value"] = s.atomicSwap.Value,
             ["amountBitcoin"] = s.atomicSwap.AmountBitcoin,
             ["address"] = s.atomicSwap.IDAccountRefund.BinaryToBase58Check(),
-            ["deadlinePayment"] = s.atomicSwap.DeadlinePayment,
+            ["countBlocksReservationExpires"] = s.atomicSwap.CountBlocksReservationExpires,
             ["heightCreated"] = s.atomicSwap.HeightCreated,
             ["heightRefund"] = heightRefund,
             ["isOpen"] = s.reservation == null && s.payment == null && heightNext < heightRefund,
@@ -495,7 +495,7 @@ public partial class Node
           if (s.reservation is (byte[] iDAccountReceive, int heightBitcoinDeadline))
           {
             atomicSwap["addressReceive"] = iDAccountReceive.BinaryToBase58Check();
-            atomicSwap["heightBitcoinReservation"] = heightBitcoinDeadline - s.atomicSwap.DeadlinePayment;
+            atomicSwap["heightBitcoinReservation"] = heightBitcoinDeadline - s.atomicSwap.CountBlocksReservationExpires;
             atomicSwap["heightBitcoinDeadline"] = heightBitcoinDeadline;
           }
 

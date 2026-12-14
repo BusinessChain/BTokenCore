@@ -293,7 +293,7 @@ internal partial class BlockchainBToken : Blockchain
               && atomicSwap.HeightCreated < heightWalk
               && !reservations.ContainsKey(atomicSwap.ID)
               && heightWalk < atomicSwap.HeightCreated + TXOutputAtomicSwap.COUNT_BLOCKS_REFUND)
-              reservations.Add(atomicSwap.ID, (reservation.IDAccountReceive, headerBitcoin.Height + atomicSwap.DeadlinePayment));
+              reservations.Add(atomicSwap.ID, (reservation.IDAccountReceive, headerBitcoin.Height + atomicSwap.CountBlocksReservationExpires));
         }
 
       return (atomicSwaps, reservations, releases);
