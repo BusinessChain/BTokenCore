@@ -194,6 +194,20 @@ internal partial class BlockchainBToken : Blockchain
     return headersBitcoin;
   }
 
+  internal List<(AtomicSwap atomicSwap, (byte[] iDAccountReceive, int heightBitcoinDeadline)? reservation)> GetAtomicSwaps()
+  {
+    if (!Synchronizer.IsAccountsAtTip())
+      return null;
+
+    int heightNext = ChainRoot.HeaderTipBlockchain.Height + 1;
+    List<Header> headersBitcoinUnanchored = new();
+
+    for (Header headerBitcoin = ChainRoot.HeaderTipBlockchain.HeaderParent.HeaderNext; headerBitcoin != null && headerBitcoin.Height <= BlockchainParent.GetHeight(); headerBitcoin = headerBitcoin.HeaderNext)
+      headersBitcoinUnanchored.Add(headerBitcoin);
+
+    return Accounts.LoadAtomicSwaps(heightNext, h => h == heightNext ? [.. GetHeadersBitcoinCovered(h), .. headersBitcoinUnanchored] : GetHeadersBitcoinCovered(h));
+  }
+
   protected override void RollBackBlock(Block block)
   {
     BlocksAwaitingInsertion.BlocksAwaitingAnchor.Upsert(PoolBlocksAwaitingInsertion.CreateDocumentBlockAwaitingAnchor(block, PoolBlocksAwaitingInsertion.KIND_ROLLED_BACK));

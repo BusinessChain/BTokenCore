@@ -120,6 +120,24 @@ public partial class Node
               ReadInt64(parameters, "fee")).ConfigureAwait(false);
             break;
 
+          case "reserveAtomicSwap":
+            result = await SendTXSettlement(
+              ReadIDAtomicSwap(parameters),
+              ReadIDAccount(parameters, "addressReceive"),
+              null,
+              0,
+              ReadInt64(parameters, "fee")).ConfigureAwait(false);
+            break;
+
+          case "payAtomicSwap":
+            result = await SendTXSettlement(
+              ReadIDAtomicSwap(parameters),
+              ReadIDAccount(parameters, "addressReceive"),
+              ReadIDAccount(parameters, "address"),
+              ReadInt64(parameters, "amountBitcoin"),
+              ReadInt64(parameters, "fee")).ConfigureAwait(false);
+            break;
+
           case "importKeysMiner":
             await ImportKeysMiner(ReadStrings(parameters, "bitcoin")).ConfigureAwait(false);
             break;
@@ -132,6 +150,10 @@ public partial class Node
             result = await GetTXsAccount(
               ReadIDAccount(parameters, "address"),
               ReadInt32(parameters, "height")).ConfigureAwait(false);
+            break;
+
+          case "getAtomicSwaps":
+            result = await GetAtomicSwaps().ConfigureAwait(false);
             break;
 
           case "getBalanceAccount":
@@ -265,6 +287,16 @@ public partial class Node
       {
         throw new ProtocolException($"The parameter {property} is not hexadecimal.", property);
       }
+    }
+
+    static byte[] ReadIDAtomicSwap(JsonElement element)
+    {
+      byte[] iDAtomicSwap = ReadBytesHex(element, "iDAtomicSwap");
+
+      if (iDAtomicSwap.Length != Crypto.LENGTH_HASH160)
+        throw new ProtocolException($"The parameter iDAtomicSwap must have {Crypto.LENGTH_HASH160} bytes.", "iDAtomicSwap");
+
+      return iDAtomicSwap;
     }
 
     static byte[] ReadIDAccount(JsonElement element, string property, string prefix = "")
@@ -408,6 +440,17 @@ public partial class Node
       };
     }
 
+    async Task<Dictionary<string, object>> SendTXSettlement(byte[] iDAtomicSwap, byte[] iDAccountReceive, byte[] iDAccountPaid, long amountPaid, long fee)
+    {
+      BlockchainBitcoin.TXBitcoin tX = await Node.NetworkBToken.BlockchainBToken.RunLocked(() =>
+        ((BlockchainBitcoin.AnchorerBitcoin)Node.MinerBToken.AnchorerParent).CreateTXSettlement(iDAtomicSwap, iDAccountReceive, iDAccountPaid, amountPaid, fee));
+
+      return new Dictionary<string, object>
+      {
+        ["hash"] = tX.Hash.ToHexString()
+      };
+    }
+
     async Task ImportKeysMiner(List<string> keysBitcoin)
     {
       await Node.NetworkBToken.BlockchainBToken.RunLocked(() =>
@@ -420,6 +463,43 @@ public partial class Node
         {
           throw new ProtocolException(exception.Message, "bitcoin");
         }
+      });
+    }
+
+    async Task<List<Dictionary<string, object>>> GetAtomicSwaps()
+    {
+      return await Node.NetworkBToken.BlockchainBToken.RunLocked(() =>
+      {
+        if (Node.NetworkBToken.BlockchainBToken.GetAtomicSwaps() is not List<(BlockchainBToken.AtomicSwap atomicSwap, (byte[] iDAccountReceive, int heightBitcoinDeadline)? reservation)> atomicSwaps)
+          return null;
+
+        int heightNext = Node.NetworkBToken.BlockchainBToken.GetHeight() + 1;
+
+        return atomicSwaps.Select(s =>
+        {
+          int heightRefund = s.atomicSwap.HeightCreated + BlockchainBToken.TXOutputAtomicSwap.COUNT_BLOCKS_REFUND;
+
+          Dictionary<string, object> atomicSwap = new()
+          {
+            ["iDAtomicSwap"] = s.atomicSwap.ID.ToHexString(),
+            ["value"] = s.atomicSwap.Value,
+            ["amountBitcoin"] = s.atomicSwap.AmountBitcoin,
+            ["address"] = s.atomicSwap.IDAccountRefund.BinaryToBase58Check(),
+            ["deadlinePayment"] = s.atomicSwap.DeadlinePayment,
+            ["heightCreated"] = s.atomicSwap.HeightCreated,
+            ["heightRefund"] = heightRefund,
+            ["isOpen"] = s.reservation == null && heightNext < heightRefund
+          };
+
+          if (s.reservation is (byte[] iDAccountReceive, int heightBitcoinDeadline))
+          {
+            atomicSwap["addressReceive"] = iDAccountReceive.BinaryToBase58Check();
+            atomicSwap["heightBitcoinReservation"] = heightBitcoinDeadline - s.atomicSwap.DeadlinePayment;
+            atomicSwap["heightBitcoinDeadline"] = heightBitcoinDeadline;
+          }
+
+          return atomicSwap;
+        }).ToList();
       });
     }
 

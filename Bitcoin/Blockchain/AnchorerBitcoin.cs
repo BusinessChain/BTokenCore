@@ -236,6 +236,52 @@ internal partial class BlockchainBitcoin
       return tXWithdrawal;
     }
 
+    internal TXBitcoin CreateTXSettlement(byte[] iDAtomicSwap, byte[] iDAccountReceive, byte[] iDAccountPaid, long amountPaid, long fee)
+    {
+      List<TXOutputOwned> outputsSpent = [];
+      long valueSpent = 0;
+
+      foreach (TXOutputOwned output in LoadOutputsFree(LoadAnchorTXsUnconfirmed().Cast<TXBitcoin>().ToList()).OrderByDescending(o => o.Value).Take(COUNT_INPUTS_MAX))
+      {
+        outputsSpent.Add(output);
+        valueSpent += output.Value;
+
+        if (valueSpent >= amountPaid + fee)
+          break;
+      }
+
+      if (outputsSpent.Count == 0 || valueSpent < amountPaid + fee)
+        throw new ProtocolException($"The free funds of {valueSpent} satoshis do not cover the amount {amountPaid} plus the fee {fee}.", "fee");
+
+      TXBitcoin tXSettlement = CreateTX(outputsSpent, 0);
+
+      TXOutputSettlement tXOutputSettlement = new()
+      {
+        IDAtomicSwap = iDAtomicSwap,
+        IDAccountReceive = iDAccountReceive,
+        IsPayment = iDAccountPaid != null
+      };
+
+      if (tXOutputSettlement.IsPayment)
+        tXSettlement.TXOutputs.Add(new TXOutputP2PKH(amountPaid, iDAccountPaid));
+
+      tXOutputSettlement.Serialize();
+      tXSettlement.TXOutputs.Add(tXOutputSettlement);
+
+      long valueChange = valueSpent - amountPaid - fee;
+
+      if (valueChange >= VALUE_DUST_P2PKH)
+        tXSettlement.TXOutputs.Add(new TXOutputP2PKH(valueChange, Wallet.Hash160KeyPublicReceiving));
+
+      SendTX(tXSettlement, outputsSpent);
+
+      outputsSpent.ForEach(o => IDsOutputWithdrawn.Add(o.ID));
+
+      Console.WriteLine($"Settlement TX {tXSettlement.Hash.ToHexString()} with fee {tXSettlement.Fee} {(tXOutputSettlement.IsPayment ? $"pays {amountPaid} to {iDAccountPaid.BinaryToBase58Check()} for" : "reserves")} atomic swap {iDAtomicSwap.ToHexString()}.");
+
+      return tXSettlement;
+    }
+
     internal override long GetFeeAnchorMin()
     {
       return FEE_SURCHARGE_REPLACEMENT_ANCHOR;

@@ -216,15 +216,59 @@ internal partial class BlockchainBToken : Blockchain
 
     internal List<TXOutputNote> ComputeNotesDue(int height, Func<int, List<Header>> getHeadersBitcoinCovered)
     {
-      List<TXOutputNote> notesDue = new();
+      (Dictionary<byte[], AtomicSwap> atomicSwaps,
+        Dictionary<byte[], (byte[] iDAccountReceive, int heightBitcoinDeadline)> reservations,
+        List<(AtomicSwap atomicSwap, byte[] iDAccountReceive)> releases) = WalkSettlements(height, getHeadersBitcoinCovered);
 
+      List<TXOutputNote> notesDue = releases.Select(r => new TXOutputNote
+      {
+        Kind = TXOutputNote.KIND_RELEASE,
+        IDAtomicSwap = r.atomicSwap.ID,
+        IDAccount = r.iDAccountReceive,
+        Amount = r.atomicSwap.Value
+      }).ToList();
+
+      notesDue.AddRange(atomicSwaps.Values
+        .Where(s => !reservations.ContainsKey(s.ID) && s.HeightCreated + TXOutputAtomicSwap.COUNT_BLOCKS_REFUND <= height)
+        .OrderBy(s => s.ID, ComparerID)
+        .Select(s => new TXOutputNote
+        {
+          Kind = TXOutputNote.KIND_REFUND,
+          IDAtomicSwap = s.ID,
+          IDAccount = s.IDAccountRefund,
+          Amount = s.Value
+        }));
+
+      notesDue.ForEach(n => n.Serialize());
+
+      return notesDue;
+    }
+
+    internal List<(AtomicSwap atomicSwap, (byte[] iDAccountReceive, int heightBitcoinDeadline)? reservation)> LoadAtomicSwaps(int height, Func<int, List<Header>> getHeadersBitcoin)
+    {
+      (Dictionary<byte[], AtomicSwap> atomicSwaps,
+        Dictionary<byte[], (byte[] iDAccountReceive, int heightBitcoinDeadline)> reservations,
+        _) = WalkSettlements(height, getHeadersBitcoin);
+
+      return atomicSwaps.Values
+        .OrderBy(s => s.ID, ComparerID)
+        .Select(s => (s, reservations.TryGetValue(s.ID, out (byte[] iDAccountReceive, int heightBitcoinDeadline) reservation) ? reservation : ((byte[], int)?)null))
+        .ToList();
+    }
+
+    (Dictionary<byte[], AtomicSwap> atomicSwaps,
+      Dictionary<byte[], (byte[] iDAccountReceive, int heightBitcoinDeadline)> reservations,
+      List<(AtomicSwap atomicSwap, byte[] iDAccountReceive)> releases) WalkSettlements(int height, Func<int, List<Header>> getHeadersBitcoin)
+    {
       Dictionary<byte[], AtomicSwap> atomicSwaps = LiteDatabase.GetCollection<AtomicSwap>(NAME_COLLECTION_ATOMIC_SWAPS).FindAll()
         .ToDictionary(s => s.ID, new EqualityComparerByteArray());
 
       Dictionary<byte[], (byte[] iDAccountReceive, int heightBitcoinDeadline)> reservations = new(new EqualityComparerByteArray());
 
+      List<(AtomicSwap atomicSwap, byte[] iDAccountReceive)> releases = new();
+
       for (int heightWalk = atomicSwaps.Values.Select(s => s.HeightCreated + 1).DefaultIfEmpty(height + 1).Min(); heightWalk <= height; heightWalk += 1)
-        foreach (Header headerBitcoin in getHeadersBitcoinCovered(heightWalk))
+        foreach (Header headerBitcoin in getHeadersBitcoin(heightWalk))
         {
           foreach (TXOutputSettlement payment in headerBitcoin.Settlements.Where(s => s.IsPayment))
             if (atomicSwaps.TryGetValue(payment.IDAtomicSwap, out AtomicSwap atomicSwap)
@@ -234,13 +278,7 @@ internal partial class BlockchainBToken : Blockchain
               && headerBitcoin.Height <= reservation.heightBitcoinDeadline)
             {
               if (heightWalk == height)
-                notesDue.Add(new()
-                {
-                  Kind = TXOutputNote.KIND_RELEASE,
-                  IDAtomicSwap = atomicSwap.ID,
-                  IDAccount = reservation.iDAccountReceive,
-                  Amount = atomicSwap.Value
-                });
+                releases.Add((atomicSwap, reservation.iDAccountReceive));
 
               atomicSwaps.Remove(atomicSwap.ID);
               reservations.Remove(atomicSwap.ID);
@@ -257,20 +295,7 @@ internal partial class BlockchainBToken : Blockchain
               reservations.Add(atomicSwap.ID, (reservation.IDAccountReceive, headerBitcoin.Height + atomicSwap.DeadlinePayment));
         }
 
-      notesDue.AddRange(atomicSwaps.Values
-        .Where(s => !reservations.ContainsKey(s.ID) && s.HeightCreated + TXOutputAtomicSwap.COUNT_BLOCKS_REFUND <= height)
-        .OrderBy(s => s.ID, ComparerID)
-        .Select(s => new TXOutputNote
-        {
-          Kind = TXOutputNote.KIND_REFUND,
-          IDAtomicSwap = s.ID,
-          IDAccount = s.IDAccountRefund,
-          Amount = s.Value
-        }));
-
-      notesDue.ForEach(n => n.Serialize());
-
-      return notesDue;
+      return (atomicSwaps, reservations, releases);
     }
 
     internal long LoadRentSweep(int height)
