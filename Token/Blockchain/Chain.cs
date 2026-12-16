@@ -150,8 +150,10 @@ internal partial class Blockchain
 
     internal void InsertHeaderPlaceholder(Header headerPlaceholder, int heightBlockStoredOldest)
     {
-      Header headerLastInTree = FindInTree(
-        chain => chain.TryGetHeader(headerPlaceholder.Hash, out Header header) ? header : null);
+      if (FindHeaderInTree(headerPlaceholder.HashPrevious)?.HeaderParent == null)
+        return;
+
+      Header headerLastInTree = FindHeaderInTree(headerPlaceholder.Hash);
 
       if (headerLastInTree == null)
         InsertHeadersInTree([headerPlaceholder], heightBlockStoredOldest, out headerLastInTree);
@@ -160,6 +162,11 @@ internal partial class Blockchain
 
       if (headerLastInTree != null && headerLastInTree != headerPlaceholder && headerLastInTree.HeaderParent == null)
         headerLastInTree.HeaderParent = headerPlaceholder.HeaderParent;
+    }
+
+    Header FindHeaderInTree(byte[] hash)
+    {
+      return FindInTree(chain => chain.TryGetHeader(hash, out Header header) ? header : null);
     }
 
     Header FindHeaderAnchoredIn(Header headerParent)
