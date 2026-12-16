@@ -62,8 +62,6 @@ internal partial class BlockchainBToken : Blockchain
 
     long CountAccountsMaxNext;
 
-    int CountAtomicSwapsPending;
-
 
     internal PoolTXBToken(DatabaseAccounts accounts, long countBytesMaxPool)
     {
@@ -99,32 +97,9 @@ internal partial class BlockchainBToken : Blockchain
             $"TX {tXBToken.Hash.ToHexString()} pays to {string.Join(", ", iDsCreatedSegment.Select(id => id.BinaryToBase58Check()))}, " +
             $"whose segment {iDsCreatedSegment.Key} accepts no new accounts at the moment. Ask the receiver for a different address.");
 
-      TXBToken tXAtomicSwapEvicted = null;
-
-      if (tXBToken.TXOutputs.Any(o => o is TXOutputAtomicSwap) &&
-        Accounts.CountAtomicSwaps() + CountAtomicSwapsPending >= TXOutputAtomicSwap.COUNT_ATOMIC_SWAPS_MAX)
-      {
-        tXAtomicSwapEvicted = GetTXsAtomicSwapCheapestFirst()
-          .FirstOrDefault(t => !t.IDAccountSource.IsAllBytesEqual(tXBToken.IDAccountSource));
-
-        if (tXAtomicSwapEvicted == null ||
-          tXBToken.Fee < tXAtomicSwapEvicted.Fee + FEE_PER_BYTE_INCREMENT * tXBToken.CountBytes)
-          throw new ProtocolException(
-            $"TX {tXBToken.Hash.ToHexString()} does not outbid the cheapest pending atomic swap TX by the fee increment " +
-            $"within the limit of {TXOutputAtomicSwap.COUNT_ATOMIC_SWAPS_MAX} live atomic swaps.");
-      }
-
       accountInPool.account.SpendTX(tXBToken);
 
       TXsByIDAccountSource[tXBToken.IDAccountSource] = accountInPool;
-
-      if (tXAtomicSwapEvicted != null)
-      {
-        RemoveTXFromIndexes(tXAtomicSwapEvicted);
-        ReverifyAccounts(new[] { tXAtomicSwapEvicted.IDAccountSource });
-
-        iDsCreated = GetIDsCreated(tXBToken);
-      }
 
       InsertTX(tXBToken, iPPeerRelaying, isFromBlockRolledBack: false);
 
@@ -165,8 +140,6 @@ internal partial class BlockchainBToken : Blockchain
 
       RetestCreations(ValuePendingByIDPaid.Keys.ToList());
 
-      RetestAtomicSwaps();
-
       EvictTXsOverCap();
     }
 
@@ -179,7 +152,6 @@ internal partial class BlockchainBToken : Blockchain
       IDsCreatedPending.Clear();
       CountsCreatedPending = new int[COUNT_SEGMENTS];
       CountsAccountNext = null;
-      CountAtomicSwapsPending = 0;
       CountBytesTXs = 0;
       SequenceNumberTX = 0;
       SequenceNumberTXLowest = 0;
@@ -190,8 +162,6 @@ internal partial class BlockchainBToken : Blockchain
       foreach (TXOutput tXOutput in tX.TXOutputs)
         if (tXOutput is TXOutputP2PKH tXOutputP2PKH && tXOutputP2PKH.Value > 0)
           yield return (tXOutputP2PKH.IDAccount, tXOutputP2PKH.Value);
-        else if (tXOutput is TXOutputAtomicSwap tXOutputAtomicSwap)
-          yield return (tXOutputAtomicSwap.ID, tXOutputAtomicSwap.Value);
     }
 
     static IEnumerable<byte[]> GetIDsPaid(TXBToken tX)
@@ -276,36 +246,6 @@ internal partial class BlockchainBToken : Blockchain
       ReverifyAccounts(iDsAccountSourceDropped);
     }
 
-    void RetestAtomicSwaps()
-    {
-      int countAtomicSwapsLive = Accounts.CountAtomicSwaps();
-
-      if (countAtomicSwapsLive + CountAtomicSwapsPending <= TXOutputAtomicSwap.COUNT_ATOMIC_SWAPS_MAX)
-        return;
-
-      HashSet<byte[]> iDsAccountSourceDropped = new(new EqualityComparerByteArray());
-
-      foreach (TXBToken tX in GetTXsAtomicSwapCheapestFirst().ToList())
-      {
-        if (countAtomicSwapsLive + CountAtomicSwapsPending <= TXOutputAtomicSwap.COUNT_ATOMIC_SWAPS_MAX)
-          break;
-
-        RemoveTXFromIndexes(tX);
-        iDsAccountSourceDropped.Add(tX.IDAccountSource);
-      }
-
-      ReverifyAccounts(iDsAccountSourceDropped);
-    }
-
-    IEnumerable<TXBToken> GetTXsAtomicSwapCheapestFirst()
-    {
-      return TXsByHash.Values
-        .OrderBy(t => t.tX.Fee)
-        .ThenByDescending(t => t.sequenceNumberTX)
-        .Select(t => t.tX)
-        .Where(t => t.TXOutputs.Any(o => o is TXOutputAtomicSwap));
-    }
-
     void EvictTXsOverCap()
     {
       while (CountBytesTXs > CountBytesMaxPool)
@@ -344,7 +284,6 @@ internal partial class BlockchainBToken : Blockchain
     void InsertTX(TXBToken tX, string iPPeerRelaying, bool isFromBlockRolledBack)
     {
       CountBytesTXs += tX.CountBytes;
-      CountAtomicSwapsPending += tX.TXOutputs.OfType<TXOutputAtomicSwap>().Count();
 
       foreach ((byte[] iD, long value) in GetOutputsPaid(tX))
         ValuePendingByIDPaid[iD] = ValuePendingByIDPaid.GetValueOrDefault(iD) + value;
@@ -388,6 +327,7 @@ internal partial class BlockchainBToken : Blockchain
           iDsAccountReverified.Add(tXOutput.IDAccount);
       }
 
+      iDsAccountReverified.UnionWith(Accounts.IDsAccountCredited);
       iDsAccountReverified.UnionWith(RemoveTXsHeightInvalid(block.Header.Height + 1));
 
       ReverifyAccounts(iDsAccountReverified);
@@ -396,8 +336,6 @@ internal partial class BlockchainBToken : Blockchain
         .Concat(iDsAccountReverified)
         .Concat(ValuePendingByIDPaid.Keys.Where(isInSweepNext))
         .ToList());
-
-      RetestAtomicSwaps();
     }
 
     List<byte[]> RemoveTXsHeightInvalid(int heightBlockNext)
@@ -454,7 +392,6 @@ internal partial class BlockchainBToken : Blockchain
       TXsByHash.Remove(tX.Hash);
 
       CountBytesTXs -= tX.CountBytes;
-      CountAtomicSwapsPending -= tX.TXOutputs.OfType<TXOutputAtomicSwap>().Count();
 
       foreach ((byte[] iD, long value) in GetOutputsPaid(tX))
         if ((ValuePendingByIDPaid[iD] -= value) == 0)

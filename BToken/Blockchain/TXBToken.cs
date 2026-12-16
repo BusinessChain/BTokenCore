@@ -63,19 +63,10 @@ internal partial class BlockchainBToken : Blockchain
         TXOutput tXOutput = ParseTXOutput(buffer, ref index);
 
         if (tXOutput.GetType() == typeof(TXOutput))
-          throw new ProtocolException("TX output script is neither P2PKH nor token anchor nor atomic swap nor note.");
+          throw new ProtocolException("TX output script is neither P2PKH nor token anchor nor atomic swap.");
 
         if (tXOutput is TXOutputTokenAnchor && tXOutput.Value != 0)
           throw new ProtocolException("Value of token anchor output not zero.");
-
-        if (tXOutput is TXOutputNote)
-        {
-          if (!isCoinbase)
-            throw new ProtocolException("TX other than coinbase contains a note output.");
-
-          if (tXOutput.Value != 0)
-            throw new ProtocolException("Value of note output not zero.");
-        }
 
         if (tXOutput.Value < 0 || tXOutput.Value > SUPPLY_MAX - valueTX)
           throw new ProtocolException($"Value {tXOutput.Value} of TX output out of range.");
@@ -86,9 +77,6 @@ internal partial class BlockchainBToken : Blockchain
         {
           if (isCoinbase)
             throw new ProtocolException("Coinbase contains a atomic swap output.");
-
-          if (TXOutputs.Any(o => o is TXOutputAtomicSwap))
-            throw new ProtocolException("TX contains more than one atomic swap output.");
 
           if (tXOutputAtomicSwap.Value <= 0)
             throw new ProtocolException($"Value {tXOutputAtomicSwap.Value} of atomic swap output not above zero.");
@@ -137,9 +125,6 @@ internal partial class BlockchainBToken : Blockchain
       if (lengthScript == TXOutputAtomicSwap.LENGTH_SCRIPT_ATOMIC_SWAP &&
         TXOutputAtomicSwap.PREFIX_ATOMIC_SWAP.IsAllBytesEqual(buffer, indexScript))
         return new TXOutputAtomicSwap(buffer, ref indexScript);
-
-      if (TXOutputNote.IsNote(buffer, indexScript, lengthScript))
-        return new TXOutputNote(buffer, ref indexScript);
 
       return base.ParseScript(buffer, indexScript, lengthScript);
     }

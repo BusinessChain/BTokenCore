@@ -8,7 +8,7 @@ internal partial class BlockchainBToken : Blockchain
 
     internal const int COUNT_BLOCKS_RESERVATION_EXPIRES_MAX = 24;
 
-    internal const int COUNT_ATOMIC_SWAPS_MAX = 1000;
+    internal const int COUNT_BLOCKS_OPEN_MAX = COUNT_BLOCKS_REFUND + COUNT_BLOCKS_RESERVATION_EXPIRES_MAX - 1;
 
     internal const int LENGTH_SCRIPT_ATOMIC_SWAP = 5 + sizeof(long) + sizeof(int);
 

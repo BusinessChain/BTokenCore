@@ -18,7 +18,7 @@ internal partial class BlockchainBToken : Blockchain
 
   const int COUNT_BITS_INDEX_SEGMENT = 11;
   internal const int COUNT_SEGMENTS = 1 << COUNT_BITS_INDEX_SEGMENT;
-  const int COUNT_MAX_BLOCKS_STORED = COUNT_SEGMENTS + BITCOIN_REORG_MARGIN;
+  const int COUNT_MAX_BLOCKS_STORED = COUNT_SEGMENTS + BITCOIN_REORG_MARGIN + TXOutputAtomicSwap.COUNT_BLOCKS_OPEN_MAX - 1;
 
   Blockchain BlockchainParent;
 
@@ -396,17 +396,14 @@ internal partial class BlockchainBToken : Blockchain
 
     Block block = new(SizeBlockMax);
 
-    List<TXOutputNote> notesDue = Accounts.ComputeNotesDue(height, GetHeadersBitcoinCovered);
-
     int countBytesTXsMax = block.Buffer.Length
       - HeaderBToken.COUNT_HEADER_BYTES
       - VarInt.GetBytes(int.MaxValue).Length
-      - TXBToken.LENGTH_TX_COINBASE
-      - notesDue.Sum(n => sizeof(long) + VarInt.GetBytes(n.Script.Length).Length + n.Script.Length);
+      - TXBToken.LENGTH_TX_COINBASE;
 
     block.TXs = TXPool.GetTXs(countBytesTXsMax);
 
-    block.TXs.Insert(0, CreateTXCoinbase(iDAccountCoinbase, height, block.TXs.Sum(t => t.Fee), Accounts.LoadRentSweep(height), notesDue));
+    block.TXs.Insert(0, CreateTXCoinbase(iDAccountCoinbase, height, block.TXs.Sum(t => t.Fee), Accounts.LoadRentSweep(height)));
 
     HeaderBToken header = new()
     {
@@ -418,12 +415,12 @@ internal partial class BlockchainBToken : Blockchain
 
     block.Header = header;
 
-    header.HashAccounts = Accounts.ComputeHash(block);
+    header.HashAccounts = Accounts.ComputeHash(block, GetHeadersBitcoinCovered);
 
     return block;
   }
 
-  TXBToken CreateTXCoinbase(byte[] iDAccountCoinbase, int height, long fees, long rent, List<TXOutputNote> notes)
+  TXBToken CreateTXCoinbase(byte[] iDAccountCoinbase, int height, long fees, long rent)
   {
     TXOutputP2PKH outputCoinbase = new(GetBlockReward(height) + fees + rent, iDAccountCoinbase);
 
@@ -433,7 +430,6 @@ internal partial class BlockchainBToken : Blockchain
     };
 
     tXCoinbase.TXOutputs.Add(outputCoinbase);
-    tXCoinbase.TXOutputs.AddRange(notes);
 
     tXCoinbase.SerializeUnsigned();
 

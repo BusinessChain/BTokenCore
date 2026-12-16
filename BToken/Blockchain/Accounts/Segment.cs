@@ -8,26 +8,33 @@ internal partial class BlockchainBToken : Blockchain
 {
   partial class DatabaseAccounts
   {
-    partial class Segment
+    class Segment
     {
       const long RENT_PER_BYTE = 1;
       const long RENT_SWEEP = RENT_PER_BYTE * Account.LENGTH_ACCOUNT;
 
-      Records<Account> Accounts;
-      Records<AtomicSwap> AtomicSwaps;
+      ILiteCollection<Account> AccountsStored;
       ILiteCollection<BsonDocument> UndoStored;
       BsonMapper Mapper;
       int Index;
+      Dictionary<byte[], Account> AccountsUndo = new(new EqualityComparerByteArray());
       List<Account> AccountsSwept = new();
 
 
       internal Segment(LiteDatabase liteDatabase, int index)
       {
-        Accounts = new(this, liteDatabase.GetCollection<Account>(NAME_COLLECTION), NAME_FIELD_ACCOUNT, a => a.ID, a => a.Balance, iD => new Account { ID = iD });
-        AtomicSwaps = new(this, liteDatabase.GetCollection<AtomicSwap>(NAME_COLLECTION_ATOMIC_SWAPS), NAME_FIELD_ATOMIC_SWAP, s => s.ID, s => s.Value, iD => new AtomicSwap { ID = iD });
+        AccountsStored = liteDatabase.GetCollection<Account>(NAME_COLLECTION);
         UndoStored = liteDatabase.GetCollection<BsonDocument>(NAME_COLLECTION_UNDO);
         Mapper = liteDatabase.Mapper;
         Index = index;
+      }
+
+      IEnumerable<Account> LoadAccounts()
+      {
+        return AccountsStored.Query()
+          .Where(QueryRange(NAME_FIELD_ID))
+          .OrderBy(NAME_FIELD_ID)
+          .ToEnumerable();
       }
 
       long GetOffsetRent(int height)
@@ -42,7 +49,7 @@ internal partial class BlockchainBToken : Blockchain
         List<Account> accountsSwept = new();
         long rent = 0;
 
-        foreach (Account account in Accounts.LoadSorted())
+        foreach (Account account in LoadAccounts())
           if (account.Balance <= offsetRent)
           {
             accountsSwept.Add(account);
@@ -65,14 +72,14 @@ internal partial class BlockchainBToken : Blockchain
         (AccountsSwept, long rent) = LoadSweep(height);
 
         foreach (Account account in AccountsSwept)
-          Accounts.Stored.Delete(account.ID);
+          AccountsStored.Delete(account.ID);
 
         return (AccountsSwept.Count, rent);
       }
 
       internal Account LoadAccount(byte[] iDAccount, int height)
       {
-        Account account = Accounts.Stored.FindById(iDAccount);
+        Account account = AccountsStored.FindById(iDAccount);
 
         if (account != null)
           account.Balance -= GetOffsetRent(height);
@@ -95,7 +102,10 @@ internal partial class BlockchainBToken : Blockchain
 
       internal void WriteAccount(Account account, int height)
       {
-        Accounts.Write(new Account
+        if (!AccountsUndo.ContainsKey(account.ID))
+          AccountsUndo.Add(account.ID, AccountsStored.FindById(account.ID) ?? new Account { ID = account.ID });
+
+        AccountsStored.Upsert(new Account
         {
           ID = account.ID,
           HeightAccountCreated = account.HeightAccountCreated,
@@ -104,35 +114,9 @@ internal partial class BlockchainBToken : Blockchain
         });
       }
 
-      internal void CreateAtomicSwap(TXOutputAtomicSwap tXOutputAtomicSwap, byte[] iDAccountRefund, int height)
-      {
-        AtomicSwaps.Create(new AtomicSwap
-        {
-          ID = tXOutputAtomicSwap.ID,
-          Value = tXOutputAtomicSwap.Value,
-          AmountBitcoin = tXOutputAtomicSwap.AmountBitcoin,
-          IDAccountRefund = iDAccountRefund,
-          CountBlocksReservationExpires = tXOutputAtomicSwap.CountBlocksReservationExpires,
-          HeightCreated = height
-        });
-      }
-
-      internal void ApplyNote(TXOutputNote note)
-      {
-        AtomicSwap atomicSwap = AtomicSwaps.Stored.FindById(note.IDAtomicSwap)
-          ?? throw new ProtocolException($"Atomic swap {note.IDAtomicSwap.ToHexString()} of note not found.");
-
-        if (atomicSwap.Value != note.Amount
-          || note.Kind == TXOutputNote.KIND_REFUND && !atomicSwap.IDAccountRefund.IsAllBytesEqual(note.IDAccount))
-          throw new ProtocolException($"Note of kind {note.Kind} does not match atomic swap {note.IDAtomicSwap.ToHexString()}.");
-
-        AtomicSwaps.Delete(atomicSwap.ID);
-      }
-
       internal void ClearUndo()
       {
-        Accounts.Undo.Clear();
-        AtomicSwaps.Undo.Clear();
+        AccountsUndo.Clear();
         AccountsSwept.Clear();
       }
 
@@ -140,24 +124,58 @@ internal partial class BlockchainBToken : Blockchain
       {
         int countAccountsDeleted = 0;
 
-        foreach (byte[] iD in Accounts.Undo.Keys)
+        foreach (byte[] iD in AccountsUndo.Keys)
           if (LoadAccount(iD, height).Balance == 0)
           {
-            Accounts.Stored.Delete(iD);
+            AccountsStored.Delete(iD);
             countAccountsDeleted += 1;
           }
 
         UndoStored.InsertBulk(
-          Accounts.Undo.Values.Select(a => Accounts.CreateDocumentUndo(a, height, isSweep: false))
-          .Concat(AccountsSwept.Select(a => Accounts.CreateDocumentUndo(a, height, isSweep: true)))
-          .Concat(AtomicSwaps.Undo.Values.Select(s => AtomicSwaps.CreateDocumentUndo(s, height, isSweep: false))));
+          AccountsUndo.Values.Select(a => CreateDocumentUndo(a, height, isSweep: false))
+          .Concat(AccountsSwept.Select(a => CreateDocumentUndo(a, height, isSweep: true))));
 
         return countAccountsDeleted;
       }
 
+      BsonDocument CreateDocumentUndo(Account account, int height, bool isSweep)
+      {
+        return new BsonDocument
+        {
+          [NAME_FIELD_HEIGHT] = height,
+          [NAME_FIELD_IS_SWEEP] = isSweep,
+          [NAME_FIELD_ACCOUNT] = Mapper.ToDocument(account)
+        };
+      }
+
+      IEnumerable<Account> LoadAccountsUndo(IEnumerable<BsonDocument> documentsUndo)
+      {
+        return documentsUndo.Select(d => Mapper.ToObject<Account>(d[NAME_FIELD_ACCOUNT].AsDocument));
+      }
+
       internal int RollBack(IEnumerable<BsonDocument> documentsUndo)
       {
-        return Accounts.RollBack(documentsUndo) + AtomicSwaps.RollBack(documentsUndo);
+        int changeCountAccounts = 0;
+
+        foreach (Account account in LoadAccountsUndo(documentsUndo))
+        {
+          bool isAccountStored = AccountsStored.FindById(account.ID) != null;
+
+          if (account.Balance > 0)
+          {
+            if (!isAccountStored)
+              changeCountAccounts += 1;
+
+            AccountsStored.Upsert(account);
+          }
+          else if (isAccountStored)
+          {
+            changeCountAccounts -= 1;
+            AccountsStored.Delete(account.ID);
+          }
+        }
+
+        return changeCountAccounts;
       }
 
       BsonExpression QueryRange(string pathID)
@@ -178,98 +196,100 @@ internal partial class BlockchainBToken : Blockchain
 
       internal byte[] ComputeHash()
       {
-        return SHA256.HashData(SerializeSegment(Accounts.LoadSorted(), AtomicSwaps.LoadSorted()));
+        return SHA256.HashData(SerializeSegment(LoadAccounts()));
       }
 
       internal byte[] SerializeAtHeight(int height)
       {
-        List<BsonDocument> documentsUndo = UndoStored.Query()
-          .Where(QueryRange(NAME_FIELD_ID_RECORD))
+        IEnumerable<BsonDocument> documentsUndo = UndoStored.Query()
+          .Where(QueryRange(PATH_ID_ACCOUNT_UNDO))
           .Where(Query.GT(NAME_FIELD_HEIGHT, height))
           .ToEnumerable()
           .OrderByDescending(d => d[NAME_FIELD_HEIGHT].AsInt32)
-          .ThenBy(d => d[NAME_FIELD_IS_SWEEP].AsBoolean)
-          .ToList();
+          .ThenBy(d => d[NAME_FIELD_IS_SWEEP].AsBoolean);
 
-        return SerializeSegment(Accounts.LoadAtHeight(documentsUndo), AtomicSwaps.LoadAtHeight(documentsUndo));
+        return SerializeSegment(LoadAccountsAtHeight(documentsUndo));
       }
 
-      internal static byte[] SerializeSegment(IEnumerable<Account> accounts, IEnumerable<AtomicSwap> atomicSwaps)
+      IEnumerable<Account> LoadAccountsAtHeight(IEnumerable<BsonDocument> documentsUndo)
       {
-        List<byte> bytesAccounts = new();
+        Dictionary<byte[], Account> accountsAtHeight = new(new EqualityComparerByteArray());
+
+        foreach (Account account in LoadAccountsUndo(documentsUndo))
+          accountsAtHeight[account.ID] = account;
+
+        List<Account> accountsUndoExisting = accountsAtHeight.Values
+          .Where(a => a.Balance > 0)
+          .OrderBy(a => a.ID, ComparerID)
+          .ToList();
+
+        int i = 0;
+
+        foreach (Account account in LoadAccounts().Where(a => !accountsAtHeight.ContainsKey(a.ID)))
+        {
+          for (; i < accountsUndoExisting.Count && ComparerID.Compare(accountsUndoExisting[i].ID, account.ID) < 0; i += 1)
+            yield return accountsUndoExisting[i];
+
+          yield return account;
+        }
+
+        for (; i < accountsUndoExisting.Count; i += 1)
+          yield return accountsUndoExisting[i];
+      }
+
+      internal static byte[] SerializeSegment(IEnumerable<Account> accounts)
+      {
+        List<byte> bytes = new();
         int countAccounts = 0;
 
         foreach (Account account in accounts)
         {
-          bytesAccounts.AddRange(account.ID);
-          bytesAccounts.AddRange(BitConverter.GetBytes(account.HeightAccountCreated));
-          bytesAccounts.AddRange(BitConverter.GetBytes(account.Nonce));
-          bytesAccounts.AddRange(BitConverter.GetBytes(account.Balance));
+          bytes.AddRange(account.ID);
+          bytes.AddRange(BitConverter.GetBytes(account.HeightAccountCreated));
+          bytes.AddRange(BitConverter.GetBytes(account.Nonce));
+          bytes.AddRange(BitConverter.GetBytes(account.Balance));
 
           countAccounts += 1;
         }
 
-        List<byte> bytesAtomicSwaps = new();
-        int countAtomicSwaps = 0;
-
-        foreach (AtomicSwap atomicSwapSerialized in atomicSwaps)
-        {
-          bytesAtomicSwaps.AddRange(atomicSwapSerialized.ID);
-          bytesAtomicSwaps.AddRange(BitConverter.GetBytes(atomicSwapSerialized.Value));
-          bytesAtomicSwaps.AddRange(BitConverter.GetBytes(atomicSwapSerialized.AmountBitcoin));
-          bytesAtomicSwaps.AddRange(atomicSwapSerialized.IDAccountRefund);
-          bytesAtomicSwaps.AddRange(BitConverter.GetBytes(atomicSwapSerialized.CountBlocksReservationExpires));
-          bytesAtomicSwaps.AddRange(BitConverter.GetBytes(atomicSwapSerialized.HeightCreated));
-
-          countAtomicSwaps += 1;
-        }
-
-        return [.. VarInt.GetBytes(countAccounts), .. bytesAccounts, .. VarInt.GetBytes(countAtomicSwaps), .. bytesAtomicSwaps];
+        return [.. VarInt.GetBytes(countAccounts), .. bytes];
       }
 
       internal int Install(byte[] segment)
       {
-        (List<Account> accounts, List<AtomicSwap> atomicSwaps) = ParseSegment(segment);
-        Accounts.Stored.InsertBulk(accounts);
-        AtomicSwaps.Stored.InsertBulk(atomicSwaps);
-        return accounts.Count + atomicSwaps.Count;
+        List<Account> accounts = ParseSegment(segment);
+        AccountsStored.InsertBulk(accounts);
+        return accounts.Count;
       }
 
       internal static bool IsSegmentValid(byte[] segment, int indexSegment)
       {
         List<Account> accounts;
-        List<AtomicSwap> atomicSwaps;
 
         try
         {
-          (accounts, atomicSwaps) = ParseSegment(segment);
+          accounts = ParseSegment(segment);
         }
         catch (Exception)
         {
           return false;
         }
 
-        return AreIDsValid(accounts.Select(a => a.ID).ToList(), indexSegment)
-          && AreIDsValid(atomicSwaps.Select(l => l.ID).ToList(), indexSegment);
-      }
-
-      static bool AreIDsValid(List<byte[]> iDs, int indexSegment)
-      {
-        for (int i = 0; i < iDs.Count; i += 1)
-          if (GetIndexSegment(iDs[i]) != indexSegment || i > 0 && ComparerID.Compare(iDs[i - 1], iDs[i]) >= 0)
+        for (int i = 0; i < accounts.Count; i += 1)
+          if (GetIndexSegment(accounts[i].ID) != indexSegment || i > 0 && ComparerID.Compare(accounts[i - 1].ID, accounts[i].ID) >= 0)
             return false;
 
         return true;
       }
 
-      static (List<Account> accounts, List<AtomicSwap> atomicSwaps) ParseSegment(byte[] segment)
+      static List<Account> ParseSegment(byte[] segment)
       {
         int index = 0;
 
         int countAccounts = VarInt.GetInt(segment, ref index);
 
-        if (index + (long)countAccounts * Account.LENGTH_ACCOUNT > segment.Length)
-          throw new ProtocolException($"Length {segment.Length} of DB is too short for its {countAccounts} accounts.");
+        if (index + (long)countAccounts * Account.LENGTH_ACCOUNT != segment.Length)
+          throw new ProtocolException($"Length {segment.Length} of DB does not match its {countAccounts} accounts.");
 
         List<Account> accounts = new();
 
@@ -282,25 +302,7 @@ internal partial class BlockchainBToken : Blockchain
             Balance = segment.Read<long>(ref index)
           });
 
-        int countAtomicSwaps = VarInt.GetInt(segment, ref index);
-
-        if (index + (long)countAtomicSwaps * AtomicSwap.LENGTH_ATOMIC_SWAP != segment.Length)
-          throw new ProtocolException($"Length {segment.Length} of DB does not match its {countAccounts} accounts and {countAtomicSwaps} atomic swaps.");
-
-        List<AtomicSwap> atomicSwaps = new();
-
-        for (int i = 0; i < countAtomicSwaps; i += 1)
-          atomicSwaps.Add(new()
-          {
-            ID = segment.ReadBytes(ref index, Crypto.LENGTH_HASH160),
-            Value = segment.Read<long>(ref index),
-            AmountBitcoin = segment.Read<long>(ref index),
-            IDAccountRefund = segment.ReadBytes(ref index, Crypto.LENGTH_HASH160),
-            CountBlocksReservationExpires = segment.Read<int>(ref index),
-            HeightCreated = segment.Read<int>(ref index)
-          });
-
-        return (accounts, atomicSwaps);
+        return accounts;
       }
     }
   }
