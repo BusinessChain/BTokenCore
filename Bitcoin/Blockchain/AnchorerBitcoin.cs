@@ -108,9 +108,9 @@ internal partial class BlockchainBitcoin
       });
     }
 
-    protected override bool IsAnchorConflicting(TX anchor, int height)
+    protected override bool IsTXConflicting(TX tX, int height)
     {
-      return ((TXBitcoin)anchor).Inputs.Any(i =>
+      return ((TXBitcoin)tX).Inputs.Any(i =>
         OutputsOwnedStored.FindById(TXOutputOwned.CreateID(i.TXIDOutput, i.IndexOutput)) is TXOutputOwned output
         && output.HeightSpent == height);
     }
@@ -168,14 +168,17 @@ internal partial class BlockchainBitcoin
 
     internal override long GetFunds()
     {
-      return OutputsOwnedStored.Find(Query.EQ(nameof(TXOutputOwned.HeightSpent), 0)).Where(o => !IDsOutputWithdrawn.Contains(o.ID)).Sum(o => o.Value)
+      return LoadOutputsFree([]).Sum(o => o.Value)
         - LoadAnchorTXsUnconfirmed().Sum(t => t.Fee);
     }
 
     List<TXOutputOwned> LoadOutputsFree(List<TXBitcoin> anchorsUnconfirmed)
     {
       HashSet<byte[]> iDsOutputOccupied = new(
-        anchorsUnconfirmed.SelectMany(t => t.Inputs).Select(i => TXOutputOwned.CreateID(i.TXIDOutput, i.IndexOutput)),
+        anchorsUnconfirmed
+          .Concat(LoadTXsUnconfirmed(SettlementsStored).Cast<TXBitcoin>())
+          .SelectMany(t => t.Inputs)
+          .Select(i => TXOutputOwned.CreateID(i.TXIDOutput, i.IndexOutput)),
         new EqualityComparerByteArray());
 
       iDsOutputOccupied.UnionWith(IDsOutputWithdrawn);
@@ -274,10 +277,13 @@ internal partial class BlockchainBitcoin
 
       SerializeTX(tXSettlement, outputsSpent);
 
-      if (!Network.TrySendTX(tXSettlement))
-        throw new ProtocolException($"No connected Bitcoin peer accepts the transaction with the fee {fee}, so it was not sent.", "fee");
+      InsertTXStored(SettlementsStored, tXSettlement);
 
-      outputsSpent.ForEach(o => IDsOutputWithdrawn.Add(o.ID));
+      if (!Network.TrySendTX(tXSettlement))
+      {
+        SettlementsStored.Delete(tXSettlement.Hash);
+        throw new ProtocolException($"No connected Bitcoin peer accepts the transaction with the fee {fee}, so it was not sent.", "fee");
+      }
 
       Console.WriteLine($"Settlement TX {tXSettlement.Hash.ToHexString()} with fee {tXSettlement.Fee} {(tXOutputSettlement.IsPayment ? $"pays {amountPaid} to {iDAccountPaid.BinaryToBase58Check()} for" : "reserves")} atomic swap {iDAtomicSwap.ToHexString()}.");
 
@@ -445,7 +451,7 @@ internal partial class BlockchainBitcoin
       if (anchorReplaced != null)
         AnchorsStored.Delete(anchorReplaced.Hash);
 
-      InsertAnchor(tXAnchor);
+      InsertTXStored(AnchorsStored, tXAnchor);
 
       Blockchain.AnnounceTransition(
         anchorReplaced == null ? KIND_ANCHOR_CREATED : KIND_ANCHOR_REPLACED,

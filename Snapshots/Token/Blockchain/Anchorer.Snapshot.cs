@@ -15,7 +15,7 @@ internal abstract partial class Blockchain
         ["addressFunding"] = Wallet.AddressAccountReceiving,
         ["anchors"] = AnchorsStored.FindAll().Select(documentAnchor =>
         {
-          TX anchor = ParseAnchor(documentAnchor);
+          TX anchor = ParseTXStored(documentAnchor);
           int heightConfirmed = documentAnchor[NAME_FIELD_HEIGHT_CONFIRMED].AsInt32;
 
           Dictionary<string, object> snapshotAnchor = anchor.GetSnapshotState();

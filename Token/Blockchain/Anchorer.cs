@@ -11,11 +11,13 @@ internal abstract partial class Blockchain
     internal Wallet Wallet;
 
     protected ILiteCollection<BsonDocument> AnchorsStored;
+    protected ILiteCollection<BsonDocument> SettlementsStored;
 
     const string NAME_FIELD_TX_RAW = "tXRaw";
     const string NAME_FIELD_FEE = "fee";
     const string NAME_FIELD_HEIGHT_CONFIRMED = "heightConfirmed";
     const string NAME_FIELD_TIME_SENT = "timeSent";
+    const string NAME_FIELD_HEIGHT_SENT = "heightSent";
 
 
     protected Anchorer(Blockchain blockchain, LiteDatabase liteDatabase)
@@ -24,6 +26,7 @@ internal abstract partial class Blockchain
       Wallet = new Wallet(blockchain.NameToken);
 
       AnchorsStored = liteDatabase.GetCollection<BsonDocument>("anchors");
+      SettlementsStored = liteDatabase.GetCollection<BsonDocument>("settlements");
 
       blockchain.OnBlockInsertedInTransaction += InsertBlockParent;
       blockchain.OnBlockRolledBackInTransaction += RollBackBlockParent;
@@ -41,7 +44,7 @@ internal abstract partial class Blockchain
 
     internal abstract long GetStepFeeDecrease();
 
-    protected abstract bool IsAnchorConflicting(TX anchor, int height);
+    protected abstract bool IsTXConflicting(TX tX, int height);
 
     protected abstract bool IsAnchorMissed(TX anchor);
 
@@ -61,65 +64,85 @@ internal abstract partial class Blockchain
 
       HashSet<byte[]> hashesTX = new(block.TXs.Select(t => t.Hash), new EqualityComparerByteArray());
 
-      foreach (BsonDocument documentAnchor in AnchorsStored.Find(Query.EQ(NAME_FIELD_HEIGHT_CONFIRMED, 0)).ToList())
+      foreach (ILiteCollection<BsonDocument> tXsStored in new[] { AnchorsStored, SettlementsStored })
       {
-        TX anchor = ParseAnchor(documentAnchor);
+        bool isAnchor = tXsStored == AnchorsStored;
+        string nameTX = isAnchor ? "Anchor" : "Settlement";
 
-        if (hashesTX.Contains(anchor.Hash))
+        foreach (BsonDocument documentTX in tXsStored.Find(Query.EQ(NAME_FIELD_HEIGHT_CONFIRMED, 0)).ToList())
         {
-          documentAnchor[NAME_FIELD_HEIGHT_CONFIRMED] = height;
-          AnchorsStored.Update(documentAnchor);
-          TryRemoveAnchorQueued(anchor);
+          TX tX = ParseTXStored(documentTX);
 
-          Console.WriteLine($"Anchor TX {documentAnchor[NAME_FIELD_ID].AsBinary.ToHexString()} confirmed at {Blockchain.NameToken} height {height}.");
-        }
-        else if (IsAnchorConflicting(anchor, height))
-        {
-          AnchorsStored.Delete(documentAnchor[NAME_FIELD_ID]);
-          TryRemoveAnchorQueued(anchor);
-          Blockchain.AnnounceTransition(KIND_ANCHOR_DELETED, [anchor.Hash]);
+          if (hashesTX.Contains(tX.Hash))
+          {
+            documentTX[NAME_FIELD_HEIGHT_CONFIRMED] = height;
+            tXsStored.Update(documentTX);
 
-          Console.WriteLine($"Anchor TX {documentAnchor[NAME_FIELD_ID].AsBinary.ToHexString()} evicted by a conflicting TX at {Blockchain.NameToken} height {height}.");
+            if (isAnchor)
+              TryRemoveAnchorQueued(tX);
+
+            Console.WriteLine($"{nameTX} TX {tX.Hash.ToHexString()} confirmed at {Blockchain.NameToken} height {height}.");
+          }
+          else if (IsTXConflicting(tX, height))
+          {
+            tXsStored.Delete(documentTX[NAME_FIELD_ID]);
+
+            if (isAnchor)
+            {
+              TryRemoveAnchorQueued(tX);
+              Blockchain.AnnounceTransition(KIND_ANCHOR_DELETED, [tX.Hash]);
+            }
+
+            Console.WriteLine($"{nameTX} TX {tX.Hash.ToHexString()} evicted by a conflicting TX at {Blockchain.NameToken} height {height}.");
+          }
         }
+
+        tXsStored.DeleteMany(Query.Between(NAME_FIELD_HEIGHT_CONFIRMED, 1, height - BITCOIN_REORG_MARGIN));
       }
 
-      AnchorsStored.DeleteMany(Query.Between(NAME_FIELD_HEIGHT_CONFIRMED, 1, height - BITCOIN_REORG_MARGIN));
+      SettlementsStored.DeleteMany(Query.And(
+        Query.EQ(NAME_FIELD_HEIGHT_CONFIRMED, 0),
+        Query.LTE(NAME_FIELD_HEIGHT_SENT, height - BlockchainBToken.TXOutputAtomicSwap.COUNT_BLOCKS_RESERVATION_EXPIRES_MAX)));
     }
 
     void RollBackBlockParent(Block block)
     {
       RollBackBlockParentFunds(block);
 
-      foreach (BsonDocument documentAnchor in AnchorsStored.Find(Query.GTE(NAME_FIELD_HEIGHT_CONFIRMED, block.Header.Height)).ToList())
-      {
-        documentAnchor[NAME_FIELD_HEIGHT_CONFIRMED] = 0;
-        AnchorsStored.Update(documentAnchor);
-        Blockchain.AnnounceTransition(KIND_ANCHOR_CONFIRMATION_LOST, [documentAnchor[NAME_FIELD_ID].AsBinary]);
-      }
+      foreach (ILiteCollection<BsonDocument> tXsStored in new[] { AnchorsStored, SettlementsStored })
+        foreach (BsonDocument documentTX in tXsStored.Find(Query.GTE(NAME_FIELD_HEIGHT_CONFIRMED, block.Header.Height)).ToList())
+        {
+          documentTX[NAME_FIELD_HEIGHT_CONFIRMED] = 0;
+          tXsStored.Update(documentTX);
+
+          if (tXsStored == AnchorsStored)
+            Blockchain.AnnounceTransition(KIND_ANCHOR_CONFIRMATION_LOST, [documentTX[NAME_FIELD_ID].AsBinary]);
+        }
     }
 
-    protected TX ParseAnchor(BsonDocument documentAnchor)
+    protected TX ParseTXStored(BsonDocument documentTX)
     {
-      byte[] tXRaw = documentAnchor[NAME_FIELD_TX_RAW].AsBinary;
+      byte[] tXRaw = documentTX[NAME_FIELD_TX_RAW].AsBinary;
       int index = 0;
 
       TX tX = Blockchain.Parser.ParseTX(tXRaw, ref index, isCoinbase: false, verifySignatures: false);
 
       tX.TXRaw = tXRaw;
-      tX.Fee = documentAnchor[NAME_FIELD_FEE].AsInt64;
+      tX.Fee = documentTX[NAME_FIELD_FEE].AsInt64;
 
       return tX;
     }
 
-    protected void InsertAnchor(TX tXAnchor)
+    protected void InsertTXStored(ILiteCollection<BsonDocument> tXsStored, TX tX)
     {
-      AnchorsStored.Insert(new BsonDocument
+      tXsStored.Insert(new BsonDocument
       {
-        [NAME_FIELD_ID] = tXAnchor.Hash,
-        [NAME_FIELD_TX_RAW] = tXAnchor.TXRaw,
-        [NAME_FIELD_FEE] = tXAnchor.Fee,
+        [NAME_FIELD_ID] = tX.Hash,
+        [NAME_FIELD_TX_RAW] = tX.TXRaw,
+        [NAME_FIELD_FEE] = tX.Fee,
         [NAME_FIELD_HEIGHT_CONFIRMED] = 0,
-        [NAME_FIELD_TIME_SENT] = DateTime.UtcNow.Ticks
+        [NAME_FIELD_TIME_SENT] = DateTime.UtcNow.Ticks,
+        [NAME_FIELD_HEIGHT_SENT] = Blockchain.GetHeight()
       });
     }
 
@@ -151,16 +174,28 @@ internal abstract partial class Blockchain
 
     protected List<TX> LoadAnchorTXsUnconfirmed()
     {
-      return AnchorsStored.Find(Query.EQ(NAME_FIELD_HEIGHT_CONFIRMED, 0))
-        .Select(ParseAnchor)
+      return LoadTXsUnconfirmed(AnchorsStored);
+    }
+
+    protected List<TX> LoadTXsUnconfirmed(ILiteCollection<BsonDocument> tXsStored)
+    {
+      return tXsStored.Find(Query.EQ(NAME_FIELD_HEIGHT_CONFIRMED, 0))
+        .Select(ParseTXStored)
         .ToList();
+    }
+
+    internal bool IsPaymentSent(byte[] iDAtomicSwap)
+    {
+      return LoadTXsUnconfirmed(SettlementsStored)
+        .Select(t => t.TXOutputs.OfType<TXOutputSettlement>().Single())
+        .Any(s => s.IsPayment && s.IDAtomicSwap.IsAllBytesEqual(iDAtomicSwap));
     }
 
     internal int CountAnchorsMissed(DateTime timeSentLatest)
     {
       return AnchorsStored.Find(Query.EQ(NAME_FIELD_HEIGHT_CONFIRMED, 0))
         .Where(d => d[NAME_FIELD_TIME_SENT].AsInt64 <= timeSentLatest.Ticks)
-        .Select(ParseAnchor)
+        .Select(ParseTXStored)
         .Count(IsAnchorMissed);
     }
   }

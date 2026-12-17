@@ -489,7 +489,8 @@ public partial class Node
             ["heightCreated"] = s.atomicSwap.HeightCreated,
             ["heightRefund"] = heightRefund,
             ["isOpen"] = s.reservation == null && s.payment == null && heightAfterNext < heightRefund,
-            ["isPaid"] = s.payment != null
+            ["isPaid"] = s.payment != null,
+            ["isPaymentSent"] = Node.MinerBToken.AnchorerParent.IsPaymentSent(s.atomicSwap.ID)
           };
 
           if (s.reservation is (byte[] iDAccountReceive, int heightBitcoinDeadline))
