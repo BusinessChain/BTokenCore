@@ -473,7 +473,7 @@ public partial class Node
         if (Node.NetworkBToken.BlockchainBToken.GetAtomicSwaps() is not { } atomicSwaps)
           return null;
 
-        int heightNext = Node.NetworkBToken.BlockchainBToken.GetHeight() + 1;
+        int heightAfterNext = Node.NetworkBToken.BlockchainBToken.GetHeight() + 2;
 
         return atomicSwaps.Select(s =>
         {
@@ -488,7 +488,7 @@ public partial class Node
             ["countBlocksReservationExpires"] = s.atomicSwap.CountBlocksReservationExpires,
             ["heightCreated"] = s.atomicSwap.HeightCreated,
             ["heightRefund"] = heightRefund,
-            ["isOpen"] = s.reservation == null && s.payment == null && heightNext < heightRefund,
+            ["isOpen"] = s.reservation == null && s.payment == null && heightAfterNext < heightRefund,
             ["isPaid"] = s.payment != null
           };
 

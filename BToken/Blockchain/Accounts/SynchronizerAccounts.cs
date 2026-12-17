@@ -134,7 +134,6 @@ internal partial class BlockchainBToken : Blockchain
           sweeps,
           headerAccountsInstalled,
           Blockchain.LoadBlockParsed,
-          Blockchain.GetHeadersBitcoinCovered,
           out headerFailed));
       }
       catch (ProtocolException exception) when (headerFailed != null)
@@ -176,7 +175,7 @@ internal partial class BlockchainBToken : Blockchain
 
           try
           {
-            Blockchain.LiteDatabase.RunTransaction(() => Blockchain.Accounts.InsertBlock(block, Blockchain.GetHeadersBitcoinCovered));
+            Blockchain.LiteDatabase.RunTransaction(() => Blockchain.Accounts.InsertBlock(block));
           }
           catch (ProtocolException exception)
           {

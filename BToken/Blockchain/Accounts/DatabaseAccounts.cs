@@ -34,14 +34,16 @@ internal partial class BlockchainBToken : Blockchain
     HashSet<int> IndicesSegmentTouched = new();
     int[] CountsAccountsPerSegment;
     long CountAccountsMax;
-    internal List<byte[]> IDsAccountCredited = new();
+    Func<int, List<Header>> GetHeadersBitcoinCovered;
+    List<(byte[] iDAccount, long value)> CreditsNext;
 
     record struct Reservation(AtomicSwap AtomicSwap, byte[] IDAccountReceive, int HeightBitcoinDeadline, int? HeightBitcoinPayment);
 
 
-    internal void Load(LiteDatabase storage)
+    internal void Load(LiteDatabase storage, Func<int, List<Header>> getHeadersBitcoinCovered)
     {
       LiteDatabase = storage;
+      GetHeadersBitcoinCovered = getHeadersBitcoinCovered;
       AtomicSwaps = LiteDatabase.GetCollection<AtomicSwap>(NAME_COLLECTION_ATOMIC_SWAPS);
       UndoStored = LiteDatabase.GetCollection<BsonDocument>(NAME_COLLECTION_UNDO);
       BlockAppliedLastStored = LiteDatabase.GetCollection<BsonDocument>(NAME_COLLECTION_BLOCK_APPLIED_LAST);
@@ -100,6 +102,8 @@ internal partial class BlockchainBToken : Blockchain
 
     void SetBlockAppliedLast(int height, byte[] hashBlock)
     {
+      CreditsNext = null;
+
       BlockAppliedLastStored.Upsert(new BsonDocument { [NAME_FIELD_ID] = 0, [NAME_FIELD_HEIGHT] = height, [NAME_FIELD_HASH_BLOCK] = hashBlock });
     }
 
@@ -139,7 +143,6 @@ internal partial class BlockchainBToken : Blockchain
       IList<(byte[] segment, Header header)> sweeps,
       Header headerAppliedLast,
       Func<Header, Block> loadBlock,
-      Func<int, List<Header>> getHeadersBitcoinCovered,
       out Header headerFailed)
     {
       headerFailed = null;
@@ -170,7 +173,7 @@ internal partial class BlockchainBToken : Blockchain
         headerFailed = headerReplayed;
         int height = headerReplayed.Height;
 
-        InsertTXs(loadBlock(headerReplayed), getHeadersBitcoinCovered, i => height > sweeps[i].header.Height, isLimitChecked: false);
+        InsertTXs(loadBlock(headerReplayed), i => height > sweeps[i].header.Height, isLimitChecked: false);
 
         UndoStored.DeleteMany(Query.EQ(NAME_FIELD_HEIGHT, height));
       }
@@ -186,6 +189,24 @@ internal partial class BlockchainBToken : Blockchain
     }
 
     internal Account LoadAccountNext(byte[] iDAccount)
+    {
+      Account account = LoadAccountSwept(iDAccount);
+
+      foreach ((_, long value) in GetCreditsNext().Where(c => c.iDAccount.IsAllBytesEqual(iDAccount)))
+      {
+        account ??= new()
+        {
+          ID = iDAccount,
+          HeightAccountCreated = GetHeightBlockAppliedLast() + 1
+        };
+
+        account.Balance += value;
+      }
+
+      return account;
+    }
+
+    Account LoadAccountSwept(byte[] iDAccount)
     {
       Account account = Segments[GetIndexSegment(iDAccount)].LoadAccount(iDAccount, GetHeightBlockAppliedLast() + 1);
 
@@ -215,16 +236,24 @@ internal partial class BlockchainBToken : Blockchain
       return Segments[indexSegment];
     }
 
-    internal void InsertBlock(Block block, Func<int, List<Header>> getHeadersBitcoinCovered)
+    internal void InsertBlock(Block block)
     {
-      long rent = InsertTXs(block, getHeadersBitcoinCovered, i => true, isLimitChecked: true);
+      long rent = InsertTXs(block, i => true, isLimitChecked: true);
       VerifyCoinbase(block, rent);
       VerifyHashAccounts((HeaderBToken)block.Header);
     }
 
-    List<(byte[] iDAccount, long value)> ComputeCredits(int height, Func<int, List<Header>> getHeadersBitcoinCovered)
+    internal List<(byte[] iDAccount, long value)> GetCreditsNext()
     {
-      (SortedDictionary<byte[], Reservation> reservations, int heightBitcoinFirst, int heightBitcoinLast) = WalkSettlements(height, getHeadersBitcoinCovered);
+      if (!Exists())
+        return [];
+
+      return CreditsNext ??= ComputeCredits(GetHeightBlockAppliedLast() + 1);
+    }
+
+    List<(byte[] iDAccount, long value)> ComputeCredits(int height)
+    {
+      (SortedDictionary<byte[], Reservation> reservations, int heightBitcoinFirst, int heightBitcoinLast) = WalkSettlements(height, GetHeadersBitcoinCovered);
 
       int heightCreatedRefund = height - TXOutputAtomicSwap.COUNT_BLOCKS_REFUND;
 
@@ -269,14 +298,17 @@ internal partial class BlockchainBToken : Blockchain
     (SortedDictionary<byte[], Reservation> reservations, int heightBitcoinFirst, int heightBitcoinLast) WalkSettlements(int height, Func<int, List<Header>> getHeadersBitcoin)
     {
       SortedDictionary<byte[], Reservation> reservations = new(ComparerID);
-      List<Header> headersBitcoin = new();
+      int heightBitcoinFirst = 0;
+      int heightBitcoinLast = 0;
 
       for (int heightWalk = Math.Max(height - TXOutputAtomicSwap.COUNT_BLOCKS_OPEN_MAX + 1, 1); heightWalk <= height; heightWalk += 1)
       {
-        headersBitcoin = getHeadersBitcoin(heightWalk);
+        heightBitcoinFirst = heightBitcoinLast + 1;
 
-        foreach (Header headerBitcoin in headersBitcoin)
+        foreach (Header headerBitcoin in getHeadersBitcoin(heightWalk))
         {
+          heightBitcoinLast = headerBitcoin.Height;
+
           foreach (TXOutputSettlement payment in headerBitcoin.Settlements.Where(s => s.IsPayment))
             if (reservations.TryGetValue(payment.IDAtomicSwap, out Reservation reservation)
               && reservation.HeightBitcoinPayment == null
@@ -296,7 +328,7 @@ internal partial class BlockchainBToken : Blockchain
         }
       }
 
-      return (reservations, headersBitcoin.FirstOrDefault()?.Height ?? 0, headersBitcoin.LastOrDefault()?.Height ?? 0);
+      return (reservations, heightBitcoinFirst, heightBitcoinLast);
     }
 
     internal long LoadRentSweep(int height)
@@ -304,7 +336,7 @@ internal partial class BlockchainBToken : Blockchain
       return Segments[height % COUNT_SEGMENTS].ComputeSweep(height).rent;
     }
 
-    long InsertTXs(Block block, Func<int, List<Header>> getHeadersBitcoinCovered, Func<int, bool> isSegmentApplied, bool isLimitChecked)
+    long InsertTXs(Block block, Func<int, bool> isSegmentApplied, bool isLimitChecked)
     {
       IndicesSegmentTouched.Clear();
 
@@ -323,6 +355,9 @@ internal partial class BlockchainBToken : Blockchain
       }
 
       CountAccountsMax = isLimitChecked ? ComputeCountAccountsMax(CountsAccountsPerSegment) : long.MaxValue;
+
+      foreach ((byte[] iDAccount, long value) in ComputeCredits(height).Where(c => isSegmentApplied(GetIndexSegment(c.iDAccount))))
+        ChangeBalance(iDAccount, height, value, isLimitChecked: false);
 
       for (int i = 0; i < block.TXs.Count; i += 1)
       {
@@ -354,13 +389,6 @@ internal partial class BlockchainBToken : Blockchain
           WriteAccount(accountSource, height);
         }
       }
-
-      List<(byte[] iDAccount, long value)> credits = ComputeCredits(height, getHeadersBitcoinCovered);
-
-      foreach ((byte[] iDAccount, long value) in credits.Where(c => isSegmentApplied(GetIndexSegment(c.iDAccount))))
-        ChangeBalance(iDAccount, height, value, isLimitChecked: false);
-
-      IDsAccountCredited = credits.Select(c => c.iDAccount).ToList();
 
       foreach (int indexSegment in IndicesSegmentTouched)
         CountsAccountsPerSegment[indexSegment] -= Segments[indexSegment].FinishBlock(height);
@@ -422,13 +450,13 @@ internal partial class BlockchainBToken : Blockchain
       WriteAccount(account, height);
     }
 
-    internal byte[] ComputeHash(Block block, Func<int, List<Header>> getHeadersBitcoinCovered)
+    internal byte[] ComputeHash(Block block)
     {
       LiteDatabase.BeginTrans();
 
       try
       {
-        InsertTXs(block, getHeadersBitcoinCovered, i => true, isLimitChecked: true);
+        InsertTXs(block, i => true, isLimitChecked: true);
         return Segments[block.Header.Height % COUNT_SEGMENTS].ComputeHash();
       }
       finally
@@ -470,7 +498,12 @@ internal partial class BlockchainBToken : Blockchain
 
       CountsAccountsPerSegment[heightNext % COUNT_SEGMENTS] -= Segments[heightNext % COUNT_SEGMENTS].ComputeSweep(heightNext).countAccountsSwept;
 
-      return (CountsAccountsPerSegment, ComputeCountAccountsMax(CountsAccountsPerSegment));
+      long countAccountsMax = ComputeCountAccountsMax(CountsAccountsPerSegment);
+
+      foreach (byte[] iDAccount in GetCreditsNext().Select(c => c.iDAccount).Distinct(new EqualityComparerByteArray()).Where(id => LoadAccountSwept(id) == null))
+        CountsAccountsPerSegment[GetIndexSegment(iDAccount)] += 1;
+
+      return (CountsAccountsPerSegment, countAccountsMax);
     }
   }
 }

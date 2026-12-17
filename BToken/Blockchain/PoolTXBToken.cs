@@ -327,7 +327,7 @@ internal partial class BlockchainBToken : Blockchain
           iDsAccountReverified.Add(tXOutput.IDAccount);
       }
 
-      iDsAccountReverified.UnionWith(Accounts.IDsAccountCredited);
+      iDsAccountReverified.UnionWith(Accounts.GetCreditsNext().Select(c => c.iDAccount));
       iDsAccountReverified.UnionWith(RemoveTXsHeightInvalid(block.Header.Height + 1));
 
       ReverifyAccounts(iDsAccountReverified);
