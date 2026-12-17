@@ -202,7 +202,7 @@ internal partial class BlockchainBitcoin
       return tX;
     }
 
-    void SendTX(TXBitcoin tX, List<TXOutputOwned> outputsSpent)
+    void SerializeTX(TXBitcoin tX, List<TXOutputOwned> outputsSpent)
     {
       tX.Fee = outputsSpent.Sum(o => o.Value) - tX.GetValueOutputs();
 
@@ -210,8 +210,6 @@ internal partial class BlockchainBitcoin
         throw new ProtocolException($"The outputs of the transaction exceed its inputs by {-tX.Fee} satoshis.");
 
       tX.Serialize(Wallet, outputsSpent.Select(o => o.IDAccount).ToList());
-
-      Network.SendTX(tX);
     }
 
     internal TXBitcoin CreateTXWithdrawal(byte[] iDAccountTarget, long fee)
@@ -227,7 +225,8 @@ internal partial class BlockchainBitcoin
 
       tXWithdrawal.TXOutputs.Add(new TXOutputP2PKH(value, iDAccountTarget));
 
-      SendTX(tXWithdrawal, outputsSpent);
+      SerializeTX(tXWithdrawal, outputsSpent);
+      Network.SendTX(tXWithdrawal);
 
       outputsSpent.ForEach(o => IDsOutputWithdrawn.Add(o.ID));
 
@@ -273,7 +272,10 @@ internal partial class BlockchainBitcoin
       if (valueChange >= VALUE_DUST_P2PKH)
         tXSettlement.TXOutputs.Add(new TXOutputP2PKH(valueChange, Wallet.Hash160KeyPublicReceiving));
 
-      SendTX(tXSettlement, outputsSpent);
+      SerializeTX(tXSettlement, outputsSpent);
+
+      if (!Network.TrySendTX(tXSettlement))
+        throw new ProtocolException($"No connected Bitcoin peer accepts the transaction with the fee {fee}, so it was not sent.", "fee");
 
       outputsSpent.ForEach(o => IDsOutputWithdrawn.Add(o.ID));
 
@@ -437,7 +439,8 @@ internal partial class BlockchainBitcoin
         valueOutputSmall,
         countOutputsChange => GetFeeAnchor(feeAnchor, anchorHeldByPeers, outputsSpent.Count, countOutputsChange));
 
-      SendTX(tXAnchor, outputsSpent);
+      SerializeTX(tXAnchor, outputsSpent);
+      Network.SendTX(tXAnchor);
 
       if (anchorReplaced != null)
         AnchorsStored.Delete(anchorReplaced.Hash);

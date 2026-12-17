@@ -51,22 +51,30 @@ internal partial class NetworkBitcoin : Network
     }
   }
 
+  internal bool TrySendTX(TX tX)
+  {
+    lock (LOCK_Peers)
+    {
+      List<Peer> peersAccepting = Peers.Where(p => tX.Fee * 1000 / tX.TXRaw.Length >= ((PeerBitcoin)p).FeeFilter).ToList();
+
+      if (peersAccepting.Count == 0)
+        return false;
+
+      foreach (Peer peer in peersAccepting)
+        peer.SocketCommunication.SendMessage(TXMessage.Command, tX.TXRaw.Length, tX.TXRaw);
+
+      AddRecord(TXsSent, (tX.Hash, peersAccepting.Select(p => p.GetIP()).ToList()));
+
+      return true;
+    }
+  }
+
   internal void SendTXsQueued()
   {
     lock (LOCK_Peers)
       foreach (TX tX in TXsQueued.ToList())
-      {
-        List<Peer> peersAccepting = Peers.Where(p => tX.Fee * 1000 / tX.TXRaw.Length >= ((PeerBitcoin)p).FeeFilter).ToList();
-
-        if (peersAccepting.Count == 0)
-          continue;
-
-        foreach (Peer peer in peersAccepting)
-          peer.SocketCommunication.SendMessage(TXMessage.Command, tX.TXRaw.Length, tX.TXRaw);
-
-        AddRecord(TXsSent, (tX.Hash, peersAccepting.Select(p => p.GetIP()).ToList()));
-        TXsQueued.Remove(tX);
-      }
+        if (TrySendTX(tX))
+          TXsQueued.Remove(tX);
   }
 
   internal bool IsTXQueued(byte[] hash)
