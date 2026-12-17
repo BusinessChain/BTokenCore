@@ -473,11 +473,12 @@ public partial class Node
         if (Node.NetworkBToken.BlockchainBToken.GetAtomicSwaps() is not { } atomicSwaps)
           return null;
 
-        int heightAfterNext = Node.NetworkBToken.BlockchainBToken.GetHeight() + 2;
+        int heightTip = Node.NetworkBToken.BlockchainBToken.GetHeight();
+        int heightBitcoinTip = Node.NetworkBitcoin.Blockchain.GetHeight();
 
         return atomicSwaps.Select(s =>
         {
-          int heightRefund = s.atomicSwap.HeightCreated + BlockchainBToken.TXOutputAtomicSwap.COUNT_BLOCKS_REFUND;
+          int heightCreditRefund = s.atomicSwap.HeightCreated + BlockchainBToken.TXOutputAtomicSwap.COUNT_BLOCKS_REFUND;
 
           Dictionary<string, object> atomicSwap = new()
           {
@@ -487,11 +488,15 @@ public partial class Node
             ["address"] = s.atomicSwap.IDAccountRefund.BinaryToBase58Check(),
             ["countBlocksReservationExpires"] = s.atomicSwap.CountBlocksReservationExpires,
             ["heightCreated"] = s.atomicSwap.HeightCreated,
-            ["heightRefund"] = heightRefund,
-            ["isOpen"] = s.reservation == null && s.payment == null && heightAfterNext < heightRefund,
+            ["isOpen"] = s.reservation == null && s.payment == null && heightTip + 2 < heightCreditRefund,
             ["isPaid"] = s.payment != null,
+            ["isReleased"] = s.isFinished && s.payment != null,
+            ["isRefunded"] = s.isFinished && s.payment == null,
             ["isPaymentSent"] = Node.MinerBToken.AnchorerParent.IsPaymentSent(s.atomicSwap.ID)
           };
+
+          if (s.payment == null && !s.isFinished)
+            atomicSwap["heightRefund"] = Math.Max(heightCreditRefund - 1, heightTip + (s.reservation?.heightBitcoinDeadline - heightBitcoinTip ?? 1));
 
           if (s.reservation is (byte[] iDAccountReceive, int heightBitcoinDeadline))
           {
