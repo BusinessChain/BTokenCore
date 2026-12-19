@@ -7,7 +7,7 @@ internal partial class BlockchainBToken : Blockchain
 {
   internal class Account
   {
-    internal const int LENGTH_ACCOUNT = 36;
+    internal const int LENGTH_ACCOUNT = 37;
 
     [BsonId]
     internal byte[] ID;
@@ -21,6 +21,9 @@ internal partial class BlockchainBToken : Blockchain
     [BsonField]
     internal long Balance;
 
+    [BsonField]
+    internal CustomTokens CustomTokens = new();
+
 
     internal Account() { }
 
@@ -32,17 +35,27 @@ internal partial class BlockchainBToken : Blockchain
       if (HeightAccountCreated != tX.HeightAccountCreated || Nonce != tX.Nonce)
         throw new ProtocolException($"Staged account {this} referenced by TX {tX} has unequal nonce or heightAccountCreated.");
 
-      if (Balance < tX.GetValueOutputs() + tX.Fee)
+      long valueSpent = tX.GetValueOutputs() + tX.Fee;
+
+      if (Balance < valueSpent)
         throw new ProtocolException($"Staged account {this} referenced by TX {tX} does not have enough fund.");
 
+      if (CustomTokens.VerifyTX(tX) > 0 && Balance == valueSpent)
+        throw new ProtocolException($"TX {tX} spends the last BToken of staged account {this}, which still accepts custom tokens.");
+
       Nonce += 1;
-      Balance -= tX.GetValueOutputs() + tX.Fee;
+      Balance -= valueSpent;
+      CustomTokens.ApplyTX(tX);
     }
 
-    internal void ReverseSpendTX(TXBToken tX)
+    internal int GetLength()
     {
-      Nonce -= 1;
-      Balance += tX.GetValueOutputs() + tX.Fee;
+      return LENGTH_ACCOUNT + CustomTokens.GetLength();
+    }
+
+    internal int GetCountEntries()
+    {
+      return 1 + CustomTokens.GetCount();
     }
   }
 }

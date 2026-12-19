@@ -137,12 +137,12 @@ internal partial class BlockchainBToken : Blockchain
     return block;
   }
 
-  internal long? GetBalanceAccount(byte[] iDAccount)
+  internal Account GetAccountPending(byte[] iDAccount)
   {
     if (!Synchronizer.IsAccountsAtTip())
       return null;
 
-    return TXPool.LoadAccountPending(iDAccount)?.Balance ?? 0;
+    return TXPool.LoadAccountPending(iDAccount) ?? new Account { ID = iDAccount };
   }
 
   internal (long rentCharged, int heightSweepNext, long rentSweepNext)? GetRent(byte[] iDAccount)

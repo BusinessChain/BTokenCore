@@ -7,8 +7,8 @@ internal partial class NetworkBToken : Network
     internal const string Command = "part";
 
     internal const int LENGTH_HEADER = Inventory.LENGTH + 2 * sizeof(int);
-    const int COUNT_MAX_ACCOUNTS = 1_000_000;
-    const int LENGTH_MAX_SEGMENT = 9 + COUNT_MAX_ACCOUNTS * BlockchainBToken.Account.LENGTH_ACCOUNT;
+    const int COUNT_MAX_ENTRIES = 1_000_000;
+    const int LENGTH_MAX_SEGMENT = 9 + COUNT_MAX_ENTRIES * BlockchainBToken.Account.LENGTH_ACCOUNT;
     const int MAX_LEVEL_DOS = 1;
     const int AMOUNT_DRAIN_DOS_PER_10_MINUTES = 1;
 

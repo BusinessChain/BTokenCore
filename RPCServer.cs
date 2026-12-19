@@ -104,6 +104,14 @@ public partial class Node
               ReadInt32(parameters, "countBlocksReservationExpires")).ConfigureAwait(false);
             break;
 
+          case "createTXCustomTokenAcceptanceUnsigned":
+            result = await CreateTXCustomTokenAcceptanceUnsigned(
+              ReadBytesHex(parameters, "keyPublic"),
+              ReadInt64(parameters, "fee"),
+              ReadIDAccount(parameters, "iDCustomToken"),
+              ReadBool(parameters, "isRevocation")).ConfigureAwait(false);
+            break;
+
           case "submitTXBTokenSigned":
             await SubmitTXBTokenSigned(
               ReadBytesHex(parameters, "tXUnsigned"),
@@ -402,6 +410,19 @@ public partial class Node
       return await CreateTXBTokenUnsigned(keyPublic, fee, [tXOutputAtomicSwap]).ConfigureAwait(false);
     }
 
+    async Task<Dictionary<string, object>> CreateTXCustomTokenAcceptanceUnsigned(byte[] keyPublic, long fee, byte[] iDCustomToken, bool isRevocation)
+    {
+      BlockchainBToken.TXOutputCustomTokenAcceptance tXOutputCustomTokenAcceptance = new()
+      {
+        IDCustomToken = iDCustomToken,
+        IsRevocation = isRevocation
+      };
+
+      tXOutputCustomTokenAcceptance.Serialize();
+
+      return await CreateTXBTokenUnsigned(keyPublic, fee, [tXOutputCustomTokenAcceptance]).ConfigureAwait(false);
+    }
+
     async Task<Dictionary<string, object>> CreateTXBTokenUnsigned(byte[] keyPublic, long fee, List<TXOutput> tXOutputs)
     {
       BlockchainBToken.TXBToken tX = await Node.NetworkBToken.BlockchainBToken.RunLocked(() => Node.NetworkBToken.BlockchainBToken.CreateTXBTokenUnsigned(keyPublic, fee, tXOutputs));
@@ -552,13 +573,14 @@ public partial class Node
     {
       return await Node.NetworkBToken.BlockchainBToken.RunLocked(() =>
       {
-        if (Node.NetworkBToken.BlockchainBToken.GetBalanceAccount(iDAccount) is not long balance
+        if (Node.NetworkBToken.BlockchainBToken.GetAccountPending(iDAccount) is not BlockchainBToken.Account account
           || Node.NetworkBToken.BlockchainBToken.GetRent(iDAccount) is not (long rentCharged, int heightSweepNext, long rentSweepNext))
           return null;
 
         return new Dictionary<string, object>
         {
-          ["balance"] = balance,
+          ["balance"] = account.Balance,
+          ["customTokens"] = account.CustomTokens.GetSnapshotState(),
           ["valueIncomingPending"] = Node.NetworkBToken.BlockchainBToken.GetValueIncomingPending(iDAccount),
           ["rentCharged"] = rentCharged,
           ["heightSweepNext"] = heightSweepNext,

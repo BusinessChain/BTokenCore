@@ -56,6 +56,8 @@ internal partial class BlockchainBToken : Blockchain
 
       long valueTX = Fee;
 
+      HashSet<byte[]> iDsCustomToken = new(new EqualityComparerByteArray());
+
       int countOutputs = VarInt.GetInt(buffer, ref index);
 
       for (int i = 0; i < countOutputs; i++)
@@ -63,7 +65,7 @@ internal partial class BlockchainBToken : Blockchain
         TXOutput tXOutput = ParseTXOutput(buffer, ref index);
 
         if (tXOutput.GetType() == typeof(TXOutput))
-          throw new ProtocolException("TX output script is neither P2PKH nor token anchor nor atomic swap.");
+          throw new ProtocolException("TX output script is neither P2PKH nor token anchor nor atomic swap nor custom token acceptance.");
 
         if (tXOutput is TXOutputTokenAnchor && tXOutput.Value != 0)
           throw new ProtocolException("Value of token anchor output not zero.");
@@ -86,6 +88,18 @@ internal partial class BlockchainBToken : Blockchain
 
           if (tXOutputAtomicSwap.CountBlocksReservationExpires < 1 || tXOutputAtomicSwap.CountBlocksReservationExpires > TXOutputAtomicSwap.COUNT_BLOCKS_RESERVATION_EXPIRES_MAX)
             throw new ProtocolException($"CountBlocksReservationExpires {tXOutputAtomicSwap.CountBlocksReservationExpires} of atomic swap output out of range.");
+        }
+
+        if (tXOutput is TXOutputCustomTokenAcceptance tXOutputCustomTokenAcceptance)
+        {
+          if (isCoinbase)
+            throw new ProtocolException("Coinbase contains a custom token acceptance output.");
+
+          if (tXOutputCustomTokenAcceptance.Value != 0)
+            throw new ProtocolException("Value of custom token acceptance output not zero.");
+
+          if (!iDsCustomToken.Add(tXOutputCustomTokenAcceptance.IDCustomToken))
+            throw new ProtocolException($"TX names custom token {tXOutputCustomTokenAcceptance.IDCustomToken.BinaryToBase58Check()} in two acceptance outputs.");
         }
 
         TXOutputs.Add(tXOutput);
@@ -125,6 +139,10 @@ internal partial class BlockchainBToken : Blockchain
       if (lengthScript == TXOutputAtomicSwap.LENGTH_SCRIPT_ATOMIC_SWAP &&
         TXOutputAtomicSwap.PREFIX_ATOMIC_SWAP.IsAllBytesEqual(buffer, indexScript))
         return new TXOutputAtomicSwap(buffer, ref indexScript);
+
+      if (lengthScript == TXOutputCustomTokenAcceptance.LENGTH_SCRIPT_CUSTOM_TOKEN_ACCEPTANCE &&
+        TXOutputCustomTokenAcceptance.PREFIX_CUSTOM_TOKEN_ACCEPTANCE.IsAllBytesEqual(buffer, indexScript))
+        return new TXOutputCustomTokenAcceptance(buffer, ref indexScript);
 
       return base.ParseScript(buffer, indexScript, lengthScript);
     }

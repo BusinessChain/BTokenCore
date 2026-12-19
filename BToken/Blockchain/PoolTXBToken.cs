@@ -58,9 +58,9 @@ internal partial class BlockchainBToken : Blockchain
 
     int[] CountsCreatedPending = new int[COUNT_SEGMENTS];
 
-    int[] CountsAccountNext;
+    int[] CountsEntriesNext;
 
-    long CountAccountsMaxNext;
+    long CountEntriesMaxNext;
 
 
     internal PoolTXBToken(DatabaseAccounts accounts, long countBytesMaxPool)
@@ -91,11 +91,19 @@ internal partial class BlockchainBToken : Blockchain
 
       List<byte[]> iDsCreated = GetIDsCreated(tXBToken);
 
+      int indexSegmentSource = DatabaseAccounts.GetIndexSegment(tXBToken.IDAccountSource);
+      int countAcceptances = CustomTokens.GetCountAcceptances(tXBToken);
+
       foreach (IGrouping<int, byte[]> iDsCreatedSegment in iDsCreated.GroupBy(DatabaseAccounts.GetIndexSegment))
-        if (!IsSegmentOpen(iDsCreatedSegment.Key, iDsCreatedSegment.Count()))
+        if (!IsSegmentOpen(iDsCreatedSegment.Key, iDsCreatedSegment.Count() + (iDsCreatedSegment.Key == indexSegmentSource ? countAcceptances : 0)))
           throw new ProtocolException(
             $"TX {tXBToken.Hash.ToHexString()} pays to {string.Join(", ", iDsCreatedSegment.Select(id => id.BinaryToBase58Check()))}, " +
             $"whose segment {iDsCreatedSegment.Key} accepts no new accounts at the moment. Ask the receiver for a different address.");
+
+      if (countAcceptances > 0 && !IsSegmentOpen(indexSegmentSource, countAcceptances))
+        throw new ProtocolException(
+          $"TX {tXBToken.Hash.ToHexString()} accepts custom tokens for {tXBToken.IDAccountSource.BinaryToBase58Check()}, " +
+          $"whose segment {indexSegmentSource} has no room for them at the moment.");
 
       accountInPool.account.SpendTX(tXBToken);
 
@@ -134,7 +142,7 @@ internal partial class BlockchainBToken : Blockchain
 
       RemoveTXsHeightInvalid(block.Header.Height);
 
-      CountsAccountNext = null;
+      CountsEntriesNext = null;
 
       ReverifyAccounts(TXsByIDAccountSource.Keys.ToList());
 
@@ -151,7 +159,7 @@ internal partial class BlockchainBToken : Blockchain
       ValuePendingByIDPaid.Clear();
       IDsCreatedPending.Clear();
       CountsCreatedPending = new int[COUNT_SEGMENTS];
-      CountsAccountNext = null;
+      CountsEntriesNext = null;
       CountBytesTXs = 0;
       SequenceNumberTX = 0;
       SequenceNumberTXLowest = 0;
@@ -193,17 +201,17 @@ internal partial class BlockchainBToken : Blockchain
       return Enumerable.Range(0, COUNT_SEGMENTS).Any(indexSegment => IsSegmentOpen(indexSegment, 1));
     }
 
-    bool IsSegmentOpen(int indexSegment, int countAccountsCreated)
+    bool IsSegmentOpen(int indexSegment, int countEntriesCreated)
     {
       LoadCountsNextIfMissing();
 
-      return CountsAccountNext[indexSegment] + CountsCreatedPending[indexSegment] + countAccountsCreated <= CountAccountsMaxNext;
+      return CountsEntriesNext[indexSegment] + CountsCreatedPending[indexSegment] + countEntriesCreated <= CountEntriesMaxNext;
     }
 
     void LoadCountsNextIfMissing()
     {
-      if (CountsAccountNext == null)
-        (CountsAccountNext, CountAccountsMaxNext) = Accounts.LoadCountsAccountsPerSegmentNext();
+      if (CountsEntriesNext == null)
+        (CountsEntriesNext, CountEntriesMaxNext) = Accounts.LoadCountsEntriesPerSegmentNext();
     }
 
     void SetCreationPending(byte[] iDAccount, bool isCreationPending)
@@ -217,7 +225,7 @@ internal partial class BlockchainBToken : Blockchain
       foreach (byte[] iDAccount in iDsAccount.Where(ValuePendingByIDPaid.ContainsKey))
         SetCreationPending(iDAccount, Accounts.LoadAccountNext(iDAccount) == null);
 
-      if (IDsCreatedPending.Count == 0)
+      if (CountsCreatedPending.All(c => c == 0))
         return;
 
       HashSet<byte[]> iDsAccountSourceDropped = new(new EqualityComparerByteArray());
@@ -230,7 +238,8 @@ internal partial class BlockchainBToken : Blockchain
         List<TXBToken> tXsCreatingNewestFirst = TXsByHash.Values
           .OrderByDescending(t => t.sequenceNumberTX)
           .Select(t => t.tX)
-          .Where(t => GetIDsPaid(t).Any(id => IDsCreatedPending.Contains(id) && DatabaseAccounts.GetIndexSegment(id) == indexSegment))
+          .Where(t => GetIDsPaid(t).Any(id => IDsCreatedPending.Contains(id) && DatabaseAccounts.GetIndexSegment(id) == indexSegment)
+            || DatabaseAccounts.GetIndexSegment(t.IDAccountSource) == indexSegment && CustomTokens.GetCountAcceptances(t) > 0)
           .ToList();
 
         foreach (TXBToken tX in tXsCreatingNewestFirst)
@@ -250,26 +259,21 @@ internal partial class BlockchainBToken : Blockchain
     {
       while (CountBytesTXs > CountBytesMaxPool)
       {
-        TXBundle tXBundleLast = TXBundlesSortedByFee.Max;
-        TXBToken tXEvicted = tXBundleLast.TXs[^1];
+        TXBToken tXEvicted = TXBundlesSortedByFee.Max.TXs[^1];
 
         RemoveTXFromIndexes(tXEvicted);
 
-        TXsByIDAccountSource[tXEvicted.IDAccountSource].account.ReverseSpendTX(tXEvicted);
-
-        RebuildTXBundles(tXBundleLast);
+        ReverifyAccounts([tXEvicted.IDAccountSource]);
       }
     }
 
-    void RebuildTXBundles(TXBundle tXBundleFirst)
+    void RebuildTXBundles(byte[] iDAccount)
     {
-      List<TXBundle> tXBundles = TXsByIDAccountSource[tXBundleFirst.IDAccountSource].tXBundles;
+      List<TXBundle> tXBundles = TXsByIDAccountSource[iDAccount].tXBundles;
 
-      int index = tXBundles.IndexOf(tXBundleFirst);
+      List<TXBundle> tXBundlesRebuilt = tXBundles.ToList();
 
-      List<TXBundle> tXBundlesRebuilt = tXBundles.GetRange(index, tXBundles.Count - index);
-
-      tXBundles.RemoveRange(index, tXBundlesRebuilt.Count);
+      tXBundles.Clear();
 
       foreach (TXBundle tXBundle in tXBundlesRebuilt)
         TXBundlesSortedByFee.Remove(tXBundle);
@@ -278,7 +282,7 @@ internal partial class BlockchainBToken : Blockchain
         InsertTXInTXBundlesSortedByFee(tX);
 
       if (tXBundles.Count == 0)
-        TXsByIDAccountSource.Remove(tXBundleFirst.IDAccountSource);
+        TXsByIDAccountSource.Remove(iDAccount);
     }
 
     void InsertTX(TXBToken tX, string iPPeerRelaying, bool isFromBlockRolledBack)
@@ -287,6 +291,8 @@ internal partial class BlockchainBToken : Blockchain
 
       foreach ((byte[] iD, long value) in GetOutputsPaid(tX))
         ValuePendingByIDPaid[iD] = ValuePendingByIDPaid.GetValueOrDefault(iD) + value;
+
+      CountsCreatedPending[DatabaseAccounts.GetIndexSegment(tX.IDAccountSource)] += CustomTokens.GetCountAcceptances(tX);
 
       if (!isFromBlockRolledBack)
       {
@@ -310,7 +316,7 @@ internal partial class BlockchainBToken : Blockchain
         if (TXsByHash.TryGetValue(tXConfirmed.Hash, out (TXBToken tX, int sequenceNumberTX, string iPPeerRelaying) tXsByHashItem))
           RemoveTXFromIndexes(tXsByHashItem.tX);
 
-      CountsAccountNext = null;
+      CountsEntriesNext = null;
 
       int indexSegmentSweepNext = Accounts.GetIndexSegmentSweepNext();
       Func<byte[], bool> isInSweepNext = iD => DatabaseAccounts.GetIndexSegment(iD) == indexSegmentSweepNext;
@@ -383,7 +389,7 @@ internal partial class BlockchainBToken : Blockchain
 
         TXsByIDAccountSource[iDAccount] = (accountInPool.tXBundles, account);
 
-        RebuildTXBundles(accountInPool.tXBundles[0]);
+        RebuildTXBundles(iDAccount);
       }
     }
 
@@ -392,6 +398,8 @@ internal partial class BlockchainBToken : Blockchain
       TXsByHash.Remove(tX.Hash);
 
       CountBytesTXs -= tX.CountBytes;
+
+      CountsCreatedPending[DatabaseAccounts.GetIndexSegment(tX.IDAccountSource)] -= CustomTokens.GetCountAcceptances(tX);
 
       foreach ((byte[] iD, long value) in GetOutputsPaid(tX))
         if ((ValuePendingByIDPaid[iD] -= value) == 0)

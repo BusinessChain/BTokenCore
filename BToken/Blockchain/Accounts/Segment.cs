@@ -11,7 +11,6 @@ internal partial class BlockchainBToken : Blockchain
     class Segment
     {
       const long RENT_PER_BYTE = 1;
-      const long RENT_SWEEP = RENT_PER_BYTE * Account.LENGTH_ACCOUNT;
 
       ILiteCollection<Account> AccountsStored;
       ILiteCollection<BsonDocument> UndoStored;
@@ -37,44 +36,46 @@ internal partial class BlockchainBToken : Blockchain
           .ToEnumerable();
       }
 
-      long GetOffsetRent(int height)
+      long GetOffsetRent(int lengthAccount, int height)
       {
-        return RENT_SWEEP * ((height + COUNT_SEGMENTS - Index) / COUNT_SEGMENTS);
+        return RENT_PER_BYTE * lengthAccount * ((height + COUNT_SEGMENTS - Index) / COUNT_SEGMENTS);
       }
 
       (List<Account> accountsSwept, long rent) LoadSweep(int height)
       {
-        long offsetRent = GetOffsetRent(height);
-
         List<Account> accountsSwept = new();
         long rent = 0;
 
         foreach (Account account in LoadAccounts())
+        {
+          long offsetRent = GetOffsetRent(account.GetLength(), height);
+
+          rent += RENT_PER_BYTE * account.GetLength();
+
           if (account.Balance <= offsetRent)
           {
             accountsSwept.Add(account);
-            rent += account.Balance - offsetRent + RENT_SWEEP;
+            rent += account.Balance - offsetRent;
           }
-          else
-            rent += RENT_SWEEP;
+        }
 
         return (accountsSwept, rent);
       }
 
-      internal (int countAccountsSwept, long rent) ComputeSweep(int height)
+      internal (int countEntriesSwept, long rent) ComputeSweep(int height)
       {
         (List<Account> accountsSwept, long rent) = LoadSweep(height);
-        return (accountsSwept.Count, rent);
+        return (accountsSwept.Sum(a => a.GetCountEntries()), rent);
       }
 
-      internal (int countAccountsSwept, long rent) Sweep(int height)
+      internal (int countEntriesSwept, long rent) Sweep(int height)
       {
         (AccountsSwept, long rent) = LoadSweep(height);
 
         foreach (Account account in AccountsSwept)
           AccountsStored.Delete(account.ID);
 
-        return (AccountsSwept.Count, rent);
+        return (AccountsSwept.Sum(a => a.GetCountEntries()), rent);
       }
 
       internal Account LoadAccount(byte[] iDAccount, int height)
@@ -82,7 +83,7 @@ internal partial class BlockchainBToken : Blockchain
         Account account = AccountsStored.FindById(iDAccount);
 
         if (account != null)
-          account.Balance -= GetOffsetRent(height);
+          account.Balance -= GetOffsetRent(account.GetLength(), height);
 
         return account;
       }
@@ -95,9 +96,9 @@ internal partial class BlockchainBToken : Blockchain
           return (0, heightSweepNext, 0);
 
         return (
-          GetOffsetRent(height) - GetOffsetRent(account.HeightAccountCreated),
+          GetOffsetRent(Account.LENGTH_ACCOUNT, height) - GetOffsetRent(Account.LENGTH_ACCOUNT, account.HeightAccountCreated),
           heightSweepNext,
-          Math.Min(RENT_SWEEP, account.Balance));
+          Math.Min(RENT_PER_BYTE * account.GetLength(), account.Balance));
       }
 
       internal void WriteAccount(Account account, int height)
@@ -110,7 +111,8 @@ internal partial class BlockchainBToken : Blockchain
           ID = account.ID,
           HeightAccountCreated = account.HeightAccountCreated,
           Nonce = account.Nonce,
-          Balance = account.Balance + GetOffsetRent(height)
+          Balance = account.Balance + GetOffsetRent(account.GetLength(), height),
+          CustomTokens = account.CustomTokens
         });
       }
 
@@ -122,20 +124,24 @@ internal partial class BlockchainBToken : Blockchain
 
       internal int FinishBlock(int height)
       {
-        int countAccountsDeleted = 0;
+        int countEntriesDeleted = 0;
 
         foreach (byte[] iD in AccountsUndo.Keys)
-          if (LoadAccount(iD, height).Balance == 0)
+        {
+          Account account = LoadAccount(iD, height);
+
+          if (account.Balance == 0)
           {
             AccountsStored.Delete(iD);
-            countAccountsDeleted += 1;
+            countEntriesDeleted += account.GetCountEntries();
           }
+        }
 
         UndoStored.InsertBulk(
           AccountsUndo.Values.Select(a => CreateDocumentUndo(a, height, isSweep: false))
           .Concat(AccountsSwept.Select(a => CreateDocumentUndo(a, height, isSweep: true))));
 
-        return countAccountsDeleted;
+        return countEntriesDeleted;
       }
 
       BsonDocument CreateDocumentUndo(Account account, int height, bool isSweep)
@@ -155,27 +161,22 @@ internal partial class BlockchainBToken : Blockchain
 
       internal int RollBack(IEnumerable<BsonDocument> documentsUndo)
       {
-        int changeCountAccounts = 0;
+        int changeCountEntries = 0;
 
         foreach (Account account in LoadAccountsUndo(documentsUndo))
         {
-          bool isAccountStored = AccountsStored.FindById(account.ID) != null;
+          changeCountEntries -= AccountsStored.FindById(account.ID)?.GetCountEntries() ?? 0;
 
           if (account.Balance > 0)
           {
-            if (!isAccountStored)
-              changeCountAccounts += 1;
-
+            changeCountEntries += account.GetCountEntries();
             AccountsStored.Upsert(account);
           }
-          else if (isAccountStored)
-          {
-            changeCountAccounts -= 1;
+          else
             AccountsStored.Delete(account.ID);
-          }
         }
 
-        return changeCountAccounts;
+        return changeCountEntries;
       }
 
       BsonExpression QueryRange(string pathID)
@@ -248,6 +249,7 @@ internal partial class BlockchainBToken : Blockchain
           bytes.AddRange(BitConverter.GetBytes(account.HeightAccountCreated));
           bytes.AddRange(BitConverter.GetBytes(account.Nonce));
           bytes.AddRange(BitConverter.GetBytes(account.Balance));
+          bytes.AddRange(account.CustomTokens.Serialize());
 
           countAccounts += 1;
         }
@@ -259,7 +261,7 @@ internal partial class BlockchainBToken : Blockchain
       {
         List<Account> accounts = ParseSegment(segment);
         AccountsStored.InsertBulk(accounts);
-        return accounts.Count;
+        return accounts.Sum(a => a.GetCountEntries());
       }
 
       internal static bool IsSegmentValid(byte[] segment, int indexSegment)
@@ -288,9 +290,6 @@ internal partial class BlockchainBToken : Blockchain
 
         int countAccounts = VarInt.GetInt(segment, ref index);
 
-        if (index + (long)countAccounts * Account.LENGTH_ACCOUNT != segment.Length)
-          throw new ProtocolException($"Length {segment.Length} of DB does not match its {countAccounts} accounts.");
-
         List<Account> accounts = new();
 
         for (int i = 0; i < countAccounts; i += 1)
@@ -299,8 +298,12 @@ internal partial class BlockchainBToken : Blockchain
             ID = segment.ReadBytes(ref index, Crypto.LENGTH_HASH160),
             HeightAccountCreated = segment.Read<int>(ref index),
             Nonce = segment.Read<int>(ref index),
-            Balance = segment.Read<long>(ref index)
+            Balance = segment.Read<long>(ref index),
+            CustomTokens = CustomTokens.Parse(segment, ref index)
           });
+
+        if (index != segment.Length)
+          throw new ProtocolException($"Length {segment.Length} of DB does not match its {countAccounts} accounts.");
 
         return accounts;
       }
