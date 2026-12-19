@@ -126,7 +126,7 @@ internal partial class BlockchainBToken : Blockchain
 
     void VerifyAccountReceiving(TXBToken tX)
     {
-      if (tX.GetOutputCustomToken() is not TXOutputCustomToken tXOutput)
+      if (tX.GetOutputCustomToken() is not TXOutputCustomToken tXOutput || tXOutput.IsDestroying())
         return;
 
       Account account = Accounts.LoadAccountNext(tXOutput.IDAccount)

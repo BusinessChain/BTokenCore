@@ -309,7 +309,10 @@ internal partial class BlockchainBToken : Blockchain
           WriteAccount(accountSource, height);
         }
 
-        if (!isTransferYielding && tX.GetOutputCustomToken() is TXOutputCustomToken tXOutputCustomToken && isSegmentApplied(GetIndexSegment(tXOutputCustomToken.IDAccount)))
+        if (!isTransferYielding
+          && tX.GetOutputCustomToken() is TXOutputCustomToken tXOutputCustomToken
+          && !tXOutputCustomToken.IsDestroying()
+          && isSegmentApplied(GetIndexSegment(tXOutputCustomToken.IDAccount)))
         {
           Account accountReceiving = Segments[GetIndexSegment(tXOutputCustomToken.IDAccount)].LoadAccount(tXOutputCustomToken.IDAccount, height)
             ?? throw new ProtocolException($"Account {tXOutputCustomToken.IDAccount.ToHexString()} receiving custom tokens not found in database.");

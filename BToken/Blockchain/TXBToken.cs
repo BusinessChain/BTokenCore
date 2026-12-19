@@ -116,17 +116,23 @@ internal partial class BlockchainBToken : Blockchain
           if (tXOutputCustomTokenAcceptance.Value != 0)
             throw new ProtocolException("Value of custom token acceptance output not zero.");
 
+          if (tXOutputCustomTokenAcceptance.IDCustomToken.IsAllBytesEqual(IDAccountSource))
+            throw new ProtocolException("Custom token acceptance output names the custom token of the source account.");
+
           if (!iDsCustomToken.Add(tXOutputCustomTokenAcceptance.IDCustomToken))
             throw new ProtocolException($"TX names custom token {tXOutputCustomTokenAcceptance.IDCustomToken.BinaryToBase58Check()} in two acceptance outputs.");
         }
 
-        if (tXOutput is TXOutputCustomTokenDeletion)
+        if (tXOutput is TXOutputCustomTokenDeletion tXOutputCustomTokenDeletion)
         {
           if (isCoinbase)
             throw new ProtocolException("Coinbase contains a custom token deletion output.");
 
           if (tXOutput.Value != 0)
             throw new ProtocolException("Value of custom token deletion output not zero.");
+
+          if (tXOutputCustomTokenDeletion.IDAccount.IsAllBytesEqual(IDAccountSource))
+            throw new ProtocolException("Custom token deletion output names the source account.");
         }
 
         TXOutputs.Add(tXOutput);
