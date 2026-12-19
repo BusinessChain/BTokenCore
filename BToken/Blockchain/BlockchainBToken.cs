@@ -131,7 +131,7 @@ internal partial class BlockchainBToken : Blockchain
     Parser.ParseBlock(block, verifySignatures: false);
 
     block.TXs = block.TXs.Cast<TXBToken>()
-      .Where(t => t.IDAccountSource.IsAllBytesEqual(iDAccount) || t.TXOutputs.OfType<TXOutputP2PKH>().Any(o => o.IDAccount.IsAllBytesEqual(iDAccount)))
+      .Where(t => t.EnumerateIDsAccount().Any(id => id.IsAllBytesEqual(iDAccount)))
       .ToList<TX>();
 
     return block;

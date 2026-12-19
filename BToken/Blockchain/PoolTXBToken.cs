@@ -105,6 +105,8 @@ internal partial class BlockchainBToken : Blockchain
           $"TX {tXBToken.Hash.ToHexString()} accepts custom tokens for {tXBToken.IDAccountSource.BinaryToBase58Check()}, " +
           $"whose segment {indexSegmentSource} has no room for them at the moment.");
 
+      VerifyAccountReceiving(tXBToken);
+
       accountInPool.account.SpendTX(tXBToken);
 
       TXsByIDAccountSource[tXBToken.IDAccountSource] = accountInPool;
@@ -120,6 +122,17 @@ internal partial class BlockchainBToken : Blockchain
 
       if (!TXsByHash.ContainsKey(tXBToken.Hash))
         throw new ProtocolException($"TX {tXBToken.Hash.ToHexString()} ranks too low for the full pool.");
+    }
+
+    void VerifyAccountReceiving(TXBToken tX)
+    {
+      if (tX.GetOutputCustomToken() is not TXOutputCustomToken tXOutput)
+        return;
+
+      Account account = Accounts.LoadAccountNext(tXOutput.IDAccount)
+        ?? throw new ProtocolException($"Account {tXOutput.IDAccount.BinaryToBase58Check()} receiving custom tokens does not exist after the next sweep.");
+
+      account.CustomTokens.VerifyReceive(tXOutput);
     }
 
     internal Account LoadAccountPending(byte[] iDAccount)
@@ -325,13 +338,14 @@ internal partial class BlockchainBToken : Blockchain
         TXsByIDAccountSource.Keys.Where(isInSweepNext),
         new EqualityComparerByteArray());
 
-      foreach (TXBToken tX in block.TXs)
-      {
-        iDsAccountReverified.Add(tX.IDAccountSource);
+      iDsAccountReverified.UnionWith(block.TXs.Cast<TXBToken>().SelectMany(t => t.EnumerateIDsAccount()));
 
-        foreach (TXOutputP2PKH tXOutput in tX.TXOutputs.OfType<TXOutputP2PKH>())
-          iDsAccountReverified.Add(tXOutput.IDAccount);
-      }
+      iDsAccountReverified.UnionWith(TXsByHash.Values
+        .Select(t => t.tX)
+        .Where(t => t.GetOutputCustomToken() is TXOutputCustomToken tXOutput
+          && (iDsAccountReverified.Contains(tXOutput.IDAccount) || isInSweepNext(tXOutput.IDAccount)))
+        .Select(t => t.IDAccountSource)
+        .ToList());
 
       iDsAccountReverified.UnionWith(Accounts.GetCreditsNext().Select(c => c.iDAccount));
       iDsAccountReverified.UnionWith(RemoveTXsHeightInvalid(block.Header.Height + 1));
@@ -376,6 +390,7 @@ internal partial class BlockchainBToken : Blockchain
             !(tX.HeightAccountCreated == account.HeightAccountCreated && tX.Nonce < account.Nonce))
             try
             {
+              VerifyAccountReceiving(tX);
               account.SpendTX(tX);
               continue;
             }
@@ -469,9 +484,13 @@ internal partial class BlockchainBToken : Blockchain
     {
       List<TX> tXs = new();
       int countBytesCurrent = 0;
+      CustomTokensBlockNext customTokensBlockNext = new(Accounts);
 
       foreach (TXBToken tX in GetTXsRanked())
       {
+        if (!customTokensBlockNext.TryApplyTX(tX))
+          continue;
+
         if (countBytesCurrent + tX.CountBytes > countBytesMax)
           return tXs;
 

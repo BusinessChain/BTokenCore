@@ -65,7 +65,7 @@ internal partial class BlockchainBToken : Blockchain
         TXOutput tXOutput = ParseTXOutput(buffer, ref index);
 
         if (tXOutput.GetType() == typeof(TXOutput))
-          throw new ProtocolException("TX output script is neither P2PKH nor token anchor nor atomic swap nor custom token acceptance.");
+          throw new ProtocolException("TX output script is neither P2PKH nor token anchor nor atomic swap nor custom token nor custom token acceptance.");
 
         if (tXOutput is TXOutputTokenAnchor && tXOutput.Value != 0)
           throw new ProtocolException("Value of token anchor output not zero.");
@@ -88,6 +88,24 @@ internal partial class BlockchainBToken : Blockchain
 
           if (tXOutputAtomicSwap.CountBlocksReservationExpires < 1 || tXOutputAtomicSwap.CountBlocksReservationExpires > TXOutputAtomicSwap.COUNT_BLOCKS_RESERVATION_EXPIRES_MAX)
             throw new ProtocolException($"CountBlocksReservationExpires {tXOutputAtomicSwap.CountBlocksReservationExpires} of atomic swap output out of range.");
+        }
+
+        if (tXOutput is TXOutputCustomToken tXOutputCustomToken)
+        {
+          if (isCoinbase)
+            throw new ProtocolException("Coinbase contains a custom token output.");
+
+          if (tXOutputCustomToken.Value != 0)
+            throw new ProtocolException("Value of custom token output not zero.");
+
+          if (tXOutputCustomToken.Amount <= 0)
+            throw new ProtocolException($"Amount {tXOutputCustomToken.Amount} of custom token output not above zero.");
+
+          if (tXOutputCustomToken.IDAccount.IsAllBytesEqual(IDAccountSource))
+            throw new ProtocolException("Custom token output sends to the source account.");
+
+          if (GetOutputCustomToken() != null)
+            throw new ProtocolException("TX contains more than one custom token output.");
         }
 
         if (tXOutput is TXOutputCustomTokenAcceptance tXOutputCustomTokenAcceptance)
@@ -140,11 +158,31 @@ internal partial class BlockchainBToken : Blockchain
         TXOutputAtomicSwap.PREFIX_ATOMIC_SWAP.IsAllBytesEqual(buffer, indexScript))
         return new TXOutputAtomicSwap(buffer, ref indexScript);
 
+      if (lengthScript == TXOutputCustomToken.LENGTH_SCRIPT_CUSTOM_TOKEN &&
+        TXOutputCustomToken.PREFIX_CUSTOM_TOKEN.IsAllBytesEqual(buffer, indexScript))
+        return new TXOutputCustomToken(buffer, ref indexScript);
+
       if (lengthScript == TXOutputCustomTokenAcceptance.LENGTH_SCRIPT_CUSTOM_TOKEN_ACCEPTANCE &&
         TXOutputCustomTokenAcceptance.PREFIX_CUSTOM_TOKEN_ACCEPTANCE.IsAllBytesEqual(buffer, indexScript))
         return new TXOutputCustomTokenAcceptance(buffer, ref indexScript);
 
       return base.ParseScript(buffer, indexScript, lengthScript);
+    }
+
+    internal TXOutputCustomToken GetOutputCustomToken()
+    {
+      return TXOutputs.OfType<TXOutputCustomToken>().FirstOrDefault();
+    }
+
+    internal IEnumerable<byte[]> EnumerateIDsAccount()
+    {
+      yield return IDAccountSource;
+
+      foreach (TXOutput tXOutput in TXOutputs)
+        if (tXOutput is TXOutputP2PKH tXOutputP2PKH)
+          yield return tXOutputP2PKH.IDAccount;
+        else if (tXOutput is TXOutputCustomToken tXOutputCustomToken)
+          yield return tXOutputCustomToken.IDAccount;
     }
 
     internal bool IsHeightValid(int heightBlock)

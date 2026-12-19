@@ -18,8 +18,7 @@ internal partial class NetworkBToken : Network
 
     internal static bool IsTXMatching(TX tX, HashSet<byte[]> iDsAccount)
     {
-      return iDsAccount.Contains(((BlockchainBToken.TXBToken)tX).IDAccountSource)
-        || tX.TXOutputs.OfType<TXOutputP2PKH>().Any(o => iDsAccount.Contains(o.IDAccount));
+      return ((BlockchainBToken.TXBToken)tX).EnumerateIDsAccount().Any(iDsAccount.Contains);
     }
 
     internal override async Task Run(Peer peer)

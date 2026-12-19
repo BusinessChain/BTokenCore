@@ -104,6 +104,15 @@ public partial class Node
               ReadInt32(parameters, "countBlocksReservationExpires")).ConfigureAwait(false);
             break;
 
+          case "createTXCustomTokenUnsigned":
+            result = await CreateTXCustomTokenUnsigned(
+              ReadBytesHex(parameters, "keyPublic"),
+              ReadInt64(parameters, "fee"),
+              ReadIDAccount(parameters, "iDCustomToken"),
+              ReadIDAccount(parameters, "address"),
+              ReadInt64(parameters, "amount")).ConfigureAwait(false);
+            break;
+
           case "createTXCustomTokenAcceptanceUnsigned":
             result = await CreateTXCustomTokenAcceptanceUnsigned(
               ReadBytesHex(parameters, "keyPublic"),
@@ -410,6 +419,20 @@ public partial class Node
       return await CreateTXBTokenUnsigned(keyPublic, fee, [tXOutputAtomicSwap]).ConfigureAwait(false);
     }
 
+    async Task<Dictionary<string, object>> CreateTXCustomTokenUnsigned(byte[] keyPublic, long fee, byte[] iDCustomToken, byte[] iDAccount, long amount)
+    {
+      BlockchainBToken.TXOutputCustomToken tXOutputCustomToken = new()
+      {
+        IDCustomToken = iDCustomToken,
+        IDAccount = iDAccount,
+        Amount = amount
+      };
+
+      tXOutputCustomToken.Serialize();
+
+      return await CreateTXBTokenUnsigned(keyPublic, fee, [tXOutputCustomToken]).ConfigureAwait(false);
+    }
+
     async Task<Dictionary<string, object>> CreateTXCustomTokenAcceptanceUnsigned(byte[] keyPublic, long fee, byte[] iDCustomToken, bool isRevocation)
     {
       BlockchainBToken.TXOutputCustomTokenAcceptance tXOutputCustomTokenAcceptance = new()
@@ -564,7 +587,8 @@ public partial class Node
           {
             ["address"] = o.IDAccount.BinaryToBase58Check(),
             ["value"] = o.Value
-          }).ToList()
+          }).ToList(),
+          ["customTokens"] = t.TXOutputs.OfType<BlockchainBToken.TXOutputCustomToken>().Select(o => o.GetSnapshotState()).ToList()
         }).ToList()
       };
     }
