@@ -58,6 +58,11 @@ public abstract partial class TX
     }
   }
 
+  internal virtual bool IsConflicting(TX tX)
+  {
+    return false;
+  }
+
   internal double GetFeePerByte()
   {
     return (double)Fee / CountBytes;

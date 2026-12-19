@@ -6,6 +6,8 @@ public partial class Node
 {
   internal NetworkBitcoin NetworkBitcoin;
   internal NetworkBToken NetworkBToken;
+  internal BlockchainBitcoin.WalletBitcoin WalletBitcoin;
+  internal BlockchainBitcoin.SettlerBitcoin SettlerBitcoin;
   internal BlockchainBToken.Miner MinerBToken;
 
 
@@ -29,7 +31,16 @@ public partial class Node
       seedAddresses: ["83.229.86.158"],
       isInboundAllowed: !OperatingSystem.IsAndroid());
 
-    MinerBToken = new(NetworkBToken.BlockchainBToken, NetworkBitcoin);
+    BlockchainBitcoin blockchainBitcoin = (BlockchainBitcoin)NetworkBitcoin.Blockchain;
+
+    WalletBitcoin = new(blockchainBitcoin, NetworkBitcoin);
+
+    MinerBToken = new(
+      NetworkBToken.BlockchainBToken,
+      NetworkBitcoin,
+      new BlockchainBitcoin.AnchorerBitcoin(blockchainBitcoin, NetworkBitcoin, WalletBitcoin));
+
+    SettlerBitcoin = new(blockchainBitcoin, NetworkBitcoin, WalletBitcoin);
   }
 
   internal static LiteDatabase OpenDatabase(string nameToken)

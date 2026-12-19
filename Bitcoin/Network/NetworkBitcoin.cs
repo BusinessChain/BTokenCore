@@ -55,7 +55,7 @@ internal partial class NetworkBitcoin : Network
   {
     lock (LOCK_Peers)
     {
-      List<Peer> peersAccepting = Peers.Where(p => tX.Fee * 1000 / tX.TXRaw.Length >= ((PeerBitcoin)p).FeeFilter).ToList();
+      List<Peer> peersAccepting = Peers.Where(p => tX.Fee * 1000 / tX.TXRaw.Length >= (((PeerBitcoin)p).FeeFilter ?? 0)).ToList();
 
       if (peersAccepting.Count == 0)
         return false;
@@ -66,6 +66,16 @@ internal partial class NetworkBitcoin : Network
       AddRecord(TXsSent, (tX.Hash, peersAccepting.Select(p => p.GetIP()).ToList()));
 
       return true;
+    }
+  }
+
+  internal long? GetFeeFilterMedian()
+  {
+    lock (LOCK_Peers)
+    {
+      List<long> feeFilters = Peers.Select(p => ((PeerBitcoin)p).FeeFilter).OfType<long>().Order().ToList();
+
+      return feeFilters.Count == 0 ? null : feeFilters[feeFilters.Count / 2];
     }
   }
 

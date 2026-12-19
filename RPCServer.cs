@@ -121,21 +121,19 @@ public partial class Node
             break;
 
           case "reserveAtomicSwap":
-            result = await SendTXSettlement(
+            result = await ReserveAtomicSwap(
               ReadIDAtomicSwap(parameters),
               ReadIDAccount(parameters, "addressReceive"),
-              null,
-              0,
               ReadInt64(parameters, "fee")).ConfigureAwait(false);
             break;
 
           case "payAtomicSwap":
-            result = await SendTXSettlement(
+            result = await PayAtomicSwap(
               ReadIDAtomicSwap(parameters),
               ReadIDAccount(parameters, "addressReceive"),
               ReadIDAccount(parameters, "address"),
               ReadInt64(parameters, "amountBitcoin"),
-              ReadInt64(parameters, "fee")).ConfigureAwait(false);
+              ReadInt64(parameters, "feeMax")).ConfigureAwait(false);
             break;
 
           case "importKeysMiner":
@@ -296,6 +294,8 @@ public partial class Node
       if (iDAtomicSwap.Length != Crypto.LENGTH_HASH160)
         throw new ProtocolException($"The parameter iDAtomicSwap must have {Crypto.LENGTH_HASH160} bytes.", "iDAtomicSwap");
 
+      Array.Reverse(iDAtomicSwap);
+
       return iDAtomicSwap;
     }
 
@@ -420,7 +420,7 @@ public partial class Node
     {
       return await Node.NetworkBToken.BlockchainBToken.RunLocked(() => new Dictionary<string, object>
       {
-        ["bitcoin"] = Node.MinerBToken.AnchorerParent.Wallet.GetKeysPrivate()
+        ["bitcoin"] = Node.WalletBitcoin.GetKeysPrivate()
       });
     }
 
@@ -429,7 +429,7 @@ public partial class Node
       BlockchainBitcoin.TXBitcoin tX = await Node.NetworkBToken.BlockchainBToken.RunLocked(() =>
       {
         Node.MinerBToken.StopMining(BlockchainBToken.Miner.REASON_STOP_WITHDRAWAL);
-        return ((BlockchainBitcoin.AnchorerBitcoin)Node.MinerBToken.AnchorerParent).CreateTXWithdrawal(iDAccount, fee);
+        return Node.WalletBitcoin.CreateTXWithdrawal(iDAccount, fee);
       });
 
       return new Dictionary<string, object>
@@ -440,10 +440,30 @@ public partial class Node
       };
     }
 
-    async Task<Dictionary<string, object>> SendTXSettlement(byte[] iDAtomicSwap, byte[] iDAccountReceive, byte[] iDAccountPaid, long amountPaid, long fee)
+    async Task<Dictionary<string, object>> ReserveAtomicSwap(byte[] iDAtomicSwap, byte[] iDAccountReceive, long fee)
     {
       BlockchainBitcoin.TXBitcoin tX = await Node.NetworkBToken.BlockchainBToken.RunLocked(() =>
-        ((BlockchainBitcoin.AnchorerBitcoin)Node.MinerBToken.AnchorerParent).CreateTXSettlement(iDAtomicSwap, iDAccountReceive, iDAccountPaid, amountPaid, fee));
+        Node.SettlerBitcoin.CreateTXSettlement(iDAtomicSwap, iDAccountReceive, null, 0, fee, 0));
+
+      return new Dictionary<string, object>
+      {
+        ["hash"] = tX.Hash.ToHexString()
+      };
+    }
+
+    async Task<Dictionary<string, object>> PayAtomicSwap(byte[] iDAtomicSwap, byte[] iDAccountReceive, byte[] iDAccountPaid, long amountPaid, long feeMax)
+    {
+      BlockchainBitcoin.TXBitcoin tX = await Node.NetworkBToken.BlockchainBToken.RunLocked(() =>
+      {
+        if (Node.SettlerBitcoin.IsPaymentSent(iDAtomicSwap))
+          throw new ProtocolException($"A payment for the atomic swap {iDAtomicSwap.ToHexString()} is already on its way.", "iDAtomicSwap");
+
+        if (Node.NetworkBToken.BlockchainBToken.AtomicSwaps.LoadAtomicSwaps()?.Find(s => s.atomicSwap.ID.IsAllBytesEqual(iDAtomicSwap)).reservation is not (byte[] iDAccountReserved, int heightBitcoinDeadline)
+          || !iDAccountReserved.IsAllBytesEqual(iDAccountReceive))
+          throw new ProtocolException($"No reservation of the atomic swap {iDAtomicSwap.ToHexString()} with the address {iDAccountReceive.BinaryToBase58Check()} runs.", "addressReceive");
+
+        return Node.SettlerBitcoin.CreateTXSettlement(iDAtomicSwap, iDAccountReceive, iDAccountPaid, amountPaid, feeMax, heightBitcoinDeadline);
+      });
 
       return new Dictionary<string, object>
       {
@@ -457,7 +477,7 @@ public partial class Node
       {
         try
         {
-          Node.MinerBToken.AnchorerParent.Wallet.AddKeys(keysBitcoin);
+          Node.WalletBitcoin.AddKeys(keysBitcoin);
         }
         catch (FormatException exception)
         {
@@ -470,49 +490,26 @@ public partial class Node
     {
       return await Node.NetworkBToken.BlockchainBToken.RunLocked(() =>
       {
-        if (Node.NetworkBToken.BlockchainBToken.GetAtomicSwaps() is not { } atomicSwaps)
-          return null;
+        List<Dictionary<string, object>> atomicSwaps = Node.NetworkBToken.BlockchainBToken.AtomicSwaps.GetSnapshotState();
 
-        int heightTip = Node.NetworkBToken.BlockchainBToken.GetHeight();
-        int heightBitcoinTip = Node.NetworkBitcoin.Blockchain.GetHeight();
-
-        return atomicSwaps.Select(s =>
+        foreach (Dictionary<string, object> atomicSwap in atomicSwaps ?? [])
         {
-          int heightCreditRefund = s.atomicSwap.HeightCreated + BlockchainBToken.TXOutputAtomicSwap.COUNT_BLOCKS_REFUND;
+          byte[] iDAtomicSwap = ((string)atomicSwap["iDAtomicSwap"]).ToBinary();
 
-          Dictionary<string, object> atomicSwap = new()
+          atomicSwap["isPaymentSent"] = Node.SettlerBitcoin.IsPaymentSent(iDAtomicSwap);
+          atomicSwap["isPaymentCancelled"] = Node.SettlerBitcoin.IsPaymentCancelled(iDAtomicSwap);
+
+          if (Node.SettlerBitcoin.GetFeesPayment(iDAtomicSwap) is (long feePayment, var feePaymentNext, long feePaymentMax))
           {
-            ["iDAtomicSwap"] = s.atomicSwap.ID.ToHexString(),
-            ["value"] = s.atomicSwap.Value,
-            ["amountBitcoin"] = s.atomicSwap.AmountBitcoin,
-            ["address"] = s.atomicSwap.IDAccountRefund.BinaryToBase58Check(),
-            ["countBlocksReservationExpires"] = s.atomicSwap.CountBlocksReservationExpires,
-            ["heightCreated"] = s.atomicSwap.HeightCreated,
-            ["isOpen"] = s.reservation == null && s.payment == null && heightTip + 2 < heightCreditRefund,
-            ["isPaid"] = s.payment != null,
-            ["isReleased"] = s.isFinished && s.payment != null,
-            ["isRefunded"] = s.isFinished && s.payment == null,
-            ["isPaymentSent"] = Node.MinerBToken.AnchorerParent.IsPaymentSent(s.atomicSwap.ID)
-          };
+            atomicSwap["feePayment"] = feePayment;
+            atomicSwap["feePaymentMax"] = feePaymentMax;
 
-          if (s.payment == null && !s.isFinished)
-            atomicSwap["heightRefund"] = Math.Max(heightCreditRefund - 1, heightTip + (s.reservation?.heightBitcoinDeadline - heightBitcoinTip ?? 1));
-
-          if (s.reservation is (byte[] iDAccountReceive, int heightBitcoinDeadline))
-          {
-            atomicSwap["addressReceive"] = iDAccountReceive.BinaryToBase58Check();
-            atomicSwap["heightBitcoinReservation"] = heightBitcoinDeadline - s.atomicSwap.CountBlocksReservationExpires;
-            atomicSwap["heightBitcoinDeadline"] = heightBitcoinDeadline;
+            if (feePaymentNext != null)
+              atomicSwap["feePaymentNext"] = feePaymentNext;
           }
+        }
 
-          if (s.payment is (byte[] iDAccountReceivePaid, int heightBitcoinPayment))
-          {
-            atomicSwap["addressReceive"] = iDAccountReceivePaid.BinaryToBase58Check();
-            atomicSwap["heightBitcoinPayment"] = heightBitcoinPayment;
-          }
-
-          return atomicSwap;
-        }).ToList();
+        return atomicSwaps;
       });
     }
 

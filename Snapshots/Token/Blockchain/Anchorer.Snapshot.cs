@@ -11,9 +11,7 @@ internal abstract partial class Blockchain
     {
       return new Dictionary<string, object>
       {
-        ["funds"] = GetFunds(),
-        ["addressFunding"] = Wallet.AddressAccountReceiving,
-        ["anchors"] = AnchorsStored.FindAll().Select(documentAnchor =>
+        ["anchors"] = TXsStored.FindAll().Select(documentAnchor =>
         {
           TX anchor = ParseTXStored(documentAnchor);
           int heightConfirmed = documentAnchor[NAME_FIELD_HEIGHT_CONFIRMED].AsInt32;

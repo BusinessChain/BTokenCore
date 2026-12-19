@@ -53,6 +53,11 @@ internal partial class BlockchainBitcoin : Blockchain
     }
 
 
+    internal override bool IsConflicting(TX tX)
+    {
+      return Inputs.Any(i => ((TXBitcoin)tX).Inputs.Any(j => j.IndexOutput == i.IndexOutput && j.TXIDOutput.IsAllBytesEqual(i.TXIDOutput)));
+    }
+
     internal void Serialize(Wallet wallet, List<byte[]> iDsAccountInput)
     {
       List<byte> tXRaw = new();

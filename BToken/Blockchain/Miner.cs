@@ -54,11 +54,11 @@ internal partial class BlockchainBToken : Blockchain
     ILiteCollection<BsonDocument> CreditsStored;
 
 
-    internal Miner(BlockchainBToken blockchain, Network networkParent)
+    internal Miner(BlockchainBToken blockchain, Network networkParent, Anchorer anchorerParent)
     {
       Blockchain = blockchain;
       NetworkParent = networkParent;
-      AnchorerParent = blockchain.BlockchainParent.CreateAnchorer(networkParent);
+      AnchorerParent = anchorerParent;
       NonceBlockNext = (uint)Random.Shared.Next();
 
       SettingsStored = blockchain.LiteDatabase.GetCollection<BsonDocument>("settingsMiner");

@@ -5,7 +5,7 @@ internal partial class NetworkBitcoin : Network
   class PeerBitcoin : Peer
   {
     internal Header HeaderTipReceivedLast;
-    internal long FeeFilter;
+    internal long? FeeFilter;
 
 
     internal PeerBitcoin(

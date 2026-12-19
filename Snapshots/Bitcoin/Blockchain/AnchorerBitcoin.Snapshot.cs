@@ -1,6 +1,3 @@
-using LiteDB;
-
-
 namespace BTokenCore;
 
 internal partial class BlockchainBitcoin
@@ -11,18 +8,17 @@ internal partial class BlockchainBitcoin
     {
       Dictionary<string, object> snapshotState = base.GetSnapshotState();
 
-      List<TXBitcoin> anchorsUnconfirmed = LoadAnchorTXsUnconfirmed().Cast<TXBitcoin>().ToList();
-
-      snapshotState["chipsOutputSpendable"] = CreateSnapshotOutputs(LoadOutputsFree(anchorsUnconfirmed));
-      snapshotState["outputsAnchored"] = CreateSnapshotOutputs(anchorsUnconfirmed
-        .SelectMany(t => t.Inputs)
-        .Select(i => OutputsOwnedStored.FindById(TXOutputOwned.CreateID(i.TXIDOutput, i.IndexOutput)))
-        .OfType<TXOutputOwned>());
+      snapshotState["funds"] = GetFunds();
+      snapshotState["addressFunding"] = Wallet.AddressAccountReceiving;
+      snapshotState["chipsOutputSpendable"] = CreateSnapshotOutputs(Wallet.LoadOutputsFree());
+      snapshotState["outputsAnchored"] = CreateSnapshotOutputs(LoadTXsUnconfirmed()
+        .SelectMany(t => Wallet.LoadOutputsSpent((TXBitcoin)t))
+        .OfType<WalletBitcoin.TXOutputOwned>());
 
       return snapshotState;
     }
 
-    static List<Dictionary<string, object>> CreateSnapshotOutputs(IEnumerable<TXOutputOwned> outputs)
+    static List<Dictionary<string, object>> CreateSnapshotOutputs(IEnumerable<WalletBitcoin.TXOutputOwned> outputs)
     {
       return outputs
         .Select(o => new Dictionary<string, object>

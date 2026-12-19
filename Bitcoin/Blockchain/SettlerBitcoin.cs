@@ -1,0 +1,280 @@
+using LiteDB;
+
+
+namespace BTokenCore;
+
+internal partial class BlockchainBitcoin
+{
+  internal class SettlerBitcoin : SenderTX
+  {
+    const string NAME_FIELD_ID_ATOMIC_SWAP = "iDAtomicSwap";
+    const string NAME_FIELD_FEE_START = "feeStart";
+    const string NAME_FIELD_FEE_MAX = "feeMax";
+    const string NAME_FIELD_HEIGHT_DEADLINE = "heightDeadline";
+
+    NetworkBitcoin Network;
+    WalletBitcoin Wallet;
+    LiteDatabase LiteDatabase;
+
+
+    internal SettlerBitcoin(BlockchainBitcoin blockchain, NetworkBitcoin network, WalletBitcoin wallet)
+      : base(blockchain, "settlements", "Settlement")
+    {
+      Network = network;
+      Wallet = wallet;
+      wallet.SendersTX.Add(this);
+      LiteDatabase = blockchain.LiteDatabase;
+
+      blockchain.OnBlockInserted += ReplacePayments;
+    }
+
+    protected override bool TryRemoveTXQueued(TX tX)
+    {
+      return Network.TryRemoveTXQueued(tX.Hash);
+    }
+
+    protected override void InsertBlock(Block block)
+    {
+      base.InsertBlock(block);
+
+      TXsStored.DeleteMany(Query.And(
+        Query.EQ(NAME_FIELD_FEE_MAX, BsonValue.Null),
+        Query.EQ(NAME_FIELD_HEIGHT_CONFIRMED, 0),
+        Query.LTE(NAME_FIELD_HEIGHT_SENT, block.Header.Height - BlockchainBToken.TXOutputAtomicSwap.COUNT_BLOCKS_RESERVATION_EXPIRES_MAX)));
+    }
+
+    protected override bool TryReplaceTXByVersion(BsonDocument documentTX, TX tX, TX tXConflicting)
+    {
+      if (!documentTX.TryGetValue(NAME_FIELD_ID_ATOMIC_SWAP, out BsonValue iDAtomicSwap)
+        || !tXConflicting.TXOutputs.OfType<TXOutputSettlement>().Any(s => s.IsPayment && s.IDAtomicSwap.IsAllBytesEqual(iDAtomicSwap.AsBinary)))
+        return false;
+
+      tXConflicting.Fee = tX.Fee + tX.GetValueOutputs() - tXConflicting.GetValueOutputs();
+      ReplaceTXStored(documentTX, tXConflicting);
+
+      return true;
+    }
+
+    void ReplaceTXStored(BsonDocument documentTX, TX tX)
+    {
+      TXsStored.Delete(documentTX[NAME_FIELD_ID]);
+
+      documentTX[NAME_FIELD_ID] = tX.Hash;
+      documentTX[NAME_FIELD_TX_RAW] = tX.TXRaw;
+      documentTX[NAME_FIELD_FEE] = tX.Fee;
+
+      TXsStored.Insert(documentTX);
+    }
+
+    internal TXBitcoin CreateTXSettlement(byte[] iDAtomicSwap, byte[] iDAccountReceive, byte[] iDAccountPaid, long amountPaid, long feeMax, int heightDeadline)
+    {
+      bool isPayment = iDAccountPaid != null;
+      string nameParameterFee = isPayment ? "feeMax" : "fee";
+      List<WalletBitcoin.TXOutputOwned> outputsSpent = [];
+      long valueSpent = 0;
+
+      foreach (WalletBitcoin.TXOutputOwned output in Wallet.LoadOutputsFree().OrderByDescending(o => o.Value).Take(COUNT_INPUTS_MAX))
+      {
+        outputsSpent.Add(output);
+        valueSpent += output.Value;
+
+        if (valueSpent >= amountPaid + feeMax)
+          break;
+      }
+
+      if (outputsSpent.Count == 0 || valueSpent < amountPaid + feeMax)
+        throw new ProtocolException($"The free funds of {valueSpent} satoshis do not cover the amount {amountPaid} plus the fee {feeMax}.", nameParameterFee);
+
+      TXOutputSettlement tXOutputSettlement = new()
+      {
+        IDAtomicSwap = iDAtomicSwap,
+        IDAccountReceive = iDAccountReceive,
+        IsPayment = isPayment
+      };
+
+      tXOutputSettlement.Serialize();
+
+      long fee = isPayment && heightDeadline > Blockchain.GetHeight() + 1 ? GetFeePaymentStart(outputsSpent.Count, feeMax) : feeMax;
+
+      TXBitcoin tXSettlement = CreateTXSettlement(
+        outputsSpent,
+        isPayment ? [new TXOutputP2PKH(amountPaid, iDAccountPaid), tXOutputSettlement] : [tXOutputSettlement],
+        fee);
+
+      BsonDocument documentSettlement = CreateDocumentTXStored(tXSettlement);
+
+      if (isPayment)
+      {
+        documentSettlement[NAME_FIELD_ID_ATOMIC_SWAP] = iDAtomicSwap;
+        documentSettlement[NAME_FIELD_FEE_START] = fee;
+        documentSettlement[NAME_FIELD_FEE_MAX] = feeMax;
+        documentSettlement[NAME_FIELD_HEIGHT_DEADLINE] = heightDeadline;
+      }
+
+      TXsStored.Insert(documentSettlement);
+
+      if (!Network.TrySendTX(tXSettlement))
+      {
+        TXsStored.Delete(tXSettlement.Hash);
+        throw new ProtocolException($"No connected Bitcoin peer accepts the transaction with the fee {fee}, so it was not sent.", nameParameterFee);
+      }
+
+      Console.WriteLine($"Settlement TX {tXSettlement.Hash.ToHexString()} with fee {tXSettlement.Fee} {(isPayment ? $"pays {amountPaid} to {iDAccountPaid.BinaryToBase58Check()} for" : "reserves")} atomic swap {iDAtomicSwap.ToHexString()}.");
+
+      return tXSettlement;
+    }
+
+    TXBitcoin CreateTXSettlement(List<WalletBitcoin.TXOutputOwned> outputsSpent, List<TXOutput> tXOutputs, long fee)
+    {
+      TXBitcoin tXSettlement = Wallet.CreateTX(outputsSpent, 0);
+
+      tXSettlement.TXOutputs.AddRange(tXOutputs);
+
+      long valueChange = outputsSpent.Sum(o => o.Value) - tXSettlement.GetValueOutputs() - fee;
+
+      if (valueChange >= VALUE_DUST_P2PKH)
+        tXSettlement.TXOutputs.Add(new TXOutputP2PKH(valueChange, Wallet.Hash160KeyPublicReceiving));
+
+      Wallet.SerializeTX(tXSettlement, outputsSpent);
+
+      return tXSettlement;
+    }
+
+    static int GetLengthPayment(int countInputs)
+    {
+      return LENGTH_TX_OVERHEAD
+        + countInputs * LENGTH_P2PKH_INPUT
+        + LENGTH_OUTPUT_OVERHEAD
+        + TXOutputSettlement.LENGTH_SCRIPT_SETTLEMENT
+        + 2 * LENGTH_P2PKH_OUTPUT;
+    }
+
+    long GetFeePaymentStart(int countInputs, long feeMax)
+    {
+      long feePerKilobyte = Network.GetFeeFilterMedian() ?? 1000 * FEE_PER_BYTE_INCREMENTAL_RELAY;
+
+      return (long)Math.Min(feeMax, Math.Ceiling((decimal)feePerKilobyte * GetLengthPayment(countInputs) / 1000));
+    }
+
+    static long GetFeePaymentRaised(BsonDocument documentPayment, TXBitcoin payment, int heightTip)
+    {
+      int heightSent = documentPayment[NAME_FIELD_HEIGHT_SENT].AsInt32;
+      int countRaises = documentPayment[NAME_FIELD_HEIGHT_DEADLINE].AsInt32 - 1 - heightSent;
+      long feeStart = documentPayment[NAME_FIELD_FEE_START].AsInt64;
+      long feeMax = documentPayment[NAME_FIELD_FEE_MAX].AsInt64;
+
+      long fee = feeStart + (feeMax - feeStart) * (heightTip - heightSent) / Math.Max(1, countRaises);
+
+      return fee < payment.Fee + FEE_PER_BYTE_INCREMENTAL_RELAY * GetLengthPayment(payment.Inputs.Count) ? payment.Fee : fee;
+    }
+
+    static bool IsCancellation(TX payment)
+    {
+      return !payment.TXOutputs.OfType<TXOutputSettlement>().Any();
+    }
+
+    List<BsonDocument> LoadDocumentsPaymentUnconfirmed()
+    {
+      return TXsStored.Find(Query.And(
+        Query.EQ(NAME_FIELD_HEIGHT_CONFIRMED, 0),
+        Query.Not(NAME_FIELD_FEE_MAX, BsonValue.Null))).ToList();
+    }
+
+    void ReplacePayments(Block block)
+    {
+      if (block.Header.HeaderNext != null || !Network.IsPeerConnected())
+        return;
+
+      int heightTip = block.Header.Height;
+
+      foreach (BsonDocument documentPayment in LoadDocumentsPaymentUnconfirmed())
+      {
+        TXBitcoin payment = (TXBitcoin)ParseTXStored(documentPayment);
+
+        if (IsCancellation(payment))
+        {
+          if (!Network.IsTXQueued(payment.Hash))
+            Network.SendTX(payment);
+
+          continue;
+        }
+
+        List<WalletBitcoin.TXOutputOwned> outputsSpent = Wallet.LoadOutputsSpent(payment);
+
+        if (outputsSpent.Contains(null))
+          continue;
+
+        TXBitcoin tXReplacement;
+
+        if (heightTip >= documentPayment[NAME_FIELD_HEIGHT_DEADLINE].AsInt32)
+        {
+          int lengthCancellation = LENGTH_TX_OVERHEAD + outputsSpent.Count * LENGTH_P2PKH_INPUT + LENGTH_P2PKH_OUTPUT;
+
+          tXReplacement = CreateTXSettlement(outputsSpent, [], payment.Fee + FEE_PER_BYTE_INCREMENTAL_RELAY * lengthCancellation);
+
+          if (tXReplacement.TXOutputs.Count == 0)
+            continue;
+        }
+        else
+        {
+          long fee = GetFeePaymentRaised(documentPayment, payment, heightTip);
+
+          if (fee == payment.Fee)
+            continue;
+
+          TXOutputP2PKH outputPaid = payment.TXOutputs.OfType<TXOutputP2PKH>().First();
+          TXOutputSettlement tXOutputSettlement = payment.TXOutputs.OfType<TXOutputSettlement>().Single();
+          tXOutputSettlement.Serialize();
+
+          tXReplacement = CreateTXSettlement(outputsSpent, [new TXOutputP2PKH(outputPaid.Value, outputPaid.IDAccount), tXOutputSettlement], fee);
+
+          if (!Network.TrySendTX(tXReplacement))
+            continue;
+        }
+
+        LiteDatabase.RunTransaction(() => ReplaceTXStored(documentPayment, tXReplacement));
+
+        bool isCancellation = IsCancellation(tXReplacement);
+
+        if (isCancellation)
+          Network.SendTX(tXReplacement);
+
+        Console.WriteLine($"Settlement TX {tXReplacement.Hash.ToHexString()} with fee {tXReplacement.Fee} {(isCancellation ? "cancels" : "replaces")} payment TX {payment.Hash.ToHexString()} with fee {payment.Fee}.");
+      }
+    }
+
+    internal bool IsPaymentCancelled(byte[] iDAtomicSwap)
+    {
+      return TXsStored.Find(Query.EQ(NAME_FIELD_ID_ATOMIC_SWAP, iDAtomicSwap))
+        .MaxBy(d => d[NAME_FIELD_HEIGHT_SENT].AsInt32) is BsonDocument documentPayment
+        && IsCancellation(ParseTXStored(documentPayment));
+    }
+
+    internal (long fee, long? feeNext, long feeMax)? GetFeesPayment(byte[] iDAtomicSwap)
+    {
+      foreach (BsonDocument documentPayment in LoadDocumentsPaymentUnconfirmed().Where(d => d[NAME_FIELD_ID_ATOMIC_SWAP].AsBinary.IsAllBytesEqual(iDAtomicSwap)))
+      {
+        TXBitcoin payment = (TXBitcoin)ParseTXStored(documentPayment);
+
+        if (IsCancellation(payment))
+          continue;
+
+        int heightNext = Blockchain.GetHeight() + 1;
+
+        return (
+          payment.Fee,
+          heightNext < documentPayment[NAME_FIELD_HEIGHT_DEADLINE].AsInt32 ? GetFeePaymentRaised(documentPayment, payment, heightNext) : null,
+          documentPayment[NAME_FIELD_FEE_MAX].AsInt64);
+      }
+
+      return null;
+    }
+
+    internal bool IsPaymentSent(byte[] iDAtomicSwap)
+    {
+      return LoadTXsUnconfirmed()
+        .SelectMany(t => t.TXOutputs.OfType<TXOutputSettlement>())
+        .Any(s => s.IsPayment && s.IDAtomicSwap.IsAllBytesEqual(iDAtomicSwap));
+    }
+  }
+}

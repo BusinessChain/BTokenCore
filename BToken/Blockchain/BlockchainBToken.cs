@@ -23,6 +23,7 @@ internal partial class BlockchainBToken : Blockchain
   Blockchain BlockchainParent;
 
   protected DatabaseAccounts Accounts = new();
+  internal DatabaseAtomicSwaps AtomicSwaps;
   protected SynchronizerAccounts Synchronizer;
 
   PoolTXBToken TXPool;
@@ -74,7 +75,8 @@ internal partial class BlockchainBToken : Blockchain
     OnUnlocking += UpdateItemsWanted;
     blockchainParent.OnUnlocking += UpdateItemsWanted;
 
-    Accounts.Load(LiteDatabase, GetHeadersBitcoinCovered);
+    AtomicSwaps = new DatabaseAtomicSwaps(this);
+    Accounts.Load(LiteDatabase, AtomicSwaps);
   }
 
   protected override Header CreateHeaderRoot()
@@ -176,36 +178,6 @@ internal partial class BlockchainBToken : Blockchain
       Query.EQ(PoolBlocksAwaitingInsertion.NAME_FIELD_KIND, PoolBlocksAwaitingInsertion.KIND_ROLLED_BACK)));
 
     Accounts.InsertBlock(block);
-  }
-
-  List<Header> GetHeadersBitcoinCovered(int height)
-  {
-    List<Header> headersBitcoin = new();
-    Header headerParent = ChainRoot.HeaderTipBlockchain.GetHeaderAncestor(height - 1);
-
-    if (headerParent == ChainRoot.HeaderRoot)
-      return headersBitcoin;
-
-    for (Header headerBitcoin = headerParent.HeaderParent; headerBitcoin != headerParent.HeaderPrevious.HeaderParent; headerBitcoin = headerBitcoin.HeaderPrevious)
-      headersBitcoin.Add(headerBitcoin);
-
-    headersBitcoin.Reverse();
-
-    return headersBitcoin;
-  }
-
-  internal List<(AtomicSwap atomicSwap, (byte[] iDAccountReceive, int heightBitcoinDeadline)? reservation, (byte[] iDAccountReceive, int heightBitcoinPayment)? payment, bool isFinished)> GetAtomicSwaps()
-  {
-    if (!Synchronizer.IsAccountsAtTip())
-      return null;
-
-    int heightAfterNext = ChainRoot.HeaderTipBlockchain.Height + 2;
-    List<Header> headersBitcoinUnanchored = new();
-
-    for (Header headerBitcoin = ChainRoot.HeaderTipBlockchain.HeaderParent.HeaderNext; headerBitcoin != null && headerBitcoin.Height <= BlockchainParent.GetHeight(); headerBitcoin = headerBitcoin.HeaderNext)
-      headersBitcoinUnanchored.Add(headerBitcoin);
-
-    return Accounts.LoadAtomicSwaps(heightAfterNext, h => h == heightAfterNext ? headersBitcoinUnanchored : GetHeadersBitcoinCovered(h));
   }
 
   protected override void RollBackBlock(Block block)

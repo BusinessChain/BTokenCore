@@ -9,6 +9,17 @@ internal partial class BlockchainBitcoin : Blockchain
 
   internal const string NAME_TOKEN = "Bitcoin";
 
+  const int LENGTH_P2PKH_INPUT = 148;
+  const int LENGTH_P2PKH_OUTPUT = 34;
+  const int LENGTH_TX_OVERHEAD = 10;
+  const int LENGTH_OUTPUT_OVERHEAD = 9;
+
+  const long FEE_PER_BYTE_INCREMENTAL_RELAY = 1;
+
+  const long VALUE_DUST_P2PKH = 546;
+
+  const int COUNT_INPUTS_MAX = 252;
+
 
   internal BlockchainBitcoin(LiteDatabase liteDatabase, SemaphoreSlim semaphoreBlockchain)
     : base(NAME_TOKEN, liteDatabase, SIZE_BLOCK_MAX, new ParserBitcoin(), blockchainParent: null, semaphoreBlockchain)
@@ -28,10 +39,5 @@ internal partial class BlockchainBitcoin : Blockchain
     header.Height = 969696;
 
     return header;
-  }
-
-  internal override Anchorer CreateAnchorer(Network network)
-  {
-    return new AnchorerBitcoin(this, (NetworkBitcoin)network, LiteDatabase);
   }
 }
