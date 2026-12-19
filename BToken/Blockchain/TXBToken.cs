@@ -65,7 +65,7 @@ internal partial class BlockchainBToken : Blockchain
         TXOutput tXOutput = ParseTXOutput(buffer, ref index);
 
         if (tXOutput.GetType() == typeof(TXOutput))
-          throw new ProtocolException("TX output script is neither P2PKH nor token anchor nor atomic swap nor custom token nor custom token acceptance.");
+          throw new ProtocolException("TX output script is neither P2PKH nor token anchor nor atomic swap nor custom token nor custom token acceptance nor custom token deletion.");
 
         if (tXOutput is TXOutputTokenAnchor && tXOutput.Value != 0)
           throw new ProtocolException("Value of token anchor output not zero.");
@@ -120,6 +120,15 @@ internal partial class BlockchainBToken : Blockchain
             throw new ProtocolException($"TX names custom token {tXOutputCustomTokenAcceptance.IDCustomToken.BinaryToBase58Check()} in two acceptance outputs.");
         }
 
+        if (tXOutput is TXOutputCustomTokenDeletion)
+        {
+          if (isCoinbase)
+            throw new ProtocolException("Coinbase contains a custom token deletion output.");
+
+          if (tXOutput.Value != 0)
+            throw new ProtocolException("Value of custom token deletion output not zero.");
+        }
+
         TXOutputs.Add(tXOutput);
       }
 
@@ -166,6 +175,10 @@ internal partial class BlockchainBToken : Blockchain
         TXOutputCustomTokenAcceptance.PREFIX_CUSTOM_TOKEN_ACCEPTANCE.IsAllBytesEqual(buffer, indexScript))
         return new TXOutputCustomTokenAcceptance(buffer, ref indexScript);
 
+      if (lengthScript == TXOutputCustomTokenDeletion.LENGTH_SCRIPT_CUSTOM_TOKEN_DELETION &&
+        TXOutputCustomTokenDeletion.PREFIX_CUSTOM_TOKEN_DELETION.IsAllBytesEqual(buffer, indexScript))
+        return new TXOutputCustomTokenDeletion(buffer, ref indexScript);
+
       return base.ParseScript(buffer, indexScript, lengthScript);
     }
 
@@ -183,6 +196,8 @@ internal partial class BlockchainBToken : Blockchain
           yield return tXOutputP2PKH.IDAccount;
         else if (tXOutput is TXOutputCustomToken tXOutputCustomToken)
           yield return tXOutputCustomToken.IDAccount;
+        else if (tXOutput is TXOutputCustomTokenDeletion tXOutputCustomTokenDeletion)
+          yield return tXOutputCustomTokenDeletion.IDAccount;
     }
 
     internal bool IsHeightValid(int heightBlock)

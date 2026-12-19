@@ -274,9 +274,19 @@ internal partial class BlockchainBToken : Blockchain
       foreach ((byte[] iDAccount, long value) in AtomicSwaps.ComputeCredits(height).Where(c => isSegmentApplied(GetIndexSegment(c.iDAccount))))
         ChangeBalance(iDAccount, height, value, isLimitChecked: false);
 
+      foreach (TXBToken tX in block.TXs)
+        foreach (TXOutputCustomTokenDeletion tXOutput in tX.TXOutputs.OfType<TXOutputCustomTokenDeletion>())
+          if (isSegmentApplied(GetIndexSegment(tXOutput.IDAccount))
+            && Segments[GetIndexSegment(tXOutput.IDAccount)].LoadAccount(tXOutput.IDAccount, height) is Account account
+            && account.CustomTokens.TryDelete(tX.IDAccountSource))
+            WriteAccount(account, height);
+
+      CustomTokensPrecedence customTokensPrecedence = new(block.TXs);
+
       for (int i = 0; i < block.TXs.Count; i += 1)
       {
         TXBToken tX = (TXBToken)block.TXs[i];
+        bool isTransferYielding = customTokensPrecedence.IsTransferYielding(tX);
 
         if (!tX.IsHeightValid(height))
           throw new ProtocolException($"TX {tX.Hash.ToHexString()} with LockTime {tX.LockTime} is invalid at height {height}.");
@@ -294,12 +304,12 @@ internal partial class BlockchainBToken : Blockchain
 
           int countEntriesBefore = accountSource.GetCountEntries();
 
-          accountSource.SpendTX(tX);
+          accountSource.SpendTX(tX, isTransferYielding);
           ChangeCountEntries(tX.IDAccountSource, accountSource.GetCountEntries() - countEntriesBefore, isLimitChecked: true);
           WriteAccount(accountSource, height);
         }
 
-        if (tX.GetOutputCustomToken() is TXOutputCustomToken tXOutputCustomToken && isSegmentApplied(GetIndexSegment(tXOutputCustomToken.IDAccount)))
+        if (!isTransferYielding && tX.GetOutputCustomToken() is TXOutputCustomToken tXOutputCustomToken && isSegmentApplied(GetIndexSegment(tXOutputCustomToken.IDAccount)))
         {
           Account accountReceiving = Segments[GetIndexSegment(tXOutputCustomToken.IDAccount)].LoadAccount(tXOutputCustomToken.IDAccount, height)
             ?? throw new ProtocolException($"Account {tXOutputCustomToken.IDAccount.ToHexString()} receiving custom tokens not found in database.");

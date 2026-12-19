@@ -107,7 +107,7 @@ internal partial class BlockchainBToken : Blockchain
 
       VerifyAccountReceiving(tXBToken);
 
-      accountInPool.account.SpendTX(tXBToken);
+      accountInPool.account.SpendTX(tXBToken, isTransferYielding: false);
 
       TXsByIDAccountSource[tXBToken.IDAccountSource] = accountInPool;
 
@@ -391,7 +391,7 @@ internal partial class BlockchainBToken : Blockchain
             try
             {
               VerifyAccountReceiving(tX);
-              account.SpendTX(tX);
+              account.SpendTX(tX, isTransferYielding: false);
               continue;
             }
             catch (ProtocolException)
@@ -484,13 +484,9 @@ internal partial class BlockchainBToken : Blockchain
     {
       List<TX> tXs = new();
       int countBytesCurrent = 0;
-      CustomTokensBlockNext customTokensBlockNext = new(Accounts);
 
       foreach (TXBToken tX in GetTXsRanked())
       {
-        if (!customTokensBlockNext.TryApplyTX(tX))
-          continue;
-
         if (countBytesCurrent + tX.CountBytes > countBytesMax)
           return tXs;
 

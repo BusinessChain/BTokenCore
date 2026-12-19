@@ -34,19 +34,14 @@ internal partial class BlockchainBToken : Blockchain
       return tX.TXOutputs.OfType<TXOutputCustomTokenAcceptance>().Count(o => !o.IsRevocation);
     }
 
-    internal static bool IsConcerned(TXBToken tX)
-    {
-      return tX.TXOutputs.Any(o => o is TXOutputCustomToken or TXOutputCustomTokenAcceptance);
-    }
-
     static bool IsMinting(TXOutputCustomToken tXOutput, TXBToken tX)
     {
       return tXOutput.IDCustomToken.IsAllBytesEqual(tX.IDAccountSource);
     }
 
-    internal int VerifyTX(TXBToken tX)
+    internal int VerifyTX(TXBToken tX, bool isTransferYielding)
     {
-      if (tX.GetOutputCustomToken() is TXOutputCustomToken tXOutputCustomToken && !IsMinting(tXOutputCustomToken, tX))
+      if (!isTransferYielding && tX.GetOutputCustomToken() is TXOutputCustomToken tXOutputCustomToken && !IsMinting(tXOutputCustomToken, tX))
       {
         int index = FindIndex(tXOutputCustomToken.IDCustomToken);
 
@@ -72,9 +67,9 @@ internal partial class BlockchainBToken : Blockchain
       return count;
     }
 
-    internal void ApplyTX(TXBToken tX)
+    internal void ApplyTX(TXBToken tX, bool isTransferYielding)
     {
-      if (tX.GetOutputCustomToken() is TXOutputCustomToken tXOutputCustomToken && !IsMinting(tXOutputCustomToken, tX))
+      if (!isTransferYielding && tX.GetOutputCustomToken() is TXOutputCustomToken tXOutputCustomToken && !IsMinting(tXOutputCustomToken, tX))
         Entries[FindIndex(tXOutputCustomToken.IDCustomToken)].Balance -= tXOutputCustomToken.Amount;
 
       foreach (TXOutputCustomTokenAcceptance tXOutput in tX.TXOutputs.OfType<TXOutputCustomTokenAcceptance>())
@@ -90,18 +85,27 @@ internal partial class BlockchainBToken : Blockchain
 
     internal void VerifyReceive(TXOutputCustomToken tXOutput)
     {
-      int index = FindIndex(tXOutput.IDCustomToken);
-
-      if (index < 0)
+      if (FindIndex(tXOutput.IDCustomToken) < 0)
         throw new ProtocolException($"Account {tXOutput.IDAccount.BinaryToBase58Check()} does not accept custom token {tXOutput.IDCustomToken.BinaryToBase58Check()}.");
-
-      if (Entries[index].Balance > long.MaxValue - tXOutput.Amount)
-        throw new ProtocolException($"Amount {tXOutput.Amount} of custom token {tXOutput.IDCustomToken.BinaryToBase58Check()} exceeds the balance range of account {tXOutput.IDAccount.BinaryToBase58Check()}.");
     }
 
     internal void Receive(TXOutputCustomToken tXOutput)
     {
-      Entries[FindIndex(tXOutput.IDCustomToken)].Balance += tXOutput.Amount;
+      Entry entry = Entries[FindIndex(tXOutput.IDCustomToken)];
+
+      entry.Balance += Math.Min(tXOutput.Amount, long.MaxValue - entry.Balance);
+    }
+
+    internal bool TryDelete(byte[] iDCustomToken)
+    {
+      int index = FindIndex(iDCustomToken);
+
+      if (index < 0 || Entries[index].Balance == 0)
+        return false;
+
+      Entries[index].Balance = 0;
+
+      return true;
     }
 
     int FindIndex(byte[] iDCustomToken)

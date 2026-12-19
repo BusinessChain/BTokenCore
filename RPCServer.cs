@@ -113,6 +113,13 @@ public partial class Node
               ReadInt64(parameters, "amount")).ConfigureAwait(false);
             break;
 
+          case "createTXCustomTokenDeletionUnsigned":
+            result = await CreateTXCustomTokenDeletionUnsigned(
+              ReadBytesHex(parameters, "keyPublic"),
+              ReadInt64(parameters, "fee"),
+              ReadIDAccount(parameters, "address")).ConfigureAwait(false);
+            break;
+
           case "createTXCustomTokenAcceptanceUnsigned":
             result = await CreateTXCustomTokenAcceptanceUnsigned(
               ReadBytesHex(parameters, "keyPublic"),
@@ -433,6 +440,18 @@ public partial class Node
       return await CreateTXBTokenUnsigned(keyPublic, fee, [tXOutputCustomToken]).ConfigureAwait(false);
     }
 
+    async Task<Dictionary<string, object>> CreateTXCustomTokenDeletionUnsigned(byte[] keyPublic, long fee, byte[] iDAccount)
+    {
+      BlockchainBToken.TXOutputCustomTokenDeletion tXOutputCustomTokenDeletion = new()
+      {
+        IDAccount = iDAccount
+      };
+
+      tXOutputCustomTokenDeletion.Serialize();
+
+      return await CreateTXBTokenUnsigned(keyPublic, fee, [tXOutputCustomTokenDeletion]).ConfigureAwait(false);
+    }
+
     async Task<Dictionary<string, object>> CreateTXCustomTokenAcceptanceUnsigned(byte[] keyPublic, long fee, byte[] iDCustomToken, bool isRevocation)
     {
       BlockchainBToken.TXOutputCustomTokenAcceptance tXOutputCustomTokenAcceptance = new()
@@ -571,7 +590,7 @@ public partial class Node
 
     async Task<Dictionary<string, object>> GetTXsAccount(byte[] iDAccount, int height)
     {
-      if (await Node.NetworkBToken.BlockchainBToken.RunLocked(() => Node.NetworkBToken.BlockchainBToken.GetBlockTXsAccount(iDAccount, height)) is not Block block)
+      if (await Node.NetworkBToken.BlockchainBToken.RunLocked(() => Node.NetworkBToken.BlockchainBToken.GetBlockTXsAccount(iDAccount, height)) is not (Block block, BlockchainBToken.CustomTokensPrecedence customTokensPrecedence))
         return null;
 
       return new Dictionary<string, object>
@@ -588,7 +607,11 @@ public partial class Node
             ["address"] = o.IDAccount.BinaryToBase58Check(),
             ["value"] = o.Value
           }).ToList(),
-          ["customTokens"] = t.TXOutputs.OfType<BlockchainBToken.TXOutputCustomToken>().Select(o => o.GetSnapshotState()).ToList()
+          ["customTokens"] = t.TXOutputs.OfType<BlockchainBToken.TXOutputCustomToken>().Select(o => new Dictionary<string, object>(o.GetSnapshotState())
+          {
+            ["isYielding"] = customTokensPrecedence.IsTransferYielding(t)
+          }).ToList(),
+          ["addressesDeletion"] = t.TXOutputs.OfType<BlockchainBToken.TXOutputCustomTokenDeletion>().Select(o => o.IDAccount.BinaryToBase58Check()).ToList()
         }).ToList()
       };
     }

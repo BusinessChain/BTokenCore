@@ -27,7 +27,7 @@ internal partial class BlockchainBToken : Blockchain
 
     internal Account() { }
 
-    internal void SpendTX(TXBToken tX)
+    internal void SpendTX(TXBToken tX, bool isTransferYielding)
     {
       if (Balance == 0)
         throw new ProtocolException($"Staged account {this} referenced by TX {tX} is spent to zero and no longer exists.");
@@ -40,12 +40,12 @@ internal partial class BlockchainBToken : Blockchain
       if (Balance < valueSpent)
         throw new ProtocolException($"Staged account {this} referenced by TX {tX} does not have enough fund.");
 
-      if (CustomTokens.VerifyTX(tX) > 0 && Balance == valueSpent)
+      if (CustomTokens.VerifyTX(tX, isTransferYielding) > 0 && Balance == valueSpent)
         throw new ProtocolException($"TX {tX} spends the last BToken of staged account {this}, which still accepts custom tokens.");
 
       Nonce += 1;
       Balance -= valueSpent;
-      CustomTokens.ApplyTX(tX);
+      CustomTokens.ApplyTX(tX, isTransferYielding);
     }
 
     internal int GetLength()

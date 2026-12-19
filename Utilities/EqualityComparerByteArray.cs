@@ -13,6 +13,9 @@ public class EqualityComparerByteArray : IEqualityComparer<byte[]>
 
   public int GetHashCode(byte[] arr)
   {
-    return BitConverter.ToInt32(arr, 0);
+    HashCode hashCode = new();
+    hashCode.AddBytes(arr);
+
+    return hashCode.ToHashCode();
   }
 }
