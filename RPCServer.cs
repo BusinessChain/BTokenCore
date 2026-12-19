@@ -681,11 +681,18 @@ public partial class Node
           || Node.NetworkBToken.BlockchainBToken.GetRent(iDAccount) is not (long rentCharged, int heightSweepNext, long rentSweepNext))
           return null;
 
+        BlockchainBToken.Account accountConfirmed = Node.NetworkBToken.BlockchainBToken.GetAccount(iDAccount);
+        List<Dictionary<string, object>> customTokens = AddNames(account.CustomTokens.GetSnapshotState());
+
+        foreach (Dictionary<string, object> customToken in customTokens)
+          customToken["isConfirmed"] = account.Nonce - accountConfirmed?.Nonce < 2
+            && accountConfirmed.CustomTokens.GetSnapshotState().Any(c => c["iDCustomToken"].Equals(customToken["iDCustomToken"]));
+
         return new Dictionary<string, object>
         {
           ["balance"] = account.Balance,
           ["name"] = account.CustomTokens.GetName(),
-          ["customTokens"] = AddNames(account.CustomTokens.GetSnapshotState()),
+          ["customTokens"] = customTokens,
           ["valueIncomingPending"] = Node.NetworkBToken.BlockchainBToken.GetValueIncomingPending(iDAccount),
           ["rentCharged"] = rentCharged,
           ["heightSweepNext"] = heightSweepNext,
