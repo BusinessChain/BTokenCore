@@ -105,9 +105,9 @@ internal partial class BlockchainBToken : Blockchain
           $"TX {tXBToken.Hash.ToHexString()} accepts custom tokens for {tXBToken.IDAccountSource.BinaryToBase58Check()}, " +
           $"whose segment {indexSegmentSource} has no room for them at the moment.");
 
-      VerifyAccountReceiving(tXBToken);
+      VerifyAccountsOther(tXBToken);
 
-      accountInPool.account.SpendTX(tXBToken, isTransferYielding: false);
+      accountInPool.account.SpendTX(tXBToken, isTransferYielding: false, isNameYielding: false);
 
       TXsByIDAccountSource[tXBToken.IDAccountSource] = accountInPool;
 
@@ -124,8 +124,13 @@ internal partial class BlockchainBToken : Blockchain
         throw new ProtocolException($"TX {tXBToken.Hash.ToHexString()} ranks too low for the full pool.");
     }
 
-    void VerifyAccountReceiving(TXBToken tX)
+    void VerifyAccountsOther(TXBToken tX)
     {
+      if (CustomTokens.GetNameRegistered(tX) is string name
+        && Accounts.LoadAccountNextByName(name) is Account accountHolding
+        && !accountHolding.ID.IsAllBytesEqual(tX.IDAccountSource))
+        throw new ProtocolException($"TX {tX.Hash.ToHexString()} registers the name {name}, which account {accountHolding.ID.BinaryToBase58Check()} holds.");
+
       if (tX.GetOutputCustomToken() is not TXOutputCustomToken tXOutput || tXOutput.IsDestroying())
         return;
 
@@ -340,10 +345,13 @@ internal partial class BlockchainBToken : Blockchain
 
       iDsAccountReverified.UnionWith(block.TXs.Cast<TXBToken>().SelectMany(t => t.EnumerateIDsAccount()));
 
+      HashSet<string> namesRegistered = block.TXs.Cast<TXBToken>().Select(CustomTokens.GetNameRegistered).Where(n => n != null).ToHashSet();
+
       iDsAccountReverified.UnionWith(TXsByHash.Values
         .Select(t => t.tX)
         .Where(t => t.GetOutputCustomToken() is TXOutputCustomToken tXOutput
-          && (iDsAccountReverified.Contains(tXOutput.IDAccount) || isInSweepNext(tXOutput.IDAccount)))
+          && (iDsAccountReverified.Contains(tXOutput.IDAccount) || isInSweepNext(tXOutput.IDAccount))
+          || CustomTokens.GetNameRegistered(t) is string name && namesRegistered.Contains(name))
         .Select(t => t.IDAccountSource)
         .ToList());
 
@@ -390,8 +398,8 @@ internal partial class BlockchainBToken : Blockchain
             !(tX.HeightAccountCreated == account.HeightAccountCreated && tX.Nonce < account.Nonce))
             try
             {
-              VerifyAccountReceiving(tX);
-              account.SpendTX(tX, isTransferYielding: false);
+              VerifyAccountsOther(tX);
+              account.SpendTX(tX, isTransferYielding: false, isNameYielding: false);
               continue;
             }
             catch (ProtocolException)

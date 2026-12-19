@@ -1,4 +1,5 @@
 using LiteDB;
+using System.Text;
 
 
 namespace BTokenCore;
@@ -21,6 +22,9 @@ internal partial class BlockchainBToken : Blockchain
 
     const int LENGTH_ENTRY = Crypto.LENGTH_HASH160 + sizeof(long);
 
+    const int LENGTH_PREFIX_NAME = 4;
+    const int LENGTH_MAX_NAME = Crypto.LENGTH_HASH160 - LENGTH_PREFIX_NAME;
+
     static readonly Comparer<Entry> ComparerEntry = Comparer<Entry>.Create((a, b) => DatabaseAccounts.ComparerID.Compare(a.IDCustomToken, b.IDCustomToken));
 
     [BsonField]
@@ -34,12 +38,50 @@ internal partial class BlockchainBToken : Blockchain
       return tX.TXOutputs.OfType<TXOutputCustomTokenAcceptance>().Count(o => !o.IsRevocation);
     }
 
+    internal static byte[] CreateIDName(string name)
+    {
+      byte[] iDName = [.. new byte[LENGTH_PREFIX_NAME], .. Encoding.ASCII.GetBytes(name)];
+      Array.Resize(ref iDName, Crypto.LENGTH_HASH160);
+
+      if (ParseName(iDName) != name)
+        throw new ProtocolException($"The name {name} must have 1 to {LENGTH_MAX_NAME} characters, each a capital letter from A to Z or a digit.", "name");
+
+      return iDName;
+    }
+
+    internal static string ParseName(byte[] iDCustomToken)
+    {
+      if (iDCustomToken.AsSpan(0, LENGTH_PREFIX_NAME).ContainsAnyExcept((byte)0))
+        return null;
+
+      ReadOnlySpan<byte> bytesName = iDCustomToken.AsSpan(LENGTH_PREFIX_NAME).TrimEnd((byte)0);
+
+      foreach (byte character in bytesName)
+        if (character is not (>= (byte)'A' and <= (byte)'Z' or >= (byte)'0' and <= (byte)'9'))
+          return null;
+
+      return bytesName.Length == 0 ? null : Encoding.ASCII.GetString(bytesName);
+    }
+
+    internal static string GetNameRegistered(TXBToken tX)
+    {
+      return tX.TXOutputs.OfType<TXOutputCustomTokenAcceptance>()
+        .Where(o => !o.IsRevocation)
+        .Select(o => ParseName(o.IDCustomToken))
+        .FirstOrDefault(n => n != null);
+    }
+
+    internal string GetName()
+    {
+      return Entries.Select(e => ParseName(e.IDCustomToken)).FirstOrDefault(n => n != null);
+    }
+
     static bool IsMinting(byte[] iDCustomToken, TXBToken tX)
     {
       return iDCustomToken.IsAllBytesEqual(tX.IDAccountSource);
     }
 
-    internal int VerifyTX(TXBToken tX, bool isTransferYielding)
+    internal int VerifyTX(TXBToken tX, bool isTransferYielding, bool isNameYielding)
     {
       if (!isTransferYielding && tX.GetCustomTokenMoved() is (byte[] iDCustomToken, long amount) && !IsMinting(iDCustomToken, tX))
       {
@@ -50,8 +92,9 @@ internal partial class BlockchainBToken : Blockchain
       }
 
       int count = Entries.Count;
+      int countNames = GetName() == null ? 0 : 1;
 
-      foreach (TXOutputCustomTokenAcceptance tXOutput in tX.TXOutputs.OfType<TXOutputCustomTokenAcceptance>())
+      foreach (TXOutputCustomTokenAcceptance tXOutput in EnumerateAcceptancesEffective(tX, isNameYielding))
       {
         bool isAccepted = FindIndex(tXOutput.IDCustomToken) >= 0;
 
@@ -61,18 +104,26 @@ internal partial class BlockchainBToken : Blockchain
         if (!isAccepted && tXOutput.IsRevocation)
           throw new ProtocolException($"TX {tX} revokes the acceptance of custom token {tXOutput.IDCustomToken.BinaryToBase58Check()}, which the account does not accept.");
 
-        count += tXOutput.IsRevocation ? -1 : 1;
+        int countChange = tXOutput.IsRevocation ? -1 : 1;
+
+        count += countChange;
+
+        if (ParseName(tXOutput.IDCustomToken) != null)
+          countNames += countChange;
       }
+
+      if (countNames > 1)
+        throw new ProtocolException($"TX {tX} registers the name {GetNameRegistered(tX)}, but the account already holds the name {GetName()}.");
 
       return count;
     }
 
-    internal void ApplyTX(TXBToken tX, bool isTransferYielding)
+    internal void ApplyTX(TXBToken tX, bool isTransferYielding, bool isNameYielding)
     {
       if (!isTransferYielding && tX.GetCustomTokenMoved() is (byte[] iDCustomToken, long amount) && !IsMinting(iDCustomToken, tX))
         Entries[FindIndex(iDCustomToken)].Balance -= amount;
 
-      foreach (TXOutputCustomTokenAcceptance tXOutput in tX.TXOutputs.OfType<TXOutputCustomTokenAcceptance>())
+      foreach (TXOutputCustomTokenAcceptance tXOutput in EnumerateAcceptancesEffective(tX, isNameYielding))
       {
         int index = FindIndex(tXOutput.IDCustomToken);
 
@@ -81,6 +132,12 @@ internal partial class BlockchainBToken : Blockchain
         else
           Entries.Insert(~index, new Entry { IDCustomToken = tXOutput.IDCustomToken });
       }
+    }
+
+    IEnumerable<TXOutputCustomTokenAcceptance> EnumerateAcceptancesEffective(TXBToken tX, bool isNameYielding)
+    {
+      return tX.TXOutputs.OfType<TXOutputCustomTokenAcceptance>()
+        .Where(o => ParseName(o.IDCustomToken) == null || (o.IsRevocation ? FindIndex(o.IDCustomToken) >= 0 : !isNameYielding));
     }
 
     internal void VerifyReceive(TXOutputCustomToken tXOutput)

@@ -112,7 +112,8 @@ internal partial class BlockchainBToken : Blockchain
           HeightAccountCreated = account.HeightAccountCreated,
           Nonce = account.Nonce,
           Balance = account.Balance + GetOffsetRent(account.GetLength(), height),
-          CustomTokens = account.CustomTokens
+          CustomTokens = account.CustomTokens,
+          Name = account.CustomTokens.GetName()
         });
       }
 
@@ -260,6 +261,10 @@ internal partial class BlockchainBToken : Blockchain
       internal int Install(byte[] segment)
       {
         List<Account> accounts = ParseSegment(segment);
+
+        foreach (Account account in accounts)
+          account.Name = account.CustomTokens.GetName();
+
         AccountsStored.InsertBulk(accounts);
         return accounts.Sum(a => a.GetCountEntries());
       }

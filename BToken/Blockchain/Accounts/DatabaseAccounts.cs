@@ -26,6 +26,7 @@ internal partial class BlockchainBToken : Blockchain
     LiteDatabase LiteDatabase;
     Segment[] Segments;
     DatabaseAtomicSwaps AtomicSwaps;
+    ILiteCollection<Account> AccountsStored;
     ILiteCollection<BsonDocument> UndoStored;
     ILiteCollection<BsonDocument> BlockAppliedLastStored;
     ILiteCollection<BsonDocument> HeightInstalledStored;
@@ -40,6 +41,7 @@ internal partial class BlockchainBToken : Blockchain
     {
       LiteDatabase = storage;
       AtomicSwaps = atomicSwaps;
+      AccountsStored = LiteDatabase.GetCollection<Account>(NAME_COLLECTION);
       UndoStored = LiteDatabase.GetCollection<BsonDocument>(NAME_COLLECTION_UNDO);
       BlockAppliedLastStored = LiteDatabase.GetCollection<BsonDocument>(NAME_COLLECTION_BLOCK_APPLIED_LAST);
       HeightInstalledStored = LiteDatabase.GetCollection<BsonDocument>(NAME_COLLECTION_HEIGHT_INSTALLED);
@@ -54,6 +56,7 @@ internal partial class BlockchainBToken : Blockchain
     void OpenAccounts()
     {
       AtomicSwaps.Open(LiteDatabase);
+      AccountsStored.EnsureIndex(nameof(Account.Name));
       UndoStored.EnsureIndex(NAME_FIELD_HEIGHT);
       UndoStored.EnsureIndex(PATH_ID_ACCOUNT_UNDO);
 
@@ -168,7 +171,7 @@ internal partial class BlockchainBToken : Blockchain
         headerFailed = headerReplayed;
         int height = headerReplayed.Height;
 
-        InsertTXs(loadBlock(headerReplayed), i => height > sweeps[i].header.Height, isLimitChecked: false);
+        InsertTXs(loadBlock(headerReplayed), i => height > sweeps[i].header.Height, isCheckedAcrossAccounts: false);
 
         UndoStored.DeleteMany(Query.EQ(NAME_FIELD_HEIGHT, height));
       }
@@ -207,6 +210,20 @@ internal partial class BlockchainBToken : Blockchain
       return account;
     }
 
+    Account FindAccountByName(string name)
+    {
+      return AccountsStored.FindOne(Query.EQ(nameof(Account.Name), name));
+    }
+
+    internal Account LoadAccountNextByName(string name)
+    {
+      return FindAccountByName(name) is Account accountHolding
+        && LoadAccountNext(accountHolding.ID) is Account account
+        && account.CustomTokens.GetName() == name
+        ? account
+        : null;
+    }
+
     Account LoadAccountSwept(byte[] iDAccount)
     {
       Account account = Segments[GetIndexSegment(iDAccount)].LoadAccount(iDAccount, GetHeightBlockAppliedLast() + 1);
@@ -239,7 +256,7 @@ internal partial class BlockchainBToken : Blockchain
 
     internal void InsertBlock(Block block)
     {
-      long rent = InsertTXs(block, i => true, isLimitChecked: true);
+      long rent = InsertTXs(block, i => true, isCheckedAcrossAccounts: true);
       VerifyCoinbase(block, rent);
       VerifyHashAccounts((HeaderBToken)block.Header);
     }
@@ -257,7 +274,7 @@ internal partial class BlockchainBToken : Blockchain
       return Segments[height % COUNT_SEGMENTS].ComputeSweep(height).rent;
     }
 
-    long InsertTXs(Block block, Func<int, bool> isSegmentApplied, bool isLimitChecked)
+    long InsertTXs(Block block, Func<int, bool> isSegmentApplied, bool isCheckedAcrossAccounts)
     {
       IndicesSegmentTouched.Clear();
 
@@ -275,7 +292,7 @@ internal partial class BlockchainBToken : Blockchain
         CountsEntriesPerSegment[indexSegmentSweep] -= countEntriesSwept;
       }
 
-      CountEntriesMax = isLimitChecked ? ComputeCountEntriesMax(CountsEntriesPerSegment) : long.MaxValue;
+      CountEntriesMax = isCheckedAcrossAccounts ? ComputeCountEntriesMax(CountsEntriesPerSegment) : long.MaxValue;
 
       foreach ((byte[] iDAccount, byte[] iDCustomToken, long value) in AtomicSwaps.ComputeCredits(height).Where(c => isSegmentApplied(GetIndexSegment(c.iDAccount))))
         if (iDCustomToken == null)
@@ -298,6 +315,7 @@ internal partial class BlockchainBToken : Blockchain
       {
         TXBToken tX = (TXBToken)block.TXs[i];
         bool isTransferYielding = customTokensPrecedence.IsTransferYielding(tX);
+        bool isNameYielding = customTokensPrecedence.IsNameYielding(tX);
 
         if (!tX.IsHeightValid(height))
           throw new ProtocolException($"TX {tX.Hash.ToHexString()} with LockTime {tX.LockTime} is invalid at height {height}.");
@@ -313,9 +331,16 @@ internal partial class BlockchainBToken : Blockchain
           Account accountSource = Segments[GetIndexSegment(tX.IDAccountSource)].LoadAccount(tX.IDAccountSource, height)
             ?? throw new ProtocolException($"Account {tX.IDAccountSource.ToHexString()} not found in database.");
 
+          if (isCheckedAcrossAccounts
+            && !isNameYielding
+            && CustomTokens.GetNameRegistered(tX) is string name
+            && FindAccountByName(name) is Account accountHolding
+            && !accountHolding.ID.IsAllBytesEqual(tX.IDAccountSource))
+            throw new ProtocolException($"TX {tX.Hash.ToHexString()} registers the name {name}, which account {accountHolding.ID.BinaryToBase58Check()} holds.");
+
           int countEntriesBefore = accountSource.GetCountEntries();
 
-          accountSource.SpendTX(tX, isTransferYielding);
+          accountSource.SpendTX(tX, isTransferYielding, isNameYielding);
           ChangeCountEntries(tX.IDAccountSource, accountSource.GetCountEntries() - countEntriesBefore, isLimitChecked: true);
           WriteAccount(accountSource, height);
         }
@@ -406,7 +431,7 @@ internal partial class BlockchainBToken : Blockchain
 
       try
       {
-        InsertTXs(block, i => true, isLimitChecked: true);
+        InsertTXs(block, i => true, isCheckedAcrossAccounts: true);
         return Segments[block.Header.Height % COUNT_SEGMENTS].ComputeHash();
       }
       finally

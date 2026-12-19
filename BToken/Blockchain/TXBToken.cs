@@ -122,6 +122,11 @@ internal partial class BlockchainBToken : Blockchain
           if (tXOutputCustomTokenAcceptance.IDCustomToken.IsAllBytesEqual(IDAccountSource))
             throw new ProtocolException("Custom token acceptance output names the custom token of the source account.");
 
+          if (!tXOutputCustomTokenAcceptance.IsRevocation
+            && CustomTokens.ParseName(tXOutputCustomTokenAcceptance.IDCustomToken) != null
+            && CustomTokens.GetNameRegistered(this) != null)
+            throw new ProtocolException("TX registers more than one name.");
+
           if (!iDsCustomToken.Add(tXOutputCustomTokenAcceptance.IDCustomToken))
             throw new ProtocolException($"TX names custom token {tXOutputCustomTokenAcceptance.IDCustomToken.BinaryToBase58Check()} in two acceptance outputs.");
         }

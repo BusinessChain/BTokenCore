@@ -129,6 +129,20 @@ public partial class Node
               ReadBool(parameters, "isRevocation")).ConfigureAwait(false);
             break;
 
+          case "createTXCustomTokenNameUnsigned":
+            result = await CreateTXCustomTokenAcceptanceUnsigned(
+              ReadBytesHex(parameters, "keyPublic"),
+              ReadInt64(parameters, "fee"),
+              BlockchainBToken.CustomTokens.CreateIDName(ReadString(parameters, "name")),
+              ReadBool(parameters, "isRevocation")).ConfigureAwait(false);
+            break;
+
+          case "getNameCustomToken":
+            result = IsFirstParameterGiven(parameters, "name", "iDCustomToken")
+              ? await GetNameCustomToken(b => b.GetAccountByName(ReadString(parameters, "name"))).ConfigureAwait(false)
+              : await GetNameCustomToken(b => b.GetAccount(ReadIDAccount(parameters, "iDCustomToken"))).ConfigureAwait(false);
+            break;
+
           case "submitTXBTokenSigned":
             await SubmitTXBTokenSigned(
               ReadBytesHex(parameters, "tXUnsigned"),
@@ -326,13 +340,19 @@ public partial class Node
 
     static byte[] ReadIDAccountOrAtomicSwap(JsonElement element)
     {
-      if (!element.TryGetProperty("iDAtomicSwap", out _))
-        return ReadIDAccount(element, "address");
+      return IsFirstParameterGiven(element, "iDAtomicSwap", "address")
+        ? ReadIDAtomicSwap(element)
+        : ReadIDAccount(element, "address");
+    }
 
-      if (element.TryGetProperty("address", out _))
-        throw new ProtocolException("Only one of the parameters address and iDAtomicSwap is allowed.", "address", "iDAtomicSwap");
+    static bool IsFirstParameterGiven(JsonElement element, string propertyFirst, string propertySecond)
+    {
+      bool isFirstGiven = element.TryGetProperty(propertyFirst, out _);
 
-      return ReadIDAtomicSwap(element);
+      if (isFirstGiven && element.TryGetProperty(propertySecond, out _))
+        throw new ProtocolException($"Only one of the parameters {propertyFirst} and {propertySecond} is allowed.", propertyFirst, propertySecond);
+
+      return isFirstGiven;
     }
 
     static byte[] ReadIDAccount(JsonElement element, string property, string prefix = "")
@@ -563,13 +583,36 @@ public partial class Node
       });
     }
 
+    async Task<Dictionary<string, object>> GetNameCustomToken(Func<BlockchainBToken, BlockchainBToken.Account> getAccount)
+    {
+      if (await Node.NetworkBToken.BlockchainBToken.RunLocked(() => getAccount(Node.NetworkBToken.BlockchainBToken)) is not BlockchainBToken.Account account
+        || account.CustomTokens.GetName() is not string name)
+        return null;
+
+      return new Dictionary<string, object>
+      {
+        ["name"] = name,
+        ["iDCustomToken"] = account.ID.BinaryToBase58Check()
+      };
+    }
+
+    List<Dictionary<string, object>> AddNames(List<Dictionary<string, object>> snapshots)
+    {
+      foreach (Dictionary<string, object> snapshot in snapshots)
+        if (snapshot.TryGetValue("iDCustomToken", out object iDCustomToken)
+          && Node.NetworkBToken.BlockchainBToken.GetAccount(((string)iDCustomToken).Base58CheckToBinary())?.CustomTokens.GetName() is string name)
+          snapshot["name"] = name;
+
+      return snapshots;
+    }
+
     async Task<List<Dictionary<string, object>>> GetAtomicSwaps()
     {
       return await Node.NetworkBToken.BlockchainBToken.RunLocked(() =>
       {
         List<Dictionary<string, object>> atomicSwaps = Node.NetworkBToken.BlockchainBToken.AtomicSwaps.GetSnapshotState();
 
-        foreach (Dictionary<string, object> atomicSwap in atomicSwaps ?? [])
+        foreach (Dictionary<string, object> atomicSwap in AddNames(atomicSwaps ?? []))
         {
           byte[] iDAtomicSwap = ((string)atomicSwap["iDAtomicSwap"]).ToBinary();
 
@@ -641,7 +684,8 @@ public partial class Node
         return new Dictionary<string, object>
         {
           ["balance"] = account.Balance,
-          ["customTokens"] = account.CustomTokens.GetSnapshotState(),
+          ["name"] = account.CustomTokens.GetName(),
+          ["customTokens"] = AddNames(account.CustomTokens.GetSnapshotState()),
           ["valueIncomingPending"] = Node.NetworkBToken.BlockchainBToken.GetValueIncomingPending(iDAccount),
           ["rentCharged"] = rentCharged,
           ["heightSweepNext"] = heightSweepNext,

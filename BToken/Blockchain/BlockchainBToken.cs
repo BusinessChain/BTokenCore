@@ -122,6 +122,14 @@ internal partial class BlockchainBToken : Blockchain
     return Accounts.LoadAccountNext(iDAccount);
   }
 
+  internal Account GetAccountByName(string name)
+  {
+    if (!Synchronizer.IsAccountsAtTip())
+      return null;
+
+    return Accounts.LoadAccountNextByName(name);
+  }
+
   internal (Block block, CustomTokensPrecedence customTokensPrecedence)? GetBlockTXsAccount(byte[] iDAccount, int height)
   {
     if (height > ChainRoot.HeaderTipBlockchain.Height
