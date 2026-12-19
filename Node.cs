@@ -40,7 +40,7 @@ public partial class Node
       NetworkBitcoin,
       new BlockchainBitcoin.AnchorerBitcoin(blockchainBitcoin, NetworkBitcoin, WalletBitcoin));
 
-    SettlerBitcoin = new(blockchainBitcoin, NetworkBitcoin, WalletBitcoin);
+    SettlerBitcoin = new(blockchainBitcoin, NetworkBitcoin, WalletBitcoin, NetworkBToken.BlockchainBToken);
   }
 
   internal static LiteDatabase OpenDatabase(string nameToken)

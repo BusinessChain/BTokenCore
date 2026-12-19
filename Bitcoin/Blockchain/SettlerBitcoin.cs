@@ -15,17 +15,20 @@ internal partial class BlockchainBitcoin
     NetworkBitcoin Network;
     WalletBitcoin Wallet;
     LiteDatabase LiteDatabase;
+    BlockchainBToken BlockchainBToken;
 
 
-    internal SettlerBitcoin(BlockchainBitcoin blockchain, NetworkBitcoin network, WalletBitcoin wallet)
+    internal SettlerBitcoin(BlockchainBitcoin blockchain, NetworkBitcoin network, WalletBitcoin wallet, BlockchainBToken blockchainBToken)
       : base(blockchain, "settlements", "Settlement")
     {
       Network = network;
       Wallet = wallet;
       wallet.SendersTX.Add(this);
       LiteDatabase = blockchain.LiteDatabase;
+      BlockchainBToken = blockchainBToken;
 
       blockchain.OnBlockInserted += ReplacePayments;
+      blockchainBToken.OnBlockInserted += ReplacePayments;
     }
 
     protected override bool TryRemoveTXQueued(TX tX)
@@ -185,7 +188,7 @@ internal partial class BlockchainBitcoin
       if (block.Header.HeaderNext != null || !Network.IsPeerConnected())
         return;
 
-      int heightTip = block.Header.Height;
+      int heightTip = Blockchain.GetHeight();
 
       foreach (BsonDocument documentPayment in LoadDocumentsPaymentUnconfirmed())
       {
@@ -206,7 +209,7 @@ internal partial class BlockchainBitcoin
 
         TXBitcoin tXReplacement;
 
-        if (heightTip >= documentPayment[NAME_FIELD_HEIGHT_DEADLINE].AsInt32)
+        if (heightTip >= documentPayment[NAME_FIELD_HEIGHT_DEADLINE].AsInt32 || BlockchainBToken.AtomicSwaps.IsDeleted(documentPayment[NAME_FIELD_ID_ATOMIC_SWAP].AsBinary))
         {
           int lengthCancellation = LENGTH_TX_OVERHEAD + outputsSpent.Count * LENGTH_P2PKH_INPUT + LENGTH_P2PKH_OUTPUT;
 

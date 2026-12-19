@@ -57,6 +57,11 @@ internal partial class BlockchainBToken : Blockchain
         SetHeightDeleted(atomicSwap, height);
     }
 
+    internal bool IsDeleted(byte[] iD)
+    {
+      return Blockchain.Synchronizer.IsAccountsAtTip() && AtomicSwaps.FindById(iD)?.HeightDeleted > 0;
+    }
+
     void SetHeightDeleted(AtomicSwap atomicSwap, int heightDeleted)
     {
       atomicSwap.HeightDeleted = heightDeleted;
