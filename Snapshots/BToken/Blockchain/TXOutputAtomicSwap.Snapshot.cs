@@ -12,6 +12,12 @@ internal partial class BlockchainBToken : Blockchain
       snapshotState["amountBitcoin"] = AmountBitcoin;
       snapshotState["countBlocksReservationExpires"] = CountBlocksReservationExpires;
 
+      if (IDCustomToken != null)
+      {
+        snapshotState["iDCustomToken"] = IDCustomToken.BinaryToBase58Check();
+        snapshotState["amount"] = Amount;
+      }
+
       snapshotState["iD"] = ID.ToHexString();
 
       return snapshotState;

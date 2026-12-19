@@ -101,7 +101,8 @@ public partial class Node
               ReadInt64(parameters, "fee"),
               ReadInt64(parameters, "value"),
               ReadInt64(parameters, "amountBitcoin"),
-              ReadInt32(parameters, "countBlocksReservationExpires")).ConfigureAwait(false);
+              ReadInt32(parameters, "countBlocksReservationExpires"),
+              parameters.TryGetProperty("iDCustomToken", out _) ? ReadIDAccount(parameters, "iDCustomToken") : null).ConfigureAwait(false);
             break;
 
           case "createTXCustomTokenUnsigned":
@@ -117,7 +118,7 @@ public partial class Node
             result = await CreateTXCustomTokenDeletionUnsigned(
               ReadBytesHex(parameters, "keyPublic"),
               ReadInt64(parameters, "fee"),
-              ReadIDAccount(parameters, "address")).ConfigureAwait(false);
+              ReadIDAccountOrAtomicSwap(parameters)).ConfigureAwait(false);
             break;
 
           case "createTXCustomTokenAcceptanceUnsigned":
@@ -323,6 +324,17 @@ public partial class Node
       return iDAtomicSwap;
     }
 
+    static byte[] ReadIDAccountOrAtomicSwap(JsonElement element)
+    {
+      if (!element.TryGetProperty("iDAtomicSwap", out _))
+        return ReadIDAccount(element, "address");
+
+      if (element.TryGetProperty("address", out _))
+        throw new ProtocolException("Only one of the parameters address and iDAtomicSwap is allowed.", "address", "iDAtomicSwap");
+
+      return ReadIDAtomicSwap(element);
+    }
+
     static byte[] ReadIDAccount(JsonElement element, string property, string prefix = "")
     {
       string address = ReadString(element, property, prefix);
@@ -412,13 +424,15 @@ public partial class Node
           : null);
     }
 
-    async Task<Dictionary<string, object>> CreateTXAtomicSwapUnsigned(byte[] keyPublic, long fee, long value, long amountBitcoin, int countBlocksReservationExpires)
+    async Task<Dictionary<string, object>> CreateTXAtomicSwapUnsigned(byte[] keyPublic, long fee, long value, long amountBitcoin, int countBlocksReservationExpires, byte[] iDCustomToken)
     {
       BlockchainBToken.TXOutputAtomicSwap tXOutputAtomicSwap = new()
       {
-        Value = value,
+        Value = iDCustomToken == null ? value : 0,
         AmountBitcoin = amountBitcoin,
-        CountBlocksReservationExpires = countBlocksReservationExpires
+        CountBlocksReservationExpires = countBlocksReservationExpires,
+        IDCustomToken = iDCustomToken,
+        Amount = iDCustomToken == null ? 0 : value
       };
 
       tXOutputAtomicSwap.Serialize();
@@ -440,11 +454,11 @@ public partial class Node
       return await CreateTXBTokenUnsigned(keyPublic, fee, [tXOutputCustomToken]).ConfigureAwait(false);
     }
 
-    async Task<Dictionary<string, object>> CreateTXCustomTokenDeletionUnsigned(byte[] keyPublic, long fee, byte[] iDAccount)
+    async Task<Dictionary<string, object>> CreateTXCustomTokenDeletionUnsigned(byte[] keyPublic, long fee, byte[] iDAccountOrAtomicSwap)
     {
       BlockchainBToken.TXOutputCustomTokenDeletion tXOutputCustomTokenDeletion = new()
       {
-        IDAccount = iDAccount
+        IDAccountOrAtomicSwap = iDAccountOrAtomicSwap
       };
 
       tXOutputCustomTokenDeletion.Serialize();
@@ -611,7 +625,7 @@ public partial class Node
           {
             ["isYielding"] = customTokensPrecedence.IsTransferYielding(t)
           }).ToList(),
-          ["addressesDeletion"] = t.TXOutputs.OfType<BlockchainBToken.TXOutputCustomTokenDeletion>().Select(o => o.IDAccount.BinaryToBase58Check()).ToList()
+          ["addressesDeletion"] = t.TXOutputs.OfType<BlockchainBToken.TXOutputCustomTokenDeletion>().Select(o => o.IDAccountOrAtomicSwap.BinaryToBase58Check()).ToList()
         }).ToList()
       };
     }

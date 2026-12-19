@@ -25,6 +25,12 @@ internal partial class BlockchainBToken : Blockchain
     [BsonField]
     internal int HeightCreated;
 
+    [BsonField]
+    internal byte[] IDCustomToken;
+
+    [BsonField]
+    internal int HeightDeleted;
+
 
     internal AtomicSwap() { }
   }

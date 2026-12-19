@@ -14,16 +14,15 @@ internal partial class BlockchainBToken : Blockchain
       foreach (TXBToken tX in tXs)
         foreach (TXOutput tXOutput in tX.TXOutputs)
           if (tXOutput is TXOutputCustomTokenDeletion tXOutputDeletion)
-            KeysDeleted.Add([.. tXOutputDeletion.IDAccount, .. tX.IDAccountSource]);
+            KeysDeleted.Add([.. tXOutputDeletion.IDAccountOrAtomicSwap, .. tX.IDAccountSource]);
           else if (tXOutput is TXOutputCustomTokenAcceptance { IsRevocation: true } tXOutputRevocation)
             KeysRevoked.Add([.. tX.IDAccountSource, .. tXOutputRevocation.IDCustomToken]);
     }
 
     internal bool IsTransferYielding(TXBToken tX)
     {
-      return tX.GetOutputCustomToken() is TXOutputCustomToken tXOutput
-        && (KeysDeleted.Contains([.. tX.IDAccountSource, .. tXOutput.IDCustomToken])
-          || KeysRevoked.Contains([.. tXOutput.IDAccount, .. tXOutput.IDCustomToken]));
+      return tX.GetCustomTokenMoved() is (byte[] iDCustomToken, _) && KeysDeleted.Contains([.. tX.IDAccountSource, .. iDCustomToken])
+        || tX.GetOutputCustomToken() is TXOutputCustomToken tXOutput && KeysRevoked.Contains([.. tXOutput.IDAccount, .. tXOutput.IDCustomToken]);
     }
   }
 }

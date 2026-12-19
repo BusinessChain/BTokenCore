@@ -33,7 +33,7 @@ internal partial class BlockchainBToken : Blockchain
     HashSet<int> IndicesSegmentTouched = new();
     int[] CountsEntriesPerSegment;
     long CountEntriesMax;
-    List<(byte[] iDAccount, long value)> CreditsNext;
+    List<(byte[] iDAccount, byte[] iDCustomToken, long value)> CreditsNext;
 
 
     internal void Load(LiteDatabase storage, DatabaseAtomicSwaps atomicSwaps)
@@ -187,8 +187,14 @@ internal partial class BlockchainBToken : Blockchain
     {
       Account account = LoadAccountSwept(iDAccount);
 
-      foreach ((_, long value) in GetCreditsNext().Where(c => c.iDAccount.IsAllBytesEqual(iDAccount)))
+      foreach ((_, byte[] iDCustomToken, long value) in GetCreditsNext().Where(c => c.iDAccount.IsAllBytesEqual(iDAccount)))
       {
+        if (iDCustomToken != null)
+        {
+          account?.CustomTokens.TryReceive(iDCustomToken, value);
+          continue;
+        }
+
         account ??= new()
         {
           ID = iDAccount,
@@ -238,7 +244,7 @@ internal partial class BlockchainBToken : Blockchain
       VerifyHashAccounts((HeaderBToken)block.Header);
     }
 
-    internal List<(byte[] iDAccount, long value)> GetCreditsNext()
+    internal List<(byte[] iDAccount, byte[] iDCustomToken, long value)> GetCreditsNext()
     {
       if (!Exists())
         return [];
@@ -271,15 +277,20 @@ internal partial class BlockchainBToken : Blockchain
 
       CountEntriesMax = isLimitChecked ? ComputeCountEntriesMax(CountsEntriesPerSegment) : long.MaxValue;
 
-      foreach ((byte[] iDAccount, long value) in AtomicSwaps.ComputeCredits(height).Where(c => isSegmentApplied(GetIndexSegment(c.iDAccount))))
-        ChangeBalance(iDAccount, height, value, isLimitChecked: false);
+      foreach ((byte[] iDAccount, byte[] iDCustomToken, long value) in AtomicSwaps.ComputeCredits(height).Where(c => isSegmentApplied(GetIndexSegment(c.iDAccount))))
+        if (iDCustomToken == null)
+          ChangeBalance(iDAccount, height, value, isLimitChecked: false);
+        else if (Segments[GetIndexSegment(iDAccount)].LoadAccount(iDAccount, height) is Account account && account.CustomTokens.TryReceive(iDCustomToken, value))
+          WriteAccount(account, height);
 
       foreach (TXBToken tX in block.TXs)
         foreach (TXOutputCustomTokenDeletion tXOutput in tX.TXOutputs.OfType<TXOutputCustomTokenDeletion>())
-          if (isSegmentApplied(GetIndexSegment(tXOutput.IDAccount))
-            && Segments[GetIndexSegment(tXOutput.IDAccount)].LoadAccount(tXOutput.IDAccount, height) is Account account
+          if (isSegmentApplied(GetIndexSegment(tXOutput.IDAccountOrAtomicSwap))
+            && Segments[GetIndexSegment(tXOutput.IDAccountOrAtomicSwap)].LoadAccount(tXOutput.IDAccountOrAtomicSwap, height) is Account account
             && account.CustomTokens.TryDelete(tX.IDAccountSource))
             WriteAccount(account, height);
+
+      AtomicSwaps.DeleteCustomTokens(block.TXs, height);
 
       CustomTokensPrecedence customTokensPrecedence = new(block.TXs);
 
@@ -294,7 +305,7 @@ internal partial class BlockchainBToken : Blockchain
         foreach (TXOutput tXOutput in tX.TXOutputs)
           if (tXOutput is TXOutputP2PKH tXOutputP2PKH && tXOutputP2PKH.Value > 0 && isSegmentApplied(GetIndexSegment(tXOutputP2PKH.IDAccount)))
             ChangeBalance(tXOutputP2PKH.IDAccount, height, tXOutputP2PKH.Value, isLimitChecked: true);
-          else if (tXOutput is TXOutputAtomicSwap tXOutputAtomicSwap)
+          else if (tXOutput is TXOutputAtomicSwap tXOutputAtomicSwap && (tXOutputAtomicSwap.IDCustomToken == null || !isTransferYielding))
             AtomicSwaps.Insert(tXOutputAtomicSwap, tX.IDAccountSource, height);
 
         if (i > 0 && isSegmentApplied(GetIndexSegment(tX.IDAccountSource)))
@@ -318,7 +329,7 @@ internal partial class BlockchainBToken : Blockchain
             ?? throw new ProtocolException($"Account {tXOutputCustomToken.IDAccount.ToHexString()} receiving custom tokens not found in database.");
 
           accountReceiving.CustomTokens.VerifyReceive(tXOutputCustomToken);
-          accountReceiving.CustomTokens.Receive(tXOutputCustomToken);
+          accountReceiving.CustomTokens.TryReceive(tXOutputCustomToken.IDCustomToken, tXOutputCustomToken.Amount);
           WriteAccount(accountReceiving, height);
         }
       }
@@ -439,7 +450,7 @@ internal partial class BlockchainBToken : Blockchain
 
       long countEntriesMax = ComputeCountEntriesMax(CountsEntriesPerSegment);
 
-      foreach (byte[] iDAccount in GetCreditsNext().Select(c => c.iDAccount).Distinct(new EqualityComparerByteArray()).Where(id => LoadAccountSwept(id) == null))
+      foreach (byte[] iDAccount in GetCreditsNext().Where(c => c.iDCustomToken == null).Select(c => c.iDAccount).Distinct(new EqualityComparerByteArray()).Where(id => LoadAccountSwept(id) == null))
         CountsEntriesPerSegment[GetIndexSegment(iDAccount)] += 1;
 
       return (CountsEntriesPerSegment, countEntriesMax);

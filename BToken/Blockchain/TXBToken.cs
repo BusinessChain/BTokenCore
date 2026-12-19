@@ -80,7 +80,13 @@ internal partial class BlockchainBToken : Blockchain
           if (isCoinbase)
             throw new ProtocolException("Coinbase contains a atomic swap output.");
 
-          if (tXOutputAtomicSwap.Value <= 0)
+          if (tXOutputAtomicSwap.IDCustomToken != null && tXOutputAtomicSwap.Value != 0)
+            throw new ProtocolException("Value of atomic swap output of a custom token not zero.");
+
+          if (tXOutputAtomicSwap.IDCustomToken != null && tXOutputAtomicSwap.Amount <= 0)
+            throw new ProtocolException($"Amount {tXOutputAtomicSwap.Amount} of atomic swap output of a custom token not above zero.");
+
+          if (tXOutputAtomicSwap.IDCustomToken == null && tXOutputAtomicSwap.Value <= 0)
             throw new ProtocolException($"Value {tXOutputAtomicSwap.Value} of atomic swap output not above zero.");
 
           if (tXOutputAtomicSwap.AmountBitcoin <= 0)
@@ -103,9 +109,6 @@ internal partial class BlockchainBToken : Blockchain
 
           if (tXOutputCustomToken.IDAccount.IsAllBytesEqual(IDAccountSource))
             throw new ProtocolException("Custom token output sends to the source account.");
-
-          if (GetOutputCustomToken() != null)
-            throw new ProtocolException("TX contains more than one custom token output.");
         }
 
         if (tXOutput is TXOutputCustomTokenAcceptance tXOutputCustomTokenAcceptance)
@@ -131,9 +134,12 @@ internal partial class BlockchainBToken : Blockchain
           if (tXOutput.Value != 0)
             throw new ProtocolException("Value of custom token deletion output not zero.");
 
-          if (tXOutputCustomTokenDeletion.IDAccount.IsAllBytesEqual(IDAccountSource))
+          if (tXOutputCustomTokenDeletion.IDAccountOrAtomicSwap.IsAllBytesEqual(IDAccountSource))
             throw new ProtocolException("Custom token deletion output names the source account.");
         }
+
+        if (tXOutput is TXOutputCustomToken or TXOutputAtomicSwap { IDCustomToken: not null } && GetCustomTokenMoved() != null)
+          throw new ProtocolException("TX moves custom tokens more than once.");
 
         TXOutputs.Add(tXOutput);
       }
@@ -171,7 +177,11 @@ internal partial class BlockchainBToken : Blockchain
     {
       if (lengthScript == TXOutputAtomicSwap.LENGTH_SCRIPT_ATOMIC_SWAP &&
         TXOutputAtomicSwap.PREFIX_ATOMIC_SWAP.IsAllBytesEqual(buffer, indexScript))
-        return new TXOutputAtomicSwap(buffer, ref indexScript);
+        return new TXOutputAtomicSwap(buffer, ref indexScript, isCustomToken: false);
+
+      if (lengthScript == TXOutputAtomicSwap.LENGTH_SCRIPT_ATOMIC_SWAP_CUSTOM_TOKEN &&
+        TXOutputAtomicSwap.PREFIX_ATOMIC_SWAP_CUSTOM_TOKEN.IsAllBytesEqual(buffer, indexScript))
+        return new TXOutputAtomicSwap(buffer, ref indexScript, isCustomToken: true);
 
       if (lengthScript == TXOutputCustomToken.LENGTH_SCRIPT_CUSTOM_TOKEN &&
         TXOutputCustomToken.PREFIX_CUSTOM_TOKEN.IsAllBytesEqual(buffer, indexScript))
@@ -193,6 +203,17 @@ internal partial class BlockchainBToken : Blockchain
       return TXOutputs.OfType<TXOutputCustomToken>().FirstOrDefault();
     }
 
+    internal (byte[] iDCustomToken, long amount)? GetCustomTokenMoved()
+    {
+      foreach (TXOutput tXOutput in TXOutputs)
+        if (tXOutput is TXOutputCustomToken tXOutputCustomToken)
+          return (tXOutputCustomToken.IDCustomToken, tXOutputCustomToken.Amount);
+        else if (tXOutput is TXOutputAtomicSwap { IDCustomToken: not null } tXOutputAtomicSwap)
+          return (tXOutputAtomicSwap.IDCustomToken, tXOutputAtomicSwap.Amount);
+
+      return null;
+    }
+
     internal IEnumerable<byte[]> EnumerateIDsAccount()
     {
       yield return IDAccountSource;
@@ -203,7 +224,7 @@ internal partial class BlockchainBToken : Blockchain
         else if (tXOutput is TXOutputCustomToken tXOutputCustomToken)
           yield return tXOutputCustomToken.IDAccount;
         else if (tXOutput is TXOutputCustomTokenDeletion tXOutputCustomTokenDeletion)
-          yield return tXOutputCustomTokenDeletion.IDAccount;
+          yield return tXOutputCustomTokenDeletion.IDAccountOrAtomicSwap;
     }
 
     internal bool IsHeightValid(int heightBlock)
