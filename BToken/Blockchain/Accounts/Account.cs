@@ -7,7 +7,7 @@ internal partial class BlockchainBToken : Blockchain
 {
   internal class Account
   {
-    internal const int LENGTH_ACCOUNT = 37;
+    internal const int LENGTH_ACCOUNT = 38;
 
     [BsonId]
     internal byte[] ID;
@@ -24,13 +24,10 @@ internal partial class BlockchainBToken : Blockchain
     [BsonField]
     internal CustomTokens CustomTokens = new();
 
-    [BsonField]
-    internal string Name;
-
 
     internal Account() { }
 
-    internal void SpendTX(TXBToken tX, bool isTransferYielding, bool isNameYielding)
+    internal void SpendTX(TXBToken tX, CustomTokensPrecedence customTokensPrecedence)
     {
       if (Balance == 0)
         throw new ProtocolException($"Staged account {this} referenced by TX {tX} is spent to zero and no longer exists.");
@@ -43,12 +40,12 @@ internal partial class BlockchainBToken : Blockchain
       if (Balance < valueSpent)
         throw new ProtocolException($"Staged account {this} referenced by TX {tX} does not have enough fund.");
 
-      if (CustomTokens.VerifyTX(tX, isTransferYielding, isNameYielding) > 0 && Balance == valueSpent)
-        throw new ProtocolException($"TX {tX} spends the last BToken of staged account {this}, which still accepts custom tokens.");
+      if (CustomTokens.VerifyTX(tX, customTokensPrecedence) > 0 && Balance == valueSpent)
+        throw new ProtocolException($"TX {tX} spends the last BToken of staged account {this}, which still accepts or issues custom tokens.");
 
       Nonce += 1;
       Balance -= valueSpent;
-      CustomTokens.ApplyTX(tX, isTransferYielding, isNameYielding);
+      CustomTokens.ApplyTX(tX, customTokensPrecedence);
     }
 
     internal int GetLength()

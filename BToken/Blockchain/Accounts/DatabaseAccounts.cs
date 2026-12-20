@@ -16,6 +16,9 @@ internal partial class BlockchainBToken : Blockchain
     const string NAME_COLLECTION_COUNTS = "accountsCounts";
     const string NAME_FIELD_ACCOUNT = "account";
     const string PATH_ID_ACCOUNT_UNDO = "$." + NAME_FIELD_ACCOUNT + "." + NAME_FIELD_ID;
+    const string PATH_ISSUANCE = "$." + nameof(Account.CustomTokens) + "." + nameof(CustomTokens.Issuance) + ".";
+    const string PATH_NAME = PATH_ISSUANCE + nameof(Issuance.BytesName);
+    const string PATH_ID_CUSTOM_TOKEN = PATH_ISSUANCE + nameof(Issuance.IDCustomToken);
     const string NAME_FIELD_COUNTS = "counts";
     const string NAME_FIELD_HASH_BLOCK = "hashBlock";
     const string NAME_FIELD_IS_SWEEP = "isSweep";
@@ -58,7 +61,8 @@ internal partial class BlockchainBToken : Blockchain
     void OpenAccounts()
     {
       AtomicSwaps.Open(LiteDatabase);
-      AccountsStored.EnsureIndex(nameof(Account.Name));
+      AccountsStored.EnsureIndex(nameof(Issuance.BytesName), PATH_NAME);
+      AccountsStored.EnsureIndex(nameof(Issuance.IDCustomToken), PATH_ID_CUSTOM_TOKEN);
       UndoStored.EnsureIndex(NAME_FIELD_HEIGHT);
       UndoStored.EnsureIndex(PATH_ID_ACCOUNT_UNDO);
 
@@ -212,16 +216,26 @@ internal partial class BlockchainBToken : Blockchain
       return account;
     }
 
-    Account FindAccountByName(string name)
+    Account FindAccountByName(byte[] bytesName)
     {
-      return AccountsStored.FindOne(Query.EQ(nameof(Account.Name), name));
+      return AccountsStored.FindOne(Query.EQ(PATH_NAME, bytesName));
     }
 
-    internal Account LoadAccountNextByName(string name)
+    internal Account LoadAccountNextByName(byte[] bytesName)
     {
-      return FindAccountByName(name) is Account accountHolding
-        && LoadAccountNext(accountHolding.ID) is Account account
-        && account.CustomTokens.GetName() == name
+      return LoadAccountNextIssuing(FindAccountByName(bytesName));
+    }
+
+    internal Account LoadAccountNextByIDCustomToken(byte[] iDCustomToken)
+    {
+      return LoadAccountNextIssuing(AccountsStored.FindOne(Query.EQ(PATH_ID_CUSTOM_TOKEN, iDCustomToken)));
+    }
+
+    Account LoadAccountNextIssuing(Account accountIssuing)
+    {
+      return accountIssuing != null
+        && LoadAccountNext(accountIssuing.ID) is Account account
+        && account.CustomTokens.Issuance != null
         ? account
         : null;
     }
@@ -302,22 +316,21 @@ internal partial class BlockchainBToken : Blockchain
         else if (Segments[GetIndexSegment(iDAccount)].LoadAccount(iDAccount, height) is Account account && account.CustomTokens.TryReceive(iDCustomToken, value))
           WriteAccount(account, height);
 
-      foreach (TXBToken tX in block.TXs)
-        foreach (TXOutputCustomTokenDeletion tXOutput in tX.TXOutputs.OfType<TXOutputCustomTokenDeletion>())
-          if (isSegmentApplied(GetIndexSegment(tXOutput.IDAccountOrAtomicSwap))
-            && Segments[GetIndexSegment(tXOutput.IDAccountOrAtomicSwap)].LoadAccount(tXOutput.IDAccountOrAtomicSwap, height) is Account account
-            && account.CustomTokens.TryDelete(tX.IDAccountSource))
-            WriteAccount(account, height);
-
-      AtomicSwaps.DeleteCustomTokens(block.TXs, height);
-
       CustomTokensPrecedence customTokensPrecedence = new(block.TXs);
+      List<TXOutputCustomTokenDeletion> tXOutputsDeletion = block.TXs.Cast<TXBToken>().SelectMany(customTokensPrecedence.EnumerateDeletionsEffective).ToList();
+
+      foreach (TXOutputCustomTokenDeletion tXOutput in tXOutputsDeletion)
+        if (isSegmentApplied(GetIndexSegment(tXOutput.IDAccountOrAtomicSwap))
+          && Segments[GetIndexSegment(tXOutput.IDAccountOrAtomicSwap)].LoadAccount(tXOutput.IDAccountOrAtomicSwap, height) is Account account
+          && account.CustomTokens.TryDelete(tXOutput.IDCustomToken))
+          WriteAccount(account, height);
+
+      AtomicSwaps.DeleteCustomTokens(tXOutputsDeletion, height);
 
       for (int i = 0; i < block.TXs.Count; i += 1)
       {
         TXBToken tX = (TXBToken)block.TXs[i];
         bool isTransferYielding = customTokensPrecedence.IsTransferYielding(tX);
-        bool isNameYielding = customTokensPrecedence.IsNameYielding(tX);
 
         if (!tX.IsHeightValid(height))
           throw new ProtocolException($"TX {tX.Hash.ToHexString()} with LockTime {tX.LockTime} is invalid at height {height}.");
@@ -334,22 +347,21 @@ internal partial class BlockchainBToken : Blockchain
             ?? throw new ProtocolException($"Account {tX.IDAccountSource.ToHexString()} not found in database.");
 
           if (isCheckedAcrossAccounts
-            && !isNameYielding
-            && CustomTokens.GetNameRegistered(tX) is string name
-            && FindAccountByName(name) is Account accountHolding
+            && !customTokensPrecedence.IsCreationYielding(tX)
+            && tX.GetIssuanceCreated() is Issuance issuance
+            && FindAccountByName(issuance.BytesName) is Account accountHolding
             && !accountHolding.ID.IsAllBytesEqual(tX.IDAccountSource))
-            throw new ProtocolException($"TX {tX.Hash.ToHexString()} registers the name {name}, which account {accountHolding.ID.BinaryToBase58Check()} holds.");
+            throw new ProtocolException($"TX {tX.Hash.ToHexString()} registers the name {issuance.GetName()}, which account {accountHolding.ID.BinaryToBase58Check()} holds.");
 
           int countEntriesBefore = accountSource.GetCountEntries();
 
-          accountSource.SpendTX(tX, isTransferYielding, isNameYielding);
+          accountSource.SpendTX(tX, customTokensPrecedence);
           ChangeCountEntries(tX.IDAccountSource, accountSource.GetCountEntries() - countEntriesBefore, isLimitChecked: true);
           WriteAccount(accountSource, height);
         }
 
         if (!isTransferYielding
           && tX.GetOutputCustomToken() is TXOutputCustomToken tXOutputCustomToken
-          && !tXOutputCustomToken.IsDestroying()
           && isSegmentApplied(GetIndexSegment(tXOutputCustomToken.IDAccount)))
         {
           Account accountReceiving = Segments[GetIndexSegment(tXOutputCustomToken.IDAccount)].LoadAccount(tXOutputCustomToken.IDAccount, height)

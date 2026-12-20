@@ -40,12 +40,12 @@ internal partial class BlockchainBToken : Blockchain
       });
     }
 
-    internal void DeleteCustomTokens(List<TX> tXs, int height)
+    internal void DeleteCustomTokens(List<TXOutputCustomTokenDeletion> tXOutputsDeletion, int height)
     {
-      List<AtomicSwap> atomicSwaps = tXs.Cast<TXBToken>()
-        .SelectMany(t => t.TXOutputs.OfType<TXOutputCustomTokenDeletion>()
-          .Select(o => AtomicSwaps.FindById(o.IDAccountOrAtomicSwap))
-          .Where(s => s != null && t.IDAccountSource.IsAllBytesEqual(s.IDCustomToken)))
+      List<AtomicSwap> atomicSwaps = tXOutputsDeletion
+        .Select(o => (o.IDCustomToken, atomicSwap: AtomicSwaps.FindById(o.IDAccountOrAtomicSwap)))
+        .Where(d => d.atomicSwap != null && d.IDCustomToken.IsAllBytesEqual(d.atomicSwap.IDCustomToken))
+        .Select(d => d.atomicSwap)
         .ToList();
 
       if (atomicSwaps.Count == 0)

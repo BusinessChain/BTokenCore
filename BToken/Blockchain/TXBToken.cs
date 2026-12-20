@@ -65,7 +65,7 @@ internal partial class BlockchainBToken : Blockchain
         TXOutput tXOutput = ParseTXOutput(buffer, ref index);
 
         if (tXOutput.GetType() == typeof(TXOutput))
-          throw new ProtocolException("TX output script is neither P2PKH nor token anchor nor atomic swap nor custom token nor custom token acceptance nor custom token deletion.");
+          throw new ProtocolException("TX output script is neither P2PKH nor token anchor nor atomic swap nor custom token nor custom token acceptance nor custom token deletion nor custom token creation.");
 
         if (tXOutput is TXOutputTokenAnchor && tXOutput.Value != 0)
           throw new ProtocolException("Value of token anchor output not zero.");
@@ -119,16 +119,23 @@ internal partial class BlockchainBToken : Blockchain
           if (tXOutputCustomTokenAcceptance.Value != 0)
             throw new ProtocolException("Value of custom token acceptance output not zero.");
 
-          if (tXOutputCustomTokenAcceptance.IDCustomToken.IsAllBytesEqual(IDAccountSource))
-            throw new ProtocolException("Custom token acceptance output names the custom token of the source account.");
-
-          if (!tXOutputCustomTokenAcceptance.IsRevocation
-            && CustomTokens.ParseName(tXOutputCustomTokenAcceptance.IDCustomToken) != null
-            && CustomTokens.GetNameRegistered(this) != null)
-            throw new ProtocolException("TX registers more than one name.");
-
           if (!iDsCustomToken.Add(tXOutputCustomTokenAcceptance.IDCustomToken))
-            throw new ProtocolException($"TX names custom token {tXOutputCustomTokenAcceptance.IDCustomToken.BinaryToBase58Check()} in two acceptance outputs.");
+            throw new ProtocolException($"TX names custom token {tXOutputCustomTokenAcceptance.IDCustomToken.BinaryToBase58Check()} in two acceptance or creation outputs.");
+        }
+
+        if (tXOutput is TXOutputCustomTokenCreation tXOutputCustomTokenCreation)
+        {
+          if (isCoinbase)
+            throw new ProtocolException("Coinbase contains a custom token creation output.");
+
+          if (tXOutputCustomTokenCreation.Value != 0)
+            throw new ProtocolException("Value of custom token creation output not zero.");
+
+          if (GetIssuanceCreated() != null)
+            throw new ProtocolException("TX creates more than one custom token.");
+
+          if (!iDsCustomToken.Add(tXOutputCustomTokenCreation.Issuance.IDCustomToken))
+            throw new ProtocolException($"TX names custom token {tXOutputCustomTokenCreation.Issuance.IDCustomToken.BinaryToBase58Check()} in two acceptance or creation outputs.");
         }
 
         if (tXOutput is TXOutputCustomTokenDeletion tXOutputCustomTokenDeletion)
@@ -200,12 +207,21 @@ internal partial class BlockchainBToken : Blockchain
         TXOutputCustomTokenDeletion.PREFIX_CUSTOM_TOKEN_DELETION.IsAllBytesEqual(buffer, indexScript))
         return new TXOutputCustomTokenDeletion(buffer, ref indexScript);
 
+      if (lengthScript == TXOutputCustomTokenCreation.LENGTH_SCRIPT_CUSTOM_TOKEN_CREATION &&
+        TXOutputCustomTokenCreation.PREFIX_CUSTOM_TOKEN_CREATION.IsAllBytesEqual(buffer, indexScript))
+        return new TXOutputCustomTokenCreation(buffer, ref indexScript, IDAccountSource);
+
       return base.ParseScript(buffer, indexScript, lengthScript);
     }
 
     internal TXOutputCustomToken GetOutputCustomToken()
     {
       return TXOutputs.OfType<TXOutputCustomToken>().FirstOrDefault();
+    }
+
+    internal Issuance GetIssuanceCreated()
+    {
+      return TXOutputs.OfType<TXOutputCustomTokenCreation>().FirstOrDefault()?.Issuance;
     }
 
     internal (byte[] iDCustomToken, long amount)? GetCustomTokenMoved()

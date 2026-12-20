@@ -8,32 +8,52 @@ internal partial class BlockchainBToken : Blockchain
 
     HashSet<byte[]> KeysRevoked = new(new EqualityComparerByteArray());
 
-    Dictionary<string, TXBToken> TXsRegisteringByName = new();
+    HashSet<byte[]> KeysCreationYielding = new(new EqualityComparerByteArray());
+
+    Dictionary<string, byte[]> IDsAccountCreatingByName = new();
 
 
     internal CustomTokensPrecedence(List<TX> tXs)
     {
       foreach (TXBToken tX in tXs)
-      {
-        if (CustomTokens.GetNameRegistered(tX) is string name)
-          TXsRegisteringByName.TryAdd(name, tX);
+        if (tX.GetIssuanceCreated() is Issuance issuance && !IDsAccountCreatingByName.TryAdd(issuance.GetName(), tX.IDAccountSource) && IsCreationYielding(tX))
+          KeysCreationYielding.Add([.. tX.IDAccountSource, .. issuance.IDCustomToken]);
 
-        foreach (TXOutput tXOutput in tX.TXOutputs)
-          if (tXOutput is TXOutputCustomTokenDeletion tXOutputDeletion)
-            KeysDeleted.Add([.. tXOutputDeletion.IDAccountOrAtomicSwap, .. tX.IDAccountSource]);
-          else if (tXOutput is TXOutputCustomTokenAcceptance { IsRevocation: true } tXOutputRevocation)
-            KeysRevoked.Add([.. tX.IDAccountSource, .. tXOutputRevocation.IDCustomToken]);
+      foreach (TXBToken tX in tXs)
+      {
+        foreach (TXOutputCustomTokenDeletion tXOutput in EnumerateDeletionsEffective(tX))
+          KeysDeleted.Add([.. tXOutput.IDAccountOrAtomicSwap, .. tXOutput.IDCustomToken]);
+
+        foreach (TXOutputCustomTokenAcceptance tXOutput in EnumerateAcceptancesEffective(tX).Where(o => o.IsRevocation))
+          KeysRevoked.Add([.. tX.IDAccountSource, .. tXOutput.IDCustomToken]);
       }
     }
 
-    internal bool IsNameYielding(TXBToken tX)
+    internal bool IsCreationYielding(TXBToken tX)
     {
-      return CustomTokens.GetNameRegistered(tX) is string name && TXsRegisteringByName[name] != tX;
+      return tX.GetIssuanceCreated() is Issuance issuance
+        && IDsAccountCreatingByName.TryGetValue(issuance.GetName(), out byte[] iDAccount)
+        && !iDAccount.IsAllBytesEqual(tX.IDAccountSource);
+    }
+
+    bool IsIssuanceYielding(TXBToken tX, byte[] iDCustomToken)
+    {
+      return KeysCreationYielding.Contains([.. tX.IDAccountSource, .. iDCustomToken]);
+    }
+
+    internal IEnumerable<TXOutputCustomTokenDeletion> EnumerateDeletionsEffective(TXBToken tX)
+    {
+      return tX.TXOutputs.OfType<TXOutputCustomTokenDeletion>().Where(o => !IsIssuanceYielding(tX, o.IDCustomToken));
+    }
+
+    internal IEnumerable<TXOutputCustomTokenAcceptance> EnumerateAcceptancesEffective(TXBToken tX)
+    {
+      return tX.TXOutputs.OfType<TXOutputCustomTokenAcceptance>().Where(o => !o.IsRevocation || !IsIssuanceYielding(tX, o.IDCustomToken));
     }
 
     internal bool IsTransferYielding(TXBToken tX)
     {
-      return tX.GetCustomTokenMoved() is (byte[] iDCustomToken, _) && KeysDeleted.Contains([.. tX.IDAccountSource, .. iDCustomToken])
+      return tX.GetCustomTokenMoved() is (byte[] iDCustomToken, _) && (KeysDeleted.Contains([.. tX.IDAccountSource, .. iDCustomToken]) || IsIssuanceYielding(tX, iDCustomToken))
         || tX.GetOutputCustomToken() is TXOutputCustomToken tXOutput && KeysRevoked.Contains([.. tXOutput.IDAccount, .. tXOutput.IDCustomToken]);
     }
   }

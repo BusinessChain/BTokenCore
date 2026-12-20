@@ -112,8 +112,7 @@ internal partial class BlockchainBToken : Blockchain
           HeightAccountCreated = account.HeightAccountCreated,
           Nonce = account.Nonce,
           Balance = account.Balance + GetOffsetRent(account.GetLength(), height),
-          CustomTokens = account.CustomTokens,
-          Name = account.CustomTokens.GetName()
+          CustomTokens = account.CustomTokens
         });
       }
 
@@ -262,9 +261,6 @@ internal partial class BlockchainBToken : Blockchain
       {
         List<Account> accounts = ParseSegment(segment);
 
-        foreach (Account account in accounts)
-          account.Name = account.CustomTokens.GetName();
-
         AccountsStored.InsertBulk(accounts);
         return accounts.Sum(a => a.GetCountEntries());
       }
@@ -298,14 +294,18 @@ internal partial class BlockchainBToken : Blockchain
         List<Account> accounts = new();
 
         for (int i = 0; i < countAccounts; i += 1)
+        {
+          byte[] iDAccount = segment.ReadBytes(ref index, Crypto.LENGTH_HASH160);
+
           accounts.Add(new()
           {
-            ID = segment.ReadBytes(ref index, Crypto.LENGTH_HASH160),
+            ID = iDAccount,
             HeightAccountCreated = segment.Read<int>(ref index),
             Nonce = segment.Read<int>(ref index),
             Balance = segment.Read<long>(ref index),
-            CustomTokens = CustomTokens.Parse(segment, ref index)
+            CustomTokens = CustomTokens.Parse(iDAccount, segment, ref index)
           });
+        }
 
         if (index != segment.Length)
           throw new ProtocolException($"Length {segment.Length} of DB does not match its {countAccounts} accounts.");

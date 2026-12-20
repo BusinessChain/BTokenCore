@@ -27,11 +27,6 @@ internal partial class BlockchainBToken : Blockchain
       Amount = buffer.Read<long>(ref startIndex);
     }
 
-    internal bool IsDestroying()
-    {
-      return IDAccount.IsAllBytesEqual(IDCustomToken);
-    }
-
     internal void Serialize()
     {
       Script = [

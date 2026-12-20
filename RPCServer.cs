@@ -118,6 +118,7 @@ public partial class Node
             result = await CreateTXCustomTokenDeletionUnsigned(
               ReadBytesHex(parameters, "keyPublic"),
               ReadInt64(parameters, "fee"),
+              ReadIDAccount(parameters, "iDCustomToken"),
               ReadIDAccountOrAtomicSwap(parameters)).ConfigureAwait(false);
             break;
 
@@ -129,18 +130,18 @@ public partial class Node
               ReadBool(parameters, "isRevocation")).ConfigureAwait(false);
             break;
 
-          case "createTXCustomTokenNameUnsigned":
-            result = await CreateTXCustomTokenAcceptanceUnsigned(
+          case "createTXCustomTokenCreationUnsigned":
+            result = await CreateTXCustomTokenCreationUnsigned(
               ReadBytesHex(parameters, "keyPublic"),
               ReadInt64(parameters, "fee"),
-              BlockchainBToken.CustomTokens.CreateIDName(ReadString(parameters, "name")),
-              ReadBool(parameters, "isRevocation")).ConfigureAwait(false);
+              ReadString(parameters, "name"),
+              ReadBytesHex(parameters, "hashContract")).ConfigureAwait(false);
             break;
 
           case "getNameCustomToken":
             result = IsFirstParameterGiven(parameters, "name", "iDCustomToken")
               ? await GetNameCustomToken(b => b.GetAccountByName(ReadString(parameters, "name"))).ConfigureAwait(false)
-              : await GetNameCustomToken(b => b.GetAccount(ReadIDAccount(parameters, "iDCustomToken"))).ConfigureAwait(false);
+              : await GetNameCustomToken(b => b.GetAccountByIDCustomToken(ReadIDAccount(parameters, "iDCustomToken"))).ConfigureAwait(false);
             break;
 
           case "submitTXBTokenSigned":
@@ -468,10 +469,11 @@ public partial class Node
       return await CreateTXBTokenUnsigned(keyPublic, fee, [tXOutputCustomToken]).ConfigureAwait(false);
     }
 
-    async Task<Dictionary<string, object>> CreateTXCustomTokenDeletionUnsigned(byte[] keyPublic, long fee, byte[] iDAccountOrAtomicSwap)
+    async Task<Dictionary<string, object>> CreateTXCustomTokenDeletionUnsigned(byte[] keyPublic, long fee, byte[] iDCustomToken, byte[] iDAccountOrAtomicSwap)
     {
       BlockchainBToken.TXOutputCustomTokenDeletion tXOutputCustomTokenDeletion = new()
       {
+        IDCustomToken = iDCustomToken,
         IDAccountOrAtomicSwap = iDAccountOrAtomicSwap
       };
 
@@ -491,6 +493,18 @@ public partial class Node
       tXOutputCustomTokenAcceptance.Serialize();
 
       return await CreateTXBTokenUnsigned(keyPublic, fee, [tXOutputCustomTokenAcceptance]).ConfigureAwait(false);
+    }
+
+    async Task<Dictionary<string, object>> CreateTXCustomTokenCreationUnsigned(byte[] keyPublic, long fee, string name, byte[] hashContract)
+    {
+      BlockchainBToken.TXOutputCustomTokenCreation tXOutputCustomTokenCreation = new()
+      {
+        Issuance = new(Crypto.ComputeHash160(keyPublic), hashContract, name)
+      };
+
+      tXOutputCustomTokenCreation.Serialize();
+
+      return await CreateTXBTokenUnsigned(keyPublic, fee, [tXOutputCustomTokenCreation]).ConfigureAwait(false);
     }
 
     async Task<Dictionary<string, object>> CreateTXBTokenUnsigned(byte[] keyPublic, long fee, List<TXOutput> tXOutputs)
@@ -580,13 +594,15 @@ public partial class Node
     async Task<Dictionary<string, object>> GetNameCustomToken(Func<BlockchainBToken, BlockchainBToken.Account> getAccount)
     {
       if (await Node.NetworkBToken.BlockchainBToken.RunLocked(() => getAccount(Node.NetworkBToken.BlockchainBToken)) is not BlockchainBToken.Account account
-        || account.CustomTokens.GetName() is not string name)
+        || account.CustomTokens.Issuance is not BlockchainBToken.Issuance issuance)
         return null;
 
       return new Dictionary<string, object>
       {
-        ["name"] = name,
-        ["iDCustomToken"] = account.ID.BinaryToBase58Check()
+        ["name"] = issuance.GetName(),
+        ["iDCustomToken"] = issuance.IDCustomToken.BinaryToBase58Check(),
+        ["hashContract"] = Convert.ToHexString(issuance.HashContract),
+        ["address"] = account.ID.BinaryToBase58Check()
       };
     }
 
@@ -594,8 +610,11 @@ public partial class Node
     {
       foreach (Dictionary<string, object> snapshot in snapshots)
         if (snapshot.TryGetValue("iDCustomToken", out object iDCustomToken)
-          && Node.NetworkBToken.BlockchainBToken.GetAccount(((string)iDCustomToken).Base58CheckToBinary())?.CustomTokens.GetName() is string name)
-          snapshot["name"] = name;
+          && Node.NetworkBToken.BlockchainBToken.GetAccountByIDCustomToken(((string)iDCustomToken).Base58CheckToBinary())?.CustomTokens.Issuance is BlockchainBToken.Issuance issuance)
+        {
+          snapshot["name"] = issuance.GetName();
+          snapshot["hashContract"] = Convert.ToHexString(issuance.HashContract);
+        }
 
       return snapshots;
     }
@@ -647,6 +666,7 @@ public partial class Node
           || Node.NetworkBToken.BlockchainBToken.GetRent(iDAccount) is not (long rentCharged, int heightSweepNext, long rentSweepNext))
           return null;
 
+        BlockchainBToken.Issuance issuance = account.CustomTokens.Issuance;
         BlockchainBToken.Account accountConfirmed = Node.NetworkBToken.BlockchainBToken.GetAccount(iDAccount);
         List<Dictionary<string, object>> customTokens = AddNames(account.CustomTokens.GetSnapshotState());
 
@@ -657,7 +677,9 @@ public partial class Node
         return new Dictionary<string, object>
         {
           ["balance"] = account.Balance,
-          ["name"] = account.CustomTokens.GetName(),
+          ["name"] = issuance?.GetName(),
+          ["iDCustomToken"] = issuance?.IDCustomToken.BinaryToBase58Check(),
+          ["hashContract"] = issuance == null ? null : Convert.ToHexString(issuance.HashContract),
           ["customTokens"] = customTokens,
           ["valueIncomingPending"] = Node.NetworkBToken.BlockchainBToken.GetValueIncomingPending(iDAccount),
           ["canReceive"] = Node.NetworkBToken.BlockchainBToken.CanReceive(iDAccount),
