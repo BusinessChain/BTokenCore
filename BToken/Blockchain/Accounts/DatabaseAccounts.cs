@@ -20,6 +20,8 @@ internal partial class BlockchainBToken : Blockchain
     const string NAME_FIELD_HASH_BLOCK = "hashBlock";
     const string NAME_FIELD_IS_SWEEP = "isSweep";
     const int SHIFT_INDEX_SEGMENT = 16 - COUNT_BITS_INDEX_SEGMENT;
+    const int COUNT_ENTRIES_ABOVE_AVERAGE_MAX = 1000;
+    const int PERCENT_ENTRIES_ABOVE_AVERAGE_MAX = 25;
 
     internal static readonly Comparer<byte[]> ComparerID = Comparer<byte[]>.Create((a, b) => a.AsSpan().SequenceCompareTo(b));
 
@@ -462,7 +464,9 @@ internal partial class BlockchainBToken : Blockchain
     {
       long countEntriesTotal = countsEntries.Sum(c => (long)c);
 
-      return Math.Max(countEntriesTotal * 5 / (4 * COUNT_SEGMENTS), countEntriesTotal / COUNT_SEGMENTS + 100);
+      return Math.Max(
+        countEntriesTotal * (100 + PERCENT_ENTRIES_ABOVE_AVERAGE_MAX) / (100 * COUNT_SEGMENTS),
+        countEntriesTotal / COUNT_SEGMENTS + COUNT_ENTRIES_ABOVE_AVERAGE_MAX);
     }
 
     internal (int[] countsEntries, long countEntriesMax) LoadCountsEntriesPerSegmentNext()

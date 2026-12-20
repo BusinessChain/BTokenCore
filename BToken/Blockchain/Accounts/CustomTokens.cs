@@ -44,7 +44,7 @@ internal partial class BlockchainBToken : Blockchain
       Array.Resize(ref iDName, Crypto.LENGTH_HASH160);
 
       if (ParseName(iDName) != name)
-        throw new ProtocolException($"The name {name} must have 1 to {LENGTH_MAX_NAME} characters, each a capital letter from A to Z or a digit.", "name");
+        throw new ProtocolException($"The name {name} must have 1 to {LENGTH_MAX_NAME} characters, each a letter from A to Z, capital or lowercase, or a digit.", "name");
 
       return iDName;
     }
@@ -57,7 +57,7 @@ internal partial class BlockchainBToken : Blockchain
       ReadOnlySpan<byte> bytesName = iDCustomToken.AsSpan(LENGTH_PREFIX_NAME).TrimEnd((byte)0);
 
       foreach (byte character in bytesName)
-        if (character is not (>= (byte)'A' and <= (byte)'Z' or >= (byte)'0' and <= (byte)'9'))
+        if (!char.IsAsciiLetterOrDigit((char)character))
           return null;
 
       return bytesName.Length == 0 ? null : Encoding.ASCII.GetString(bytesName);
