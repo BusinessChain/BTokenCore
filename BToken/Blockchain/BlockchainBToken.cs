@@ -130,23 +130,6 @@ internal partial class BlockchainBToken : Blockchain
     return Accounts.LoadAccountNextByName(name);
   }
 
-  internal (Block block, CustomTokensPrecedence customTokensPrecedence)? GetBlockTXsAccount(byte[] iDAccount, int height)
-  {
-    if (height > ChainRoot.HeaderTipBlockchain.Height
-      || GetBlock(ChainRoot.HeaderTipBlockchain.GetHeaderAncestor(height).Hash) is not Block block)
-      return null;
-
-    Parser.ParseBlock(block, verifySignatures: false);
-
-    CustomTokensPrecedence customTokensPrecedence = new(block.TXs);
-
-    block.TXs = block.TXs.Cast<TXBToken>()
-      .Where(t => t.EnumerateIDsAccount().Any(id => id.IsAllBytesEqual(iDAccount)))
-      .ToList<TX>();
-
-    return (block, customTokensPrecedence);
-  }
-
   internal Account GetAccountPending(byte[] iDAccount)
   {
     if (!Synchronizer.IsAccountsAtTip())

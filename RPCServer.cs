@@ -183,12 +183,6 @@ public partial class Node
             result = await GetAccount(ReadIDAccount(parameters, "address")).ConfigureAwait(false);
             break;
 
-          case "getTXsAccount":
-            result = await GetTXsAccount(
-              ReadIDAccount(parameters, "address"),
-              ReadInt32(parameters, "height")).ConfigureAwait(false);
-            break;
-
           case "getAtomicSwaps":
             result = await GetAtomicSwaps().ConfigureAwait(false);
             break;
@@ -642,34 +636,6 @@ public partial class Node
       {
         ["heightAccountCreated"] = account.HeightAccountCreated,
         ["nonce"] = account.Nonce
-      };
-    }
-
-    async Task<Dictionary<string, object>> GetTXsAccount(byte[] iDAccount, int height)
-    {
-      if (await Node.NetworkBToken.BlockchainBToken.RunLocked(() => Node.NetworkBToken.BlockchainBToken.GetBlockTXsAccount(iDAccount, height)) is not (Block block, BlockchainBToken.CustomTokensPrecedence customTokensPrecedence))
-        return null;
-
-      return new Dictionary<string, object>
-      {
-        ["hashBlock"] = Convert.ToHexString(block.Header.Hash),
-        ["hashPrevious"] = Convert.ToHexString(block.Header.HashPrevious),
-        ["tXs"] = block.TXs.Cast<BlockchainBToken.TXBToken>().Select(t => new Dictionary<string, object>
-        {
-          ["hash"] = Convert.ToHexString(t.Hash),
-          ["addressSource"] = t.IDAccountSource.BinaryToBase58Check(),
-          ["fee"] = t.Fee,
-          ["outputs"] = t.TXOutputs.OfType<TXOutputP2PKH>().Select(o => new Dictionary<string, object>
-          {
-            ["address"] = o.IDAccount.BinaryToBase58Check(),
-            ["value"] = o.Value
-          }).ToList(),
-          ["customTokens"] = t.TXOutputs.OfType<BlockchainBToken.TXOutputCustomToken>().Select(o => new Dictionary<string, object>(o.GetSnapshotState())
-          {
-            ["isYielding"] = customTokensPrecedence.IsTransferYielding(t)
-          }).ToList(),
-          ["addressesDeletion"] = t.TXOutputs.OfType<BlockchainBToken.TXOutputCustomTokenDeletion>().Select(o => o.IDAccountOrAtomicSwap.BinaryToBase58Check()).ToList()
-        }).ToList()
       };
     }
 
