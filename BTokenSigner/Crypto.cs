@@ -15,6 +15,8 @@ public static class Crypto
 {
   public const int LENGTH_HASH256 = 32;
   public const int LENGTH_HASH160 = 20;
+  const byte BYTE_LEADING_ADDRESS = 0x00;
+  const byte BYTE_LEADING_ID_CUSTOM_TOKEN = 0x41;
 
   const string ALPHABET_BASE58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
   const int LENGTH_CHECKSUM_BASE58 = 4;
@@ -124,7 +126,12 @@ public static class Crypto
 
   public static string BinaryToBase58Check(this byte[] byteArray)
   {
-    return EncodeBase58Check([0x00, .. byteArray]);
+    return EncodeBase58Check([BYTE_LEADING_ADDRESS, .. byteArray]);
+  }
+
+  public static string EncodeIDCustomToken(this byte[] iDCustomToken)
+  {
+    return EncodeBase58Check([BYTE_LEADING_ID_CUSTOM_TOKEN, .. iDCustomToken]);
   }
 
   public static string EncodeKeyPublicExtended(byte[] chainCode, byte[] keyPublic)
@@ -183,10 +190,20 @@ public static class Crypto
 
   public static byte[] Base58CheckToBinary(this string address)
   {
-    byte[] payload = DecodeBase58Check(address, 1 + LENGTH_HASH160);
+    return DecodeHash160(address, BYTE_LEADING_ADDRESS, "an address");
+  }
 
-    if (payload[0] != 0x00)
-      throw new FormatException($"Address {address} is not a valid Base58Check address.");
+  public static byte[] DecodeIDCustomToken(string iDCustomToken)
+  {
+    return DecodeHash160(iDCustomToken, BYTE_LEADING_ID_CUSTOM_TOKEN, "the ID of a custom token");
+  }
+
+  static byte[] DecodeHash160(string text, byte byteLeading, string description)
+  {
+    byte[] payload = DecodeBase58Check(text, 1 + LENGTH_HASH160);
+
+    if (payload[0] != byteLeading)
+      throw new FormatException($"{text} is not {description}.");
 
     return payload[1..];
   }

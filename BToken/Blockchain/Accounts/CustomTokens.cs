@@ -49,12 +49,12 @@ internal partial class BlockchainBToken : Blockchain
         int index = FindIndex(iDCustomToken);
 
         if (index < 0 || Entries[index].Balance < amount)
-          throw new ProtocolException($"TX {tX} moves more of custom token {iDCustomToken.BinaryToBase58Check()} than the account holds.");
+          throw new ProtocolException($"TX {tX} moves more of custom token {iDCustomToken.EncodeIDCustomToken()} than the account holds.");
       }
 
       foreach (TXOutputCustomTokenDeletion tXOutput in customTokensPrecedence.EnumerateDeletionsEffective(tX))
         if (!IsIssuing(tXOutput.IDCustomToken))
-          throw new ProtocolException($"TX {tX} deletes custom token {tXOutput.IDCustomToken.BinaryToBase58Check()}, which the account does not issue.");
+          throw new ProtocolException($"TX {tX} deletes custom token {tXOutput.IDCustomToken.EncodeIDCustomToken()}, which the account does not issue.");
 
       int count = GetCount();
       bool isIssuing = Issuance != null;
@@ -65,13 +65,13 @@ internal partial class BlockchainBToken : Blockchain
         bool isAccepted = FindIndex(tXOutput.IDCustomToken) >= 0;
 
         if (isIssued && !tXOutput.IsRevocation)
-          throw new ProtocolException($"TX {tX} accepts custom token {tXOutput.IDCustomToken.BinaryToBase58Check()}, which the account itself issues.");
+          throw new ProtocolException($"TX {tX} accepts custom token {tXOutput.IDCustomToken.EncodeIDCustomToken()}, which the account itself issues.");
 
         if (isAccepted && !tXOutput.IsRevocation)
-          throw new ProtocolException($"TX {tX} accepts custom token {tXOutput.IDCustomToken.BinaryToBase58Check()}, which the account already accepts.");
+          throw new ProtocolException($"TX {tX} accepts custom token {tXOutput.IDCustomToken.EncodeIDCustomToken()}, which the account already accepts.");
 
         if (!isIssued && !isAccepted && tXOutput.IsRevocation)
-          throw new ProtocolException($"TX {tX} revokes custom token {tXOutput.IDCustomToken.BinaryToBase58Check()}, which the account neither accepts nor issues.");
+          throw new ProtocolException($"TX {tX} revokes custom token {tXOutput.IDCustomToken.EncodeIDCustomToken()}, which the account neither accepts nor issues.");
 
         count += tXOutput.IsRevocation ? -1 : 1;
 
@@ -117,7 +117,7 @@ internal partial class BlockchainBToken : Blockchain
     internal void VerifyReceive(TXOutputCustomToken tXOutput)
     {
       if (!IsIssuing(tXOutput.IDCustomToken) && FindIndex(tXOutput.IDCustomToken) < 0)
-        throw new ProtocolException($"Account {tXOutput.IDAccount.BinaryToBase58Check()} does not accept custom token {tXOutput.IDCustomToken.BinaryToBase58Check()}.");
+        throw new ProtocolException($"Account {tXOutput.IDAccount.BinaryToBase58Check()} does not accept custom token {tXOutput.IDCustomToken.EncodeIDCustomToken()}.");
     }
 
     internal bool TryReceive(byte[] iDCustomToken, long amount)
@@ -200,7 +200,7 @@ internal partial class BlockchainBToken : Blockchain
         };
 
         if (i > 0 && ComparerEntry.Compare(customTokens.Entries[i - 1], entry) >= 0)
-          throw new ProtocolException($"Custom token {entry.IDCustomToken.BinaryToBase58Check()} is not sorted strictly ascending.");
+          throw new ProtocolException($"Custom token {entry.IDCustomToken.EncodeIDCustomToken()} is not sorted strictly ascending.");
 
         customTokens.Entries.Add(entry);
       }

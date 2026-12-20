@@ -33,7 +33,7 @@ internal partial class BlockchainBToken : Blockchain
         };
 
         if (s.atomicSwap.IDCustomToken != null)
-          atomicSwap["iDCustomToken"] = s.atomicSwap.IDCustomToken.BinaryToBase58Check();
+          atomicSwap["iDCustomToken"] = s.atomicSwap.IDCustomToken.EncodeIDCustomToken();
 
         if (s.payment == null && !s.isFinished)
           atomicSwap["heightRefund"] = Math.Max(heightCreditRefund - 1, heightTip + (s.reservation?.heightBitcoinDeadline - heightBitcoinTip ?? 1));

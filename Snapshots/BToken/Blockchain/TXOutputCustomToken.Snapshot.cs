@@ -8,7 +8,7 @@ internal partial class BlockchainBToken : Blockchain
     {
       Dictionary<string, object> snapshotState = base.GetSnapshotState();
 
-      snapshotState["iDCustomToken"] = IDCustomToken.BinaryToBase58Check();
+      snapshotState["iDCustomToken"] = IDCustomToken.EncodeIDCustomToken();
       snapshotState["address"] = IDAccount.BinaryToBase58Check();
       snapshotState["amount"] = Amount;
 

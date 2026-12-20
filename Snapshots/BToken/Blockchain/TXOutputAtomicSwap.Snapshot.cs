@@ -14,7 +14,7 @@ internal partial class BlockchainBToken : Blockchain
 
       if (IDCustomToken != null)
       {
-        snapshotState["iDCustomToken"] = IDCustomToken.BinaryToBase58Check();
+        snapshotState["iDCustomToken"] = IDCustomToken.EncodeIDCustomToken();
         snapshotState["amount"] = Amount;
       }
 

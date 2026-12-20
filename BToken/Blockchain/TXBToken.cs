@@ -120,7 +120,7 @@ internal partial class BlockchainBToken : Blockchain
             throw new ProtocolException("Value of custom token acceptance output not zero.");
 
           if (!iDsCustomToken.Add(tXOutputCustomTokenAcceptance.IDCustomToken))
-            throw new ProtocolException($"TX names custom token {tXOutputCustomTokenAcceptance.IDCustomToken.BinaryToBase58Check()} in two acceptance or creation outputs.");
+            throw new ProtocolException($"TX names custom token {tXOutputCustomTokenAcceptance.IDCustomToken.EncodeIDCustomToken()} in two acceptance or creation outputs.");
         }
 
         if (tXOutput is TXOutputCustomTokenCreation tXOutputCustomTokenCreation)
@@ -135,7 +135,7 @@ internal partial class BlockchainBToken : Blockchain
             throw new ProtocolException("TX creates more than one custom token.");
 
           if (!iDsCustomToken.Add(tXOutputCustomTokenCreation.Issuance.IDCustomToken))
-            throw new ProtocolException($"TX names custom token {tXOutputCustomTokenCreation.Issuance.IDCustomToken.BinaryToBase58Check()} in two acceptance or creation outputs.");
+            throw new ProtocolException($"TX names custom token {tXOutputCustomTokenCreation.Issuance.IDCustomToken.EncodeIDCustomToken()} in two acceptance or creation outputs.");
         }
 
         if (tXOutput is TXOutputCustomTokenDeletion tXOutputCustomTokenDeletion)

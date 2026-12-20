@@ -8,7 +8,7 @@ internal partial class BlockchainBToken : Blockchain
     {
       return Entries.Select(e => new Dictionary<string, object>
       {
-        ["iDCustomToken"] = e.IDCustomToken.BinaryToBase58Check(),
+        ["iDCustomToken"] = e.IDCustomToken.EncodeIDCustomToken(),
         ["balance"] = e.Balance
       }).ToList();
     }
