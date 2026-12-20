@@ -349,8 +349,7 @@ internal partial class BlockchainBToken : Blockchain
           if (isCheckedAcrossAccounts
             && !customTokensPrecedence.IsCreationYielding(tX)
             && tX.GetIssuanceCreated() is Issuance issuance
-            && FindAccountByName(issuance.BytesName) is Account accountHolding
-            && !accountHolding.ID.IsAllBytesEqual(tX.IDAccountSource))
+            && FindAccountByName(issuance.BytesName) is Account accountHolding)
             throw new ProtocolException($"TX {tX.Hash.ToHexString()} registers the name {issuance.GetName()}, which account {accountHolding.ID.BinaryToBase58Check()} holds.");
 
           int countEntriesBefore = accountSource.GetCountEntries();

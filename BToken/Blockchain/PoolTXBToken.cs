@@ -129,8 +129,7 @@ internal partial class BlockchainBToken : Blockchain
     void VerifyAccountsOther(TXBToken tX)
     {
       if (tX.GetIssuanceCreated() is Issuance issuance
-        && Accounts.LoadAccountNextByName(issuance.BytesName) is Account accountHolding
-        && !accountHolding.ID.IsAllBytesEqual(tX.IDAccountSource))
+        && Accounts.LoadAccountNextByName(issuance.BytesName) is Account accountHolding)
         throw new ProtocolException($"TX {tX.Hash.ToHexString()} registers the name {issuance.GetName()}, which account {accountHolding.ID.BinaryToBase58Check()} holds.");
 
       if (tX.GetOutputCustomToken() is not TXOutputCustomToken tXOutput)

@@ -24,7 +24,7 @@ internal partial class BlockchainBToken : Blockchain
         foreach (TXOutputCustomTokenDeletion tXOutput in EnumerateDeletionsEffective(tX))
           KeysDeleted.Add([.. tXOutput.IDAccountOrAtomicSwap, .. tXOutput.IDCustomToken]);
 
-        foreach (TXOutputCustomTokenAcceptance tXOutput in EnumerateAcceptancesEffective(tX).Where(o => o.IsRevocation))
+        foreach (TXOutputCustomTokenAcceptance tXOutput in tX.TXOutputs.OfType<TXOutputCustomTokenAcceptance>().Where(o => o.IsRevocation))
           KeysRevoked.Add([.. tX.IDAccountSource, .. tXOutput.IDCustomToken]);
       }
     }
@@ -44,11 +44,6 @@ internal partial class BlockchainBToken : Blockchain
     internal IEnumerable<TXOutputCustomTokenDeletion> EnumerateDeletionsEffective(TXBToken tX)
     {
       return tX.TXOutputs.OfType<TXOutputCustomTokenDeletion>().Where(o => !IsIssuanceYielding(tX, o.IDCustomToken));
-    }
-
-    internal IEnumerable<TXOutputCustomTokenAcceptance> EnumerateAcceptancesEffective(TXBToken tX)
-    {
-      return tX.TXOutputs.OfType<TXOutputCustomTokenAcceptance>().Where(o => !o.IsRevocation || !IsIssuanceYielding(tX, o.IDCustomToken));
     }
 
     internal bool IsTransferYielding(TXBToken tX)
