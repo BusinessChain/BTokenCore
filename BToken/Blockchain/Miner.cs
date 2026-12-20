@@ -10,7 +10,7 @@ internal partial class BlockchainBToken : Blockchain
     BlockchainBToken Blockchain;
     Network NetworkParent;
     internal Anchorer AnchorerParent;
-    internal HashSet<byte[]> IDsAccountCoinbase = new(new EqualityComparerByteArray());
+    internal List<byte[]> IDsAccountCoinbase = new();
 
     const int SECONDS_PERIOD_BUDGET = 600;
     const int SECONDS_RETRY_ROUND = 1;
@@ -68,7 +68,7 @@ internal partial class BlockchainBToken : Blockchain
       {
         KeyPublicExtended = documentKey[ID_KEY_PUBLIC_EXTENDED].AsString;
         IndexDerivationNext = (uint)documentKey[NAME_FIELD_INDEX_DERIVATION_NEXT].AsInt64;
-        IDsAccountCoinbase.UnionWith(documentKey[NAME_FIELD_IDS_ACCOUNT].AsArray.Select(iDAccount => iDAccount.AsBinary));
+        IDsAccountCoinbase.AddRange(documentKey[NAME_FIELD_IDS_ACCOUNT].AsArray.Select(iDAccount => iDAccount.AsBinary));
       }
 
       if (SettingsStored.FindById(ID_BUDGET) is BsonDocument budget)
@@ -120,7 +120,7 @@ internal partial class BlockchainBToken : Blockchain
 
     bool IsAccountTracked(byte[] iDAccount)
     {
-      return IDsAccountCoinbase.Contains(iDAccount);
+      return IDsAccountCoinbase.Any(id => id.IsAllBytesEqual(iDAccount));
     }
 
     void RollBackCredits(Block block)
@@ -149,14 +149,15 @@ internal partial class BlockchainBToken : Blockchain
       (byte[] chainCode, byte[] keyPublic) = Crypto.DecodeKeyPublicExtended(KeyPublicExtended);
 
       while (IndexDerivationNext < COUNT_SEGMENTS)
-        if (Crypto.DeriveKeyPublicChild(chainCode, keyPublic, IndexDerivationNext++) is byte[] keyPublicChild
-          && Crypto.ComputeHash160(keyPublicChild) is byte[] iDAccount
-          && Blockchain.TXPool.CanReceive(iDAccount))
+        if (Crypto.DeriveKeyPublicChild(chainCode, keyPublic, IndexDerivationNext++) is byte[] keyPublicChild)
         {
+          byte[] iDAccount = Crypto.ComputeHash160(keyPublicChild);
+
           IDsAccountCoinbase.Add(iDAccount);
           StoreKeyPublicExtended();
 
-          return iDAccount;
+          if (Blockchain.TXPool.CanReceive(iDAccount))
+            return iDAccount;
         }
 
       return null;
@@ -202,7 +203,7 @@ internal partial class BlockchainBToken : Blockchain
 
         KeyPublicExtended = keyPublicExtended;
         IndexDerivationNext = 0;
-        IDsAccountCoinbase = new(new EqualityComparerByteArray());
+        IDsAccountCoinbase = new();
         BalancesRevenue = null;
         StoreKeyPublicExtended();
       }
@@ -330,7 +331,7 @@ internal partial class BlockchainBToken : Blockchain
         return;
       }
 
-      if ((IDsAccountCoinbase.FirstOrDefault(Blockchain.TXPool.IsAccountExistingNext) ?? IDsAccountCoinbase.FirstOrDefault(Blockchain.TXPool.CanReceive) ?? DeriveIDAccountCoinbase()) is not byte[] iDAccountCoinbase)
+      if ((IDsAccountCoinbase.Find(Blockchain.TXPool.CanReceive) ?? DeriveIDAccountCoinbase()) is not byte[] iDAccountCoinbase)
       {
         ReasonIdle = REASON_IDLE_COINBASE_ACCOUNT_MISSING;
         return;

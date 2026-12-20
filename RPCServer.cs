@@ -694,6 +694,7 @@ public partial class Node
           ["name"] = account.CustomTokens.GetName(),
           ["customTokens"] = customTokens,
           ["valueIncomingPending"] = Node.NetworkBToken.BlockchainBToken.GetValueIncomingPending(iDAccount),
+          ["canReceive"] = Node.NetworkBToken.BlockchainBToken.CanReceive(iDAccount),
           ["rentCharged"] = rentCharged,
           ["heightSweepNext"] = heightSweepNext,
           ["rentSweepNext"] = rentSweepNext

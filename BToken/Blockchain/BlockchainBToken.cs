@@ -168,6 +168,11 @@ internal partial class BlockchainBToken : Blockchain
     return TXPool.GetValueIncomingPending(iDAccount);
   }
 
+  internal bool CanReceive(byte[] iDAccount)
+  {
+    return TXPool.CanReceive(iDAccount);
+  }
+
   protected override void InsertBlock(Block block)
   {
     BlocksAwaitingInsertion.BlocksAwaitingAnchor.Delete(block.Header.Hash);
