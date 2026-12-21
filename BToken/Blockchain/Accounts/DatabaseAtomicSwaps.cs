@@ -48,13 +48,27 @@ internal partial class BlockchainBToken : Blockchain
         .Select(d => d.atomicSwap)
         .ToList();
 
+      foreach (AtomicSwap atomicSwap in SelectUnfinished(atomicSwaps, height))
+        SetHeightDeleted(atomicSwap, height);
+    }
+
+    internal decimal SumUnfinished(byte[] iDCustomToken, int height)
+    {
+      List<AtomicSwap> atomicSwaps = AtomicSwaps.Find(Query.GTE(nameof(AtomicSwap.HeightCreated), height - TXOutputAtomicSwap.COUNT_BLOCKS_OPEN_MAX))
+        .Where(s => iDCustomToken.IsAllBytesEqual(s.IDCustomToken))
+        .ToList();
+
+      return SelectUnfinished(atomicSwaps, height).Sum(s => (decimal)s.Value);
+    }
+
+    List<AtomicSwap> SelectUnfinished(List<AtomicSwap> atomicSwaps, int height)
+    {
       if (atomicSwaps.Count == 0)
-        return;
+        return atomicSwaps;
 
       (SortedDictionary<byte[], Reservation> reservations, _, int heightBitcoinLast) = WalkSettlements(height, TXOutputAtomicSwap.COUNT_BLOCKS_OPEN_MAX, GetHeadersBitcoinCovered);
 
-      foreach (AtomicSwap atomicSwap in atomicSwaps.Where(s => !IsFinished(s, reservations.GetValueOrDefault(s.ID), height + 1, heightBitcoinLast + 1)))
-        SetHeightDeleted(atomicSwap, height);
+      return atomicSwaps.Where(s => !IsFinished(s, reservations.GetValueOrDefault(s.ID), height + 1, heightBitcoinLast + 1)).ToList();
     }
 
     internal bool IsDeleted(byte[] iD)

@@ -16,7 +16,9 @@ internal partial class BlockchainBToken : Blockchain
     const string NAME_COLLECTION_COUNTS = "accountsCounts";
     const string NAME_FIELD_ACCOUNT = "account";
     const string PATH_ID_ACCOUNT_UNDO = "$." + NAME_FIELD_ACCOUNT + "." + NAME_FIELD_ID;
-    const string PATH_ISSUANCE = "$." + nameof(Account.CustomTokens) + "." + nameof(CustomTokens.Issuance) + ".";
+    const string PATH_CUSTOM_TOKENS = "$." + nameof(Account.CustomTokens) + ".";
+    const string PATH_IDS_CUSTOM_TOKEN_HELD = PATH_CUSTOM_TOKENS + CustomTokens.PATH_IDS_CUSTOM_TOKEN;
+    const string PATH_ISSUANCE = PATH_CUSTOM_TOKENS + nameof(CustomTokens.Issuance) + ".";
     const string PATH_NAME = PATH_ISSUANCE + nameof(Issuance.BytesName);
     const string PATH_ID_CUSTOM_TOKEN = PATH_ISSUANCE + nameof(Issuance.IDCustomToken);
     const string NAME_FIELD_COUNTS = "counts";
@@ -40,6 +42,7 @@ internal partial class BlockchainBToken : Blockchain
     int[] CountsEntriesPerSegment;
     long CountEntriesMax;
     List<(byte[] iDAccount, byte[] iDCustomToken, long value)> CreditsNext;
+    Dictionary<byte[], decimal> CirculationsByIDCustomToken = new(new EqualityComparerByteArray());
 
 
     internal void Load(LiteDatabase storage, DatabaseAtomicSwaps atomicSwaps)
@@ -63,6 +66,7 @@ internal partial class BlockchainBToken : Blockchain
       AtomicSwaps.Open(LiteDatabase);
       AccountsStored.EnsureIndex(nameof(Issuance.BytesName), PATH_NAME);
       AccountsStored.EnsureIndex(nameof(Issuance.IDCustomToken), PATH_ID_CUSTOM_TOKEN);
+      AccountsStored.EnsureIndex(nameof(CustomTokens), PATH_IDS_CUSTOM_TOKEN_HELD);
       UndoStored.EnsureIndex(NAME_FIELD_HEIGHT);
       UndoStored.EnsureIndex(PATH_ID_ACCOUNT_UNDO);
 
@@ -107,6 +111,7 @@ internal partial class BlockchainBToken : Blockchain
     void SetBlockAppliedLast(int height, byte[] hashBlock)
     {
       CreditsNext = null;
+      CirculationsByIDCustomToken.Clear();
 
       BlockAppliedLastStored.Upsert(new BsonDocument { [NAME_FIELD_ID] = 0, [NAME_FIELD_HEIGHT] = height, [NAME_FIELD_HASH_BLOCK] = hashBlock });
     }
@@ -250,6 +255,19 @@ internal partial class BlockchainBToken : Blockchain
     internal (long rentCharged, int heightSweepNext, long rentSweepNext) GetRent(byte[] iDAccount)
     {
       return Segments[GetIndexSegment(iDAccount)].GetRent(iDAccount, GetHeightBlockAppliedLast());
+    }
+
+    internal decimal GetCirculation(byte[] iDCustomToken)
+    {
+      if (!CirculationsByIDCustomToken.TryGetValue(iDCustomToken, out decimal circulation))
+      {
+        circulation = AccountsStored.Find(Query.Any().EQ(PATH_IDS_CUSTOM_TOKEN_HELD, iDCustomToken)).Sum(a => (decimal)a.CustomTokens.GetBalance(iDCustomToken))
+          + AtomicSwaps.SumUnfinished(iDCustomToken, GetHeightBlockAppliedLast());
+
+        CirculationsByIDCustomToken.Add(iDCustomToken, circulation);
+      }
+
+      return circulation;
     }
 
     internal int GetIndexSegmentSweepNext()

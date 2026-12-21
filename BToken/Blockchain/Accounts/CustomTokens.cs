@@ -19,6 +19,7 @@ internal partial class BlockchainBToken : Blockchain
       internal Entry() { }
     }
 
+    internal const string PATH_IDS_CUSTOM_TOKEN = nameof(Entries) + "[*]." + nameof(Entry.IDCustomToken);
     const int LENGTH_ENTRY = Crypto.LENGTH_HASH160 + sizeof(long);
 
     static readonly Comparer<Entry> ComparerEntry = Comparer<Entry>.Create((a, b) => DatabaseAccounts.ComparerID.Compare(a.IDCustomToken, b.IDCustomToken));
@@ -135,6 +136,11 @@ internal partial class BlockchainBToken : Blockchain
       Entries[index].Balance = 0;
 
       return true;
+    }
+
+    internal long GetBalance(byte[] iDCustomToken)
+    {
+      return Entries[FindIndex(iDCustomToken)].Balance;
     }
 
     int FindIndex(byte[] iDCustomToken)

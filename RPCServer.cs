@@ -690,6 +690,8 @@ public partial class Node
           ["name"] = issuance?.GetName(),
           ["iDCustomToken"] = issuance?.IDCustomToken.EncodeIDCustomToken(),
           ["hashContract"] = issuance == null ? null : Convert.ToHexString(issuance.HashContract),
+          ["circulation"] = issuance == null ? null : Node.NetworkBToken.BlockchainBToken.GetCirculation(issuance.IDCustomToken),
+          ["isCustomTokenConfirmed"] = issuance == null ? null : accountConfirmed?.CustomTokens.Issuance != null,
           ["customTokens"] = customTokens,
           ["valueIncomingPending"] = Node.NetworkBToken.BlockchainBToken.GetValueIncomingPending(iDAccount),
           ["canReceive"] = Node.NetworkBToken.BlockchainBToken.CanReceive(iDAccount),
