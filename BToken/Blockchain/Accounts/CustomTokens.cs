@@ -126,16 +126,17 @@ internal partial class BlockchainBToken : Blockchain
       return true;
     }
 
-    internal bool TryDelete(byte[] iDCustomToken)
+    internal long TryDelete(byte[] iDCustomToken)
     {
       int index = FindIndex(iDCustomToken);
 
-      if (index < 0 || Entries[index].Balance == 0)
-        return false;
+      if (index < 0)
+        return 0;
 
+      long amount = Entries[index].Balance;
       Entries[index].Balance = 0;
 
-      return true;
+      return amount;
     }
 
     internal long GetBalance(byte[] iDCustomToken)

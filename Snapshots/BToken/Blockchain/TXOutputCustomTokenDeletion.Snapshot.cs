@@ -10,6 +10,7 @@ internal partial class BlockchainBToken : Blockchain
 
       snapshotState["iDCustomToken"] = IDCustomToken.EncodeIDCustomToken();
       snapshotState["addressDeletion"] = IDAccountOrAtomicSwap.BinaryToBase58Check();
+      snapshotState["reason"] = Reason;
 
       return snapshotState;
     }

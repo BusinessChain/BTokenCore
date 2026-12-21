@@ -33,6 +33,7 @@ internal partial class BlockchainBToken : Blockchain
     LiteDatabase LiteDatabase;
     Segment[] Segments;
     DatabaseAtomicSwaps AtomicSwaps;
+    internal DatabaseDeletions Deletions = new();
     ILiteCollection<Account> AccountsStored;
     ILiteCollection<BsonDocument> UndoStored;
     ILiteCollection<BsonDocument> BlockAppliedLastStored;
@@ -64,6 +65,7 @@ internal partial class BlockchainBToken : Blockchain
     void OpenAccounts()
     {
       AtomicSwaps.Open(LiteDatabase);
+      Deletions.Open(LiteDatabase);
       AccountsStored.EnsureIndex(nameof(Issuance.BytesName), PATH_NAME);
       AccountsStored.EnsureIndex(nameof(Issuance.IDCustomToken), PATH_ID_CUSTOM_TOKEN);
       AccountsStored.EnsureIndex(nameof(CustomTokens), PATH_IDS_CUSTOM_TOKEN_HELD);
@@ -80,6 +82,7 @@ internal partial class BlockchainBToken : Blockchain
     {
       LiteDatabase.DropCollection(NAME_COLLECTION);
       LiteDatabase.DropCollection(DatabaseAtomicSwaps.NAME_COLLECTION);
+      LiteDatabase.DropCollection(DatabaseDeletions.NAME_COLLECTION);
       LiteDatabase.DropCollection(NAME_COLLECTION_UNDO);
       LiteDatabase.DropCollection(NAME_COLLECTION_BLOCK_APPLIED_LAST);
       LiteDatabase.DropCollection(NAME_COLLECTION_HEIGHT_INSTALLED);
@@ -340,8 +343,11 @@ internal partial class BlockchainBToken : Blockchain
       foreach (TXOutputCustomTokenDeletion tXOutput in tXOutputsDeletion)
         if (isSegmentApplied(GetIndexSegment(tXOutput.IDAccountOrAtomicSwap))
           && Segments[GetIndexSegment(tXOutput.IDAccountOrAtomicSwap)].LoadAccount(tXOutput.IDAccountOrAtomicSwap, height) is Account account
-          && account.CustomTokens.TryDelete(tXOutput.IDCustomToken))
+          && account.CustomTokens.TryDelete(tXOutput.IDCustomToken) is long amount and > 0)
+        {
           WriteAccount(account, height);
+          Deletions.Insert(tXOutput, amount, height);
+        }
 
       AtomicSwaps.DeleteCustomTokens(tXOutputsDeletion, height);
 
@@ -399,6 +405,7 @@ internal partial class BlockchainBToken : Blockchain
 
       UndoStored.DeleteMany(Query.LT(NAME_FIELD_HEIGHT, heightPrune));
       AtomicSwaps.Prune(heightPrune);
+      Deletions.Prune(heightPrune);
 
       return rent;
     }
@@ -423,6 +430,7 @@ internal partial class BlockchainBToken : Blockchain
 
       UndoStored.DeleteMany(Query.EQ(NAME_FIELD_HEIGHT, height));
       AtomicSwaps.RollBack(height);
+      Deletions.RollBack(height);
 
       SetBlockAppliedLast(height - 1, header.HashPrevious);
     }

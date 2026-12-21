@@ -119,7 +119,8 @@ public partial class Node
               ReadBytesHex(parameters, "keyPublic"),
               ReadInt64(parameters, "fee"),
               ReadIDCustomToken(parameters),
-              ReadIDAccountOrAtomicSwap(parameters)).ConfigureAwait(false);
+              ReadIDAccountOrAtomicSwap(parameters),
+              parameters.TryGetProperty("reason", out _) ? ReadString(parameters, "reason") : null).ConfigureAwait(false);
             break;
 
           case "createTXCustomTokenAcceptanceUnsigned":
@@ -479,12 +480,16 @@ public partial class Node
       return await CreateTXBTokenUnsigned(keyPublic, fee, [tXOutputCustomToken]).ConfigureAwait(false);
     }
 
-    async Task<Dictionary<string, object>> CreateTXCustomTokenDeletionUnsigned(byte[] keyPublic, long fee, byte[] iDCustomToken, byte[] iDAccountOrAtomicSwap)
+    async Task<Dictionary<string, object>> CreateTXCustomTokenDeletionUnsigned(byte[] keyPublic, long fee, byte[] iDCustomToken, byte[] iDAccountOrAtomicSwap, string reason)
     {
+      if (reason?.Length > BlockchainBToken.TXOutputCustomTokenDeletion.LENGTH_MAX_REASON)
+        throw new ProtocolException($"The reason must have at most {BlockchainBToken.TXOutputCustomTokenDeletion.LENGTH_MAX_REASON} characters.", "reason");
+
       BlockchainBToken.TXOutputCustomTokenDeletion tXOutputCustomTokenDeletion = new()
       {
         IDCustomToken = iDCustomToken,
-        IDAccountOrAtomicSwap = iDAccountOrAtomicSwap
+        IDAccountOrAtomicSwap = iDAccountOrAtomicSwap,
+        Reason = reason
       };
 
       tXOutputCustomTokenDeletion.Serialize();
@@ -693,6 +698,7 @@ public partial class Node
           ["circulation"] = issuance == null ? null : Node.NetworkBToken.BlockchainBToken.GetCirculation(issuance.IDCustomToken),
           ["isCustomTokenConfirmed"] = issuance == null ? null : accountConfirmed?.CustomTokens.Issuance != null,
           ["customTokens"] = customTokens,
+          ["deletions"] = AddNames(Node.NetworkBToken.BlockchainBToken.GetDeletions(iDAccount).Select(d => d.GetSnapshotState()).ToList()),
           ["valueIncomingPending"] = Node.NetworkBToken.BlockchainBToken.GetValueIncomingPending(iDAccount),
           ["canReceive"] = Node.NetworkBToken.BlockchainBToken.CanReceive(iDAccount),
           ["rentCharged"] = rentCharged,

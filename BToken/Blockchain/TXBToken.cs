@@ -203,9 +203,10 @@ internal partial class BlockchainBToken : Blockchain
         TXOutputCustomTokenAcceptance.PREFIX_CUSTOM_TOKEN_ACCEPTANCE.IsAllBytesEqual(buffer, indexScript))
         return new TXOutputCustomTokenAcceptance(buffer, ref indexScript);
 
-      if (lengthScript == TXOutputCustomTokenDeletion.LENGTH_SCRIPT_CUSTOM_TOKEN_DELETION &&
+      if (lengthScript >= TXOutputCustomTokenDeletion.LENGTH_SCRIPT_CUSTOM_TOKEN_DELETION &&
+        lengthScript <= TXOutputCustomTokenDeletion.LENGTH_SCRIPT_CUSTOM_TOKEN_DELETION_MAX &&
         TXOutputCustomTokenDeletion.PREFIX_CUSTOM_TOKEN_DELETION.IsAllBytesEqual(buffer, indexScript))
-        return new TXOutputCustomTokenDeletion(buffer, ref indexScript);
+        return new TXOutputCustomTokenDeletion(buffer, ref indexScript, lengthScript);
 
       if (lengthScript == TXOutputCustomTokenCreation.LENGTH_SCRIPT_CUSTOM_TOKEN_CREATION &&
         TXOutputCustomTokenCreation.PREFIX_CUSTOM_TOKEN_CREATION.IsAllBytesEqual(buffer, indexScript))
