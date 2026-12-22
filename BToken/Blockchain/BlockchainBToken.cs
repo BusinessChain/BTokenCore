@@ -162,6 +162,14 @@ internal partial class BlockchainBToken : Blockchain
     return Accounts.GetCirculation(iDCustomToken);
   }
 
+  internal List<(byte[] iDAccount, byte[] iDCustomToken, long amount)> GetOffersReceived(byte[] iDAccount)
+  {
+    if (!Synchronizer.IsAccountsAtTip())
+      return null;
+
+    return Accounts.LoadOffersReceived(iDAccount);
+  }
+
   internal List<Deletion> GetDeletions(byte[] iDAccount)
   {
     if (!Synchronizer.IsAccountsAtTip())

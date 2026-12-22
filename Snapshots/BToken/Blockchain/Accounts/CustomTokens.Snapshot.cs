@@ -12,5 +12,20 @@ internal partial class BlockchainBToken : Blockchain
         ["balance"] = e.Balance
       }).ToList();
     }
+
+    internal List<Dictionary<string, object>> GetSnapshotOffers()
+    {
+      return Offers.Select(o => CreateSnapshotOffer(o.IDCustomToken, o.IDAccount, o.Amount)).ToList();
+    }
+
+    internal static Dictionary<string, object> CreateSnapshotOffer(byte[] iDCustomToken, byte[] iDAccount, long amount)
+    {
+      return new Dictionary<string, object>
+      {
+        ["iDCustomToken"] = iDCustomToken.EncodeIDCustomToken(),
+        ["address"] = iDAccount.BinaryToBase58Check(),
+        ["amount"] = amount
+      };
+    }
   }
 }

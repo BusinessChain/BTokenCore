@@ -18,6 +18,8 @@ internal partial class BlockchainBToken : Blockchain
     const string PATH_ID_ACCOUNT_UNDO = "$." + NAME_FIELD_ACCOUNT + "." + NAME_FIELD_ID;
     const string PATH_CUSTOM_TOKENS = "$." + nameof(Account.CustomTokens) + ".";
     const string PATH_IDS_CUSTOM_TOKEN_HELD = PATH_CUSTOM_TOKENS + CustomTokens.PATH_IDS_CUSTOM_TOKEN;
+    const string PATH_IDS_CUSTOM_TOKEN_OFFERED = PATH_CUSTOM_TOKENS + CustomTokens.PATH_IDS_CUSTOM_TOKEN_OFFERED;
+    const string PATH_IDS_ACCOUNT_OFFERED = PATH_CUSTOM_TOKENS + CustomTokens.PATH_IDS_ACCOUNT_OFFERED;
     const string PATH_ISSUANCE = PATH_CUSTOM_TOKENS + nameof(CustomTokens.Issuance) + ".";
     const string PATH_NAME = PATH_ISSUANCE + nameof(Issuance.BytesName);
     const string PATH_ID_CUSTOM_TOKEN = PATH_ISSUANCE + nameof(Issuance.IDCustomToken);
@@ -69,6 +71,8 @@ internal partial class BlockchainBToken : Blockchain
       AccountsStored.EnsureIndex(nameof(Issuance.BytesName), PATH_NAME);
       AccountsStored.EnsureIndex(nameof(Issuance.IDCustomToken), PATH_ID_CUSTOM_TOKEN);
       AccountsStored.EnsureIndex(nameof(CustomTokens), PATH_IDS_CUSTOM_TOKEN_HELD);
+      AccountsStored.EnsureIndex(nameof(PATH_IDS_CUSTOM_TOKEN_OFFERED), PATH_IDS_CUSTOM_TOKEN_OFFERED);
+      AccountsStored.EnsureIndex(nameof(PATH_IDS_ACCOUNT_OFFERED), PATH_IDS_ACCOUNT_OFFERED);
       UndoStored.EnsureIndex(NAME_FIELD_HEIGHT);
       UndoStored.EnsureIndex(PATH_ID_ACCOUNT_UNDO);
 
@@ -265,12 +269,22 @@ internal partial class BlockchainBToken : Blockchain
       if (!CirculationsByIDCustomToken.TryGetValue(iDCustomToken, out decimal circulation))
       {
         circulation = AccountsStored.Find(Query.Any().EQ(PATH_IDS_CUSTOM_TOKEN_HELD, iDCustomToken)).Sum(a => (decimal)a.CustomTokens.GetBalance(iDCustomToken))
+          + AccountsStored.Find(Query.Any().EQ(PATH_IDS_CUSTOM_TOKEN_OFFERED, iDCustomToken)).Sum(a => a.CustomTokens.GetAmountOffered(iDCustomToken))
           + AtomicSwaps.SumUnfinished(iDCustomToken, GetHeightBlockAppliedLast());
 
         CirculationsByIDCustomToken.Add(iDCustomToken, circulation);
       }
 
       return circulation;
+    }
+
+    internal List<(byte[] iDAccount, byte[] iDCustomToken, long amount)> LoadOffersReceived(byte[] iDAccount)
+    {
+      return AccountsStored.Find(Query.Any().EQ(PATH_IDS_ACCOUNT_OFFERED, iDAccount))
+        .ToList()
+        .Where(a => LoadAccountSwept(a.ID) != null)
+        .SelectMany(a => a.CustomTokens.EnumerateOffers(iDAccount).Select(o => (a.ID, o.iDCustomToken, o.amount)))
+        .ToList();
     }
 
     internal int GetIndexSegmentSweepNext()
@@ -342,11 +356,16 @@ internal partial class BlockchainBToken : Blockchain
 
       foreach (TXOutputCustomTokenDeletion tXOutput in tXOutputsDeletion)
         if (isSegmentApplied(GetIndexSegment(tXOutput.IDAccountOrAtomicSwap))
-          && Segments[GetIndexSegment(tXOutput.IDAccountOrAtomicSwap)].LoadAccount(tXOutput.IDAccountOrAtomicSwap, height) is Account account
-          && account.CustomTokens.TryDelete(tXOutput.IDCustomToken) is long amount and > 0)
+          && Segments[GetIndexSegment(tXOutput.IDAccountOrAtomicSwap)].LoadAccount(tXOutput.IDAccountOrAtomicSwap, height) is Account account)
         {
-          WriteAccount(account, height);
-          Deletions.Insert(tXOutput, amount, height);
+          int countEntriesBefore = account.GetCountEntries();
+
+          if (account.CustomTokens.TryDelete(tXOutput.IDCustomToken) is long amount and > 0)
+          {
+            ChangeCountEntries(account.ID, account.GetCountEntries() - countEntriesBefore, isLimitChecked: false);
+            WriteAccount(account, height);
+            Deletions.Insert(tXOutput, amount, height);
+          }
         }
 
       AtomicSwaps.DeleteCustomTokens(tXOutputsDeletion, height);
@@ -394,6 +413,19 @@ internal partial class BlockchainBToken : Blockchain
           accountReceiving.CustomTokens.TryReceive(tXOutputCustomToken.IDCustomToken, tXOutputCustomToken.Amount);
           WriteAccount(accountReceiving, height);
         }
+
+        foreach (TXOutputCustomTokenAcceptance tXOutput in tX.EnumerateAcceptancesOffer())
+          if (!customTokensPrecedence.IsAcceptanceYielding(tX, tXOutput) && isSegmentApplied(GetIndexSegment(tXOutput.IDAccountOffering)))
+          {
+            Account accountOffering = Segments[GetIndexSegment(tXOutput.IDAccountOffering)].LoadAccount(tXOutput.IDAccountOffering, height)
+              ?? throw new ProtocolException($"Account {tXOutput.IDAccountOffering.ToHexString()} offering custom tokens not found in database.");
+
+            int countEntriesBefore = accountOffering.GetCountEntries();
+
+            accountOffering.CustomTokens.SpendOffer(tXOutput.IDCustomToken, tX.IDAccountSource, tXOutput.Amount);
+            ChangeCountEntries(accountOffering.ID, accountOffering.GetCountEntries() - countEntriesBefore, isLimitChecked: false);
+            WriteAccount(accountOffering, height);
+          }
       }
 
       foreach (int indexSegment in IndicesSegmentTouched)

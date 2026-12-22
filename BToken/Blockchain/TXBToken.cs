@@ -65,7 +65,7 @@ internal partial class BlockchainBToken : Blockchain
         TXOutput tXOutput = ParseTXOutput(buffer, ref index);
 
         if (tXOutput.GetType() == typeof(TXOutput))
-          throw new ProtocolException("TX output script is neither P2PKH nor token anchor nor atomic swap nor custom token nor custom token acceptance nor custom token deletion nor custom token creation.");
+          throw new ProtocolException("TX output script is neither P2PKH nor token anchor nor atomic swap nor custom token nor custom token offer nor custom token acceptance nor custom token deletion nor custom token creation.");
 
         if (tXOutput is TXOutputTokenAnchor && tXOutput.Value != 0)
           throw new ProtocolException("Value of token anchor output not zero.");
@@ -111,6 +111,21 @@ internal partial class BlockchainBToken : Blockchain
             throw new ProtocolException("Custom token output sends to the source account.");
         }
 
+        if (tXOutput is TXOutputCustomTokenOffer tXOutputCustomTokenOffer)
+        {
+          if (isCoinbase)
+            throw new ProtocolException("Coinbase contains a custom token offer output.");
+
+          if (tXOutputCustomTokenOffer.Value != 0)
+            throw new ProtocolException("Value of custom token offer output not zero.");
+
+          if (tXOutputCustomTokenOffer.Amount < 0)
+            throw new ProtocolException($"Amount {tXOutputCustomTokenOffer.Amount} of custom token offer output negative.");
+
+          if (tXOutputCustomTokenOffer.IDAccount.IsAllBytesEqual(IDAccountSource))
+            throw new ProtocolException("Custom token offer output names the source account.");
+        }
+
         if (tXOutput is TXOutputCustomTokenAcceptance tXOutputCustomTokenAcceptance)
         {
           if (isCoinbase)
@@ -118,6 +133,18 @@ internal partial class BlockchainBToken : Blockchain
 
           if (tXOutputCustomTokenAcceptance.Value != 0)
             throw new ProtocolException("Value of custom token acceptance output not zero.");
+
+          if (tXOutputCustomTokenAcceptance.IDAccountOffering != null)
+          {
+            if (tXOutputCustomTokenAcceptance.IsRevocation)
+              throw new ProtocolException("Custom token acceptance output both accepts an offer and revokes.");
+
+            if (tXOutputCustomTokenAcceptance.Amount <= 0)
+              throw new ProtocolException($"Amount {tXOutputCustomTokenAcceptance.Amount} of custom token acceptance output not above zero.");
+
+            if (tXOutputCustomTokenAcceptance.IDAccountOffering.IsAllBytesEqual(IDAccountSource))
+              throw new ProtocolException("Custom token acceptance output accepts an offer of the source account.");
+          }
 
           if (!iDsCustomToken.Add(tXOutputCustomTokenAcceptance.IDCustomToken))
             throw new ProtocolException($"TX names custom token {tXOutputCustomTokenAcceptance.IDCustomToken.EncodeIDCustomToken()} in two acceptance or creation outputs.");
@@ -150,7 +177,7 @@ internal partial class BlockchainBToken : Blockchain
             throw new ProtocolException("Custom token deletion output names the source account.");
         }
 
-        if (tXOutput is TXOutputCustomToken or TXOutputAtomicSwap { IDCustomToken: not null } && GetCustomTokenMoved() != null)
+        if (IsTransferCustomToken(tXOutput) && TXOutputs.Any(IsTransferCustomToken))
           throw new ProtocolException("TX moves custom tokens more than once.");
 
         TXOutputs.Add(tXOutput);
@@ -201,7 +228,15 @@ internal partial class BlockchainBToken : Blockchain
 
       if (lengthScript == TXOutputCustomTokenAcceptance.LENGTH_SCRIPT_CUSTOM_TOKEN_ACCEPTANCE &&
         TXOutputCustomTokenAcceptance.PREFIX_CUSTOM_TOKEN_ACCEPTANCE.IsAllBytesEqual(buffer, indexScript))
-        return new TXOutputCustomTokenAcceptance(buffer, ref indexScript);
+        return new TXOutputCustomTokenAcceptance(buffer, ref indexScript, isOffer: false);
+
+      if (lengthScript == TXOutputCustomTokenAcceptance.LENGTH_SCRIPT_CUSTOM_TOKEN_ACCEPTANCE_OFFER &&
+        TXOutputCustomTokenAcceptance.PREFIX_CUSTOM_TOKEN_ACCEPTANCE_OFFER.IsAllBytesEqual(buffer, indexScript))
+        return new TXOutputCustomTokenAcceptance(buffer, ref indexScript, isOffer: true);
+
+      if (lengthScript == TXOutputCustomTokenOffer.LENGTH_SCRIPT_CUSTOM_TOKEN_OFFER &&
+        TXOutputCustomTokenOffer.PREFIX_CUSTOM_TOKEN_OFFER.IsAllBytesEqual(buffer, indexScript))
+        return new TXOutputCustomTokenOffer(buffer, ref indexScript);
 
       if (lengthScript >= TXOutputCustomTokenDeletion.LENGTH_SCRIPT_CUSTOM_TOKEN_DELETION &&
         lengthScript <= TXOutputCustomTokenDeletion.LENGTH_SCRIPT_CUSTOM_TOKEN_DELETION_MAX &&
@@ -213,6 +248,21 @@ internal partial class BlockchainBToken : Blockchain
         return new TXOutputCustomTokenCreation(buffer, ref indexScript, IDAccountSource);
 
       return base.ParseScript(buffer, indexScript, lengthScript);
+    }
+
+    static bool IsTransferCustomToken(TXOutput tXOutput)
+    {
+      return tXOutput is TXOutputCustomToken or TXOutputCustomTokenOffer or TXOutputAtomicSwap { IDCustomToken: not null };
+    }
+
+    internal TXOutputCustomTokenOffer GetOutputCustomTokenOffer()
+    {
+      return TXOutputs.OfType<TXOutputCustomTokenOffer>().FirstOrDefault();
+    }
+
+    internal IEnumerable<TXOutputCustomTokenAcceptance> EnumerateAcceptancesOffer()
+    {
+      return TXOutputs.OfType<TXOutputCustomTokenAcceptance>().Where(o => o.IDAccountOffering != null);
     }
 
     internal TXOutputCustomToken GetOutputCustomToken()
@@ -232,6 +282,8 @@ internal partial class BlockchainBToken : Blockchain
           return (tXOutputCustomToken.IDCustomToken, tXOutputCustomToken.Amount);
         else if (tXOutput is TXOutputAtomicSwap { IDCustomToken: not null } tXOutputAtomicSwap)
           return (tXOutputAtomicSwap.IDCustomToken, tXOutputAtomicSwap.Amount);
+        else if (tXOutput is TXOutputCustomTokenOffer { Amount: > 0 } tXOutputCustomTokenOffer)
+          return (tXOutputCustomTokenOffer.IDCustomToken, tXOutputCustomTokenOffer.Amount);
 
       return null;
     }
@@ -245,6 +297,10 @@ internal partial class BlockchainBToken : Blockchain
           yield return tXOutputP2PKH.IDAccount;
         else if (tXOutput is TXOutputCustomToken tXOutputCustomToken)
           yield return tXOutputCustomToken.IDAccount;
+        else if (tXOutput is TXOutputCustomTokenOffer tXOutputCustomTokenOffer)
+          yield return tXOutputCustomTokenOffer.IDAccount;
+        else if (tXOutput is TXOutputCustomTokenAcceptance { IDAccountOffering: not null } tXOutputCustomTokenAcceptance)
+          yield return tXOutputCustomTokenAcceptance.IDAccountOffering;
         else if (tXOutput is TXOutputCustomTokenDeletion tXOutputCustomTokenDeletion)
           yield return tXOutputCustomTokenDeletion.IDAccountOrAtomicSwap;
     }

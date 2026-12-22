@@ -11,6 +11,12 @@ internal partial class BlockchainBToken : Blockchain
       snapshotState["iDCustomToken"] = IDCustomToken.EncodeIDCustomToken();
       snapshotState["isRevocation"] = IsRevocation;
 
+      if (IDAccountOffering != null)
+      {
+        snapshotState["address"] = IDAccountOffering.BinaryToBase58Check();
+        snapshotState["amount"] = Amount;
+      }
+
       return snapshotState;
     }
   }

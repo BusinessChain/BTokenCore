@@ -104,7 +104,7 @@ internal partial class BlockchainBToken : Blockchain
 
       if (countEntriesCreated > 0 && !IsSegmentOpen(indexSegmentSource, countEntriesCreated))
         throw new ProtocolException(
-          $"TX {tXBToken.Hash.ToHexString()} accepts or creates custom tokens for {tXBToken.IDAccountSource.BinaryToBase58Check()}, " +
+          $"TX {tXBToken.Hash.ToHexString()} accepts, offers or creates custom tokens for {tXBToken.IDAccountSource.BinaryToBase58Check()}, " +
           $"whose segment {indexSegmentSource} has no room for them at the moment.");
 
       VerifyAccountsOther(tXBToken);
@@ -132,13 +132,35 @@ internal partial class BlockchainBToken : Blockchain
         && Accounts.LoadAccountNextByName(issuance.BytesName) is Account accountHolding)
         throw new ProtocolException($"TX {tX.Hash.ToHexString()} registers the name {issuance.GetName()}, which account {accountHolding.ID.BinaryToBase58Check()} holds.");
 
-      if (tX.GetOutputCustomToken() is not TXOutputCustomToken tXOutput)
-        return;
+      if (tX.GetOutputCustomToken() is TXOutputCustomToken tXOutputCustomToken)
+      {
+        Account account = Accounts.LoadAccountNext(tXOutputCustomToken.IDAccount)
+          ?? throw new ProtocolException($"Account {tXOutputCustomToken.IDAccount.BinaryToBase58Check()} receiving custom tokens does not exist after the next sweep.");
 
-      Account account = Accounts.LoadAccountNext(tXOutput.IDAccount)
-        ?? throw new ProtocolException($"Account {tXOutput.IDAccount.BinaryToBase58Check()} receiving custom tokens does not exist after the next sweep.");
+        account.CustomTokens.VerifyReceive(tXOutputCustomToken);
+      }
 
-      account.CustomTokens.VerifyReceive(tXOutput);
+      foreach (TXOutputCustomTokenAcceptance tXOutput in tX.EnumerateAcceptancesOffer())
+      {
+        Account accountOffering = Accounts.LoadAccountNext(tXOutput.IDAccountOffering)
+          ?? throw new ProtocolException($"Account {tXOutput.IDAccountOffering.BinaryToBase58Check()} offering custom tokens does not exist after the next sweep.");
+
+        accountOffering.CustomTokens.VerifyOffer(tXOutput.IDCustomToken, tX.IDAccountSource, tXOutput.Amount + SumAcceptedEarlier(tX, tXOutput));
+      }
+    }
+
+    decimal SumAcceptedEarlier(TXBToken tX, TXOutputCustomTokenAcceptance tXOutput)
+    {
+      if (!TXsByIDAccountSource.TryGetValue(tX.IDAccountSource, out (List<TXBundle> tXBundles, Account account) accountInPool))
+        return 0;
+
+      return accountInPool.tXBundles
+        .SelectMany(b => b.TXs)
+        .TakeWhile(t => t != tX)
+        .Where(t => TXsByHash.ContainsKey(t.Hash))
+        .SelectMany(t => t.EnumerateAcceptancesOffer())
+        .Where(o => o.IDAccountOffering.IsAllBytesEqual(tXOutput.IDAccountOffering) && o.IDCustomToken.IsAllBytesEqual(tXOutput.IDCustomToken))
+        .Sum(o => (decimal)o.Amount);
     }
 
     internal Account LoadAccountPending(byte[] iDAccount)
@@ -352,6 +374,7 @@ internal partial class BlockchainBToken : Blockchain
         .Select(t => t.tX)
         .Where(t => t.GetOutputCustomToken() is TXOutputCustomToken tXOutput
           && (iDsAccountReverified.Contains(tXOutput.IDAccount) || isInSweepNext(tXOutput.IDAccount))
+          || t.EnumerateAcceptancesOffer().Any(o => iDsAccountReverified.Contains(o.IDAccountOffering) || isInSweepNext(o.IDAccountOffering))
           || t.GetIssuanceCreated() is Issuance issuance && namesRegistered.Contains(issuance.GetName()))
         .Select(t => t.IDAccountSource)
         .ToList());

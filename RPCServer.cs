@@ -114,6 +114,15 @@ public partial class Node
               ReadInt64(parameters, "amount")).ConfigureAwait(false);
             break;
 
+          case "createTXCustomTokenOfferUnsigned":
+            result = await CreateTXCustomTokenOfferUnsigned(
+              ReadBytesHex(parameters, "keyPublic"),
+              ReadInt64(parameters, "fee"),
+              ReadIDCustomToken(parameters),
+              ReadIDAccount(parameters, "address"),
+              ReadInt64(parameters, "amount")).ConfigureAwait(false);
+            break;
+
           case "createTXCustomTokenDeletionUnsigned":
             result = await CreateTXCustomTokenDeletionUnsigned(
               ReadBytesHex(parameters, "keyPublic"),
@@ -124,11 +133,15 @@ public partial class Node
             break;
 
           case "createTXCustomTokenAcceptanceUnsigned":
+            bool isOffer = parameters.TryGetProperty("address", out _) || parameters.TryGetProperty("amount", out _);
+
             result = await CreateTXCustomTokenAcceptanceUnsigned(
               ReadBytesHex(parameters, "keyPublic"),
               ReadInt64(parameters, "fee"),
               ReadIDCustomToken(parameters),
-              ReadBool(parameters, "isRevocation")).ConfigureAwait(false);
+              ReadBool(parameters, "isRevocation"),
+              isOffer ? ReadIDAccount(parameters, "address") : null,
+              isOffer ? ReadInt64(parameters, "amount") : 0).ConfigureAwait(false);
             break;
 
           case "createTXCustomTokenCreationUnsigned":
@@ -480,6 +493,20 @@ public partial class Node
       return await CreateTXBTokenUnsigned(keyPublic, fee, [tXOutputCustomToken]).ConfigureAwait(false);
     }
 
+    async Task<Dictionary<string, object>> CreateTXCustomTokenOfferUnsigned(byte[] keyPublic, long fee, byte[] iDCustomToken, byte[] iDAccount, long amount)
+    {
+      BlockchainBToken.TXOutputCustomTokenOffer tXOutputCustomTokenOffer = new()
+      {
+        IDCustomToken = iDCustomToken,
+        IDAccount = iDAccount,
+        Amount = amount
+      };
+
+      tXOutputCustomTokenOffer.Serialize();
+
+      return await CreateTXBTokenUnsigned(keyPublic, fee, [tXOutputCustomTokenOffer]).ConfigureAwait(false);
+    }
+
     async Task<Dictionary<string, object>> CreateTXCustomTokenDeletionUnsigned(byte[] keyPublic, long fee, byte[] iDCustomToken, byte[] iDAccountOrAtomicSwap, string reason)
     {
       if (reason?.Length > BlockchainBToken.TXOutputCustomTokenDeletion.LENGTH_MAX_REASON)
@@ -497,12 +524,17 @@ public partial class Node
       return await CreateTXBTokenUnsigned(keyPublic, fee, [tXOutputCustomTokenDeletion]).ConfigureAwait(false);
     }
 
-    async Task<Dictionary<string, object>> CreateTXCustomTokenAcceptanceUnsigned(byte[] keyPublic, long fee, byte[] iDCustomToken, bool isRevocation)
+    async Task<Dictionary<string, object>> CreateTXCustomTokenAcceptanceUnsigned(byte[] keyPublic, long fee, byte[] iDCustomToken, bool isRevocation, byte[] iDAccountOffering, long amount)
     {
+      if (isRevocation && iDAccountOffering != null)
+        throw new ProtocolException("A revocation accepts no offer.", "isRevocation", "address");
+
       BlockchainBToken.TXOutputCustomTokenAcceptance tXOutputCustomTokenAcceptance = new()
       {
         IDCustomToken = iDCustomToken,
-        IsRevocation = isRevocation
+        IsRevocation = isRevocation,
+        IDAccountOffering = iDAccountOffering,
+        Amount = amount
       };
 
       tXOutputCustomTokenAcceptance.Serialize();
@@ -698,6 +730,9 @@ public partial class Node
           ["circulation"] = issuance == null ? null : Node.NetworkBToken.BlockchainBToken.GetCirculation(issuance.IDCustomToken),
           ["isCustomTokenConfirmed"] = issuance == null ? null : accountConfirmed?.CustomTokens.Issuance != null,
           ["customTokens"] = customTokens,
+          ["offers"] = AddNames(account.CustomTokens.GetSnapshotOffers()),
+          ["offersReceived"] = AddNames(Node.NetworkBToken.BlockchainBToken.GetOffersReceived(iDAccount)
+            .Select(o => BlockchainBToken.CustomTokens.CreateSnapshotOffer(o.iDCustomToken, o.iDAccount, o.amount)).ToList()),
           ["deletions"] = AddNames(Node.NetworkBToken.BlockchainBToken.GetDeletions(iDAccount).Select(d => d.GetSnapshotState()).ToList()),
           ["valueIncomingPending"] = Node.NetworkBToken.BlockchainBToken.GetValueIncomingPending(iDAccount),
           ["canReceive"] = Node.NetworkBToken.BlockchainBToken.CanReceive(iDAccount),
