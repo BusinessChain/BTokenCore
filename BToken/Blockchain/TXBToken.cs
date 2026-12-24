@@ -65,7 +65,7 @@ internal partial class BlockchainBToken : Blockchain
         TXOutput tXOutput = ParseTXOutput(buffer, ref index);
 
         if (tXOutput.GetType() == typeof(TXOutput))
-          throw new ProtocolException("TX output script is neither P2PKH nor token anchor nor atomic swap nor custom token nor custom token offer nor custom token acceptance nor custom token deletion nor custom token creation.");
+          throw new ProtocolException("TX output script is neither P2PKH nor token anchor nor atomic swap nor custom token nor custom token offer nor custom token acceptance nor custom token deletion nor custom token creation nor custom token mint.");
 
         if (tXOutput is TXOutputTokenAnchor && tXOutput.Value != 0)
           throw new ProtocolException("Value of token anchor output not zero.");
@@ -124,6 +124,18 @@ internal partial class BlockchainBToken : Blockchain
 
           if (tXOutputCustomTokenOffer.IDAccount.IsAllBytesEqual(IDAccountSource))
             throw new ProtocolException("Custom token offer output names the source account.");
+        }
+
+        if (tXOutput is TXOutputCustomTokenMint tXOutputCustomTokenMint)
+        {
+          if (isCoinbase)
+            throw new ProtocolException("Coinbase contains a custom token mint output.");
+
+          if (tXOutputCustomTokenMint.Value != 0)
+            throw new ProtocolException("Value of custom token mint output not zero.");
+
+          if (tXOutputCustomTokenMint.Amount <= 0)
+            throw new ProtocolException($"Amount {tXOutputCustomTokenMint.Amount} of custom token mint output not above zero.");
         }
 
         if (tXOutput is TXOutputCustomTokenAcceptance tXOutputCustomTokenAcceptance)
@@ -237,6 +249,10 @@ internal partial class BlockchainBToken : Blockchain
       if (lengthScript == TXOutputCustomTokenOffer.LENGTH_SCRIPT_CUSTOM_TOKEN_OFFER &&
         TXOutputCustomTokenOffer.PREFIX_CUSTOM_TOKEN_OFFER.IsAllBytesEqual(buffer, indexScript))
         return new TXOutputCustomTokenOffer(buffer, ref indexScript);
+
+      if (lengthScript == TXOutputCustomTokenMint.LENGTH_SCRIPT_CUSTOM_TOKEN_MINT &&
+        TXOutputCustomTokenMint.PREFIX_CUSTOM_TOKEN_MINT.IsAllBytesEqual(buffer, indexScript))
+        return new TXOutputCustomTokenMint(buffer, ref indexScript);
 
       if (lengthScript >= TXOutputCustomTokenDeletion.LENGTH_SCRIPT_CUSTOM_TOKEN_DELETION &&
         lengthScript <= TXOutputCustomTokenDeletion.LENGTH_SCRIPT_CUSTOM_TOKEN_DELETION_MAX &&

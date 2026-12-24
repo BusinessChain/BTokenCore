@@ -268,7 +268,7 @@ internal partial class BlockchainBToken : Blockchain
     {
       if (!CirculationsByIDCustomToken.TryGetValue(iDCustomToken, out decimal circulation))
       {
-        circulation = AccountsStored.Find(Query.Any().EQ(PATH_IDS_CUSTOM_TOKEN_HELD, iDCustomToken)).Sum(a => (decimal)a.CustomTokens.GetBalance(iDCustomToken))
+        circulation = AccountsStored.Find(Query.Any().EQ(PATH_IDS_CUSTOM_TOKEN_HELD, iDCustomToken)).Where(a => !a.CustomTokens.IsIssuing(iDCustomToken)).Sum(a => (decimal)a.CustomTokens.GetBalance(iDCustomToken))
           + AccountsStored.Find(Query.Any().EQ(PATH_IDS_CUSTOM_TOKEN_OFFERED, iDCustomToken)).Sum(a => a.CustomTokens.GetAmountOffered(iDCustomToken))
           + AtomicSwaps.SumUnfinished(iDCustomToken, GetHeightBlockAppliedLast());
 

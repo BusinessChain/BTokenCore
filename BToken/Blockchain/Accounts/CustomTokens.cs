@@ -37,6 +37,7 @@ internal partial class BlockchainBToken : Blockchain
     internal const string PATH_IDS_CUSTOM_TOKEN = nameof(Entries) + "[*]." + nameof(Entry.IDCustomToken);
     internal const string PATH_IDS_CUSTOM_TOKEN_OFFERED = nameof(Offers) + "[*]." + nameof(Offer.IDCustomToken);
     internal const string PATH_IDS_ACCOUNT_OFFERED = nameof(Offers) + "[*]." + nameof(Offer.IDAccount);
+    const int COUNT_ENTRIES_CREATION = 2;
     const int LENGTH_ENTRY = Crypto.LENGTH_HASH160 + sizeof(long);
     const int LENGTH_OFFER = 2 * Crypto.LENGTH_HASH160 + sizeof(long);
 
@@ -63,17 +64,18 @@ internal partial class BlockchainBToken : Blockchain
 
     internal static int GetCountEntriesCreated(TXBToken tX)
     {
-      return tX.TXOutputs.Count(o => o is TXOutputCustomTokenAcceptance { IsRevocation: false } or TXOutputCustomTokenOffer { Amount: > 0 } or TXOutputCustomTokenCreation);
+      return tX.TXOutputs.Count(o => o is TXOutputCustomTokenAcceptance { IsRevocation: false } or TXOutputCustomTokenOffer { Amount: > 0 })
+        + (tX.GetIssuanceCreated() == null ? 0 : COUNT_ENTRIES_CREATION);
     }
 
-    bool IsIssuing(byte[] iDCustomToken)
+    internal bool IsIssuing(byte[] iDCustomToken)
     {
       return Issuance != null && Issuance.IDCustomToken.IsAllBytesEqual(iDCustomToken);
     }
 
     internal int VerifyTX(TXBToken tX, CustomTokensPrecedence customTokensPrecedence)
     {
-      if (!customTokensPrecedence.IsTransferYielding(tX) && tX.GetCustomTokenMoved() is (byte[] iDCustomToken, long amount) && !IsIssuing(iDCustomToken))
+      if (!customTokensPrecedence.IsTransferYielding(tX) && tX.GetCustomTokenMoved() is (byte[] iDCustomToken, long amount))
       {
         int index = FindIndex(iDCustomToken);
 
@@ -85,14 +87,18 @@ internal partial class BlockchainBToken : Blockchain
         if (!IsIssuing(tXOutput.IDCustomToken))
           throw new ProtocolException($"TX {tX} deletes custom token {tXOutput.IDCustomToken.EncodeIDCustomToken()}, which the account does not issue.");
 
+      foreach (TXOutputCustomTokenMint tXOutput in tX.TXOutputs.OfType<TXOutputCustomTokenMint>())
+        if (!IsIssuing(tXOutput.IDCustomToken) && !customTokensPrecedence.IsIssuanceYielding(tX, tXOutput.IDCustomToken))
+          throw new ProtocolException($"TX {tX} mints custom token {tXOutput.IDCustomToken.EncodeIDCustomToken()}, which the account does not issue.");
+
       int count = GetCount();
 
       foreach (TXOutputCustomTokenAcceptance tXOutput in tX.TXOutputs.OfType<TXOutputCustomTokenAcceptance>())
       {
         bool isAccepted = FindIndex(tXOutput.IDCustomToken) >= 0;
 
-        if (IsIssuing(tXOutput.IDCustomToken) && !tXOutput.IsRevocation)
-          throw new ProtocolException($"TX {tX} accepts custom token {tXOutput.IDCustomToken.EncodeIDCustomToken()}, which the account itself issues.");
+        if (IsIssuing(tXOutput.IDCustomToken) && tXOutput.IsRevocation)
+          throw new ProtocolException($"TX {tX} revokes the acceptance of custom token {tXOutput.IDCustomToken.EncodeIDCustomToken()}, which the account itself issues.");
 
         if (isAccepted && !tXOutput.IsRevocation && tXOutput.IDAccountOffering == null)
           throw new ProtocolException($"TX {tX} accepts custom token {tXOutput.IDCustomToken.EncodeIDCustomToken()}, which the account already accepts.");
@@ -127,7 +133,7 @@ internal partial class BlockchainBToken : Blockchain
         if (FindIndex(issuanceCreated.IDCustomToken) >= 0)
           throw new ProtocolException($"TX {tX} creates the custom token {issuanceCreated.GetName()}, which the account already accepts.");
 
-        count += 1;
+        count += COUNT_ENTRIES_CREATION;
       }
 
       return count;
@@ -135,7 +141,7 @@ internal partial class BlockchainBToken : Blockchain
 
     internal void ApplyTX(TXBToken tX, CustomTokensPrecedence customTokensPrecedence)
     {
-      if (!customTokensPrecedence.IsTransferYielding(tX) && tX.GetCustomTokenMoved() is (byte[] iDCustomToken, long amount) && !IsIssuing(iDCustomToken))
+      if (!customTokensPrecedence.IsTransferYielding(tX) && tX.GetCustomTokenMoved() is (byte[] iDCustomToken, long amount))
         Entries[FindIndex(iDCustomToken)].Balance -= amount;
 
       foreach (TXOutputCustomTokenAcceptance tXOutput in tX.TXOutputs.OfType<TXOutputCustomTokenAcceptance>())
@@ -160,7 +166,7 @@ internal partial class BlockchainBToken : Blockchain
             Offers.RemoveAt(indexOffer);
           }
 
-          if (!IsIssuing(tXOutputOffer.IDCustomToken) && !customTokensPrecedence.IsIssuanceYielding(tX, tXOutputOffer.IDCustomToken))
+          if (!customTokensPrecedence.IsIssuanceYielding(tX, tXOutputOffer.IDCustomToken))
             AcceptAndReceive(tXOutputOffer.IDCustomToken, amountRetracted);
         }
         else if (!customTokensPrecedence.IsCustomTokenYielding(tX, tXOutputOffer.IDCustomToken))
@@ -175,13 +181,20 @@ internal partial class BlockchainBToken : Blockchain
         }
       }
 
+      foreach (TXOutputCustomTokenMint tXOutput in tX.TXOutputs.OfType<TXOutputCustomTokenMint>())
+        if (!customTokensPrecedence.IsIssuanceYielding(tX, tXOutput.IDCustomToken))
+          TryReceive(tXOutput.IDCustomToken, tXOutput.Amount);
+
       if (tX.GetIssuanceCreated() is Issuance issuanceCreated && !customTokensPrecedence.IsCreationYielding(tX))
+      {
         Issuance = issuanceCreated;
+        AcceptAndReceive(issuanceCreated.IDCustomToken, 0);
+      }
     }
 
     internal void VerifyReceive(TXOutputCustomToken tXOutput)
     {
-      if (!IsIssuing(tXOutput.IDCustomToken) && FindIndex(tXOutput.IDCustomToken) < 0)
+      if (FindIndex(tXOutput.IDCustomToken) < 0)
         throw new ProtocolException($"Account {tXOutput.IDAccount.BinaryToBase58Check()} does not accept custom token {tXOutput.IDCustomToken.EncodeIDCustomToken()}.");
     }
 

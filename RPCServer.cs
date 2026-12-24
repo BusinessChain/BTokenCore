@@ -123,6 +123,14 @@ public partial class Node
               ReadInt64(parameters, "amount")).ConfigureAwait(false);
             break;
 
+          case "createTXCustomTokenMintUnsigned":
+            result = await CreateTXCustomTokenMintUnsigned(
+              ReadBytesHex(parameters, "keyPublic"),
+              ReadInt64(parameters, "fee"),
+              ReadIDCustomToken(parameters),
+              ReadInt64(parameters, "amount")).ConfigureAwait(false);
+            break;
+
           case "createTXCustomTokenDeletionUnsigned":
             result = await CreateTXCustomTokenDeletionUnsigned(
               ReadBytesHex(parameters, "keyPublic"),
@@ -505,6 +513,19 @@ public partial class Node
       tXOutputCustomTokenOffer.Serialize();
 
       return await CreateTXBTokenUnsigned(keyPublic, fee, [tXOutputCustomTokenOffer]).ConfigureAwait(false);
+    }
+
+    async Task<Dictionary<string, object>> CreateTXCustomTokenMintUnsigned(byte[] keyPublic, long fee, byte[] iDCustomToken, long amount)
+    {
+      BlockchainBToken.TXOutputCustomTokenMint tXOutputCustomTokenMint = new()
+      {
+        IDCustomToken = iDCustomToken,
+        Amount = amount
+      };
+
+      tXOutputCustomTokenMint.Serialize();
+
+      return await CreateTXBTokenUnsigned(keyPublic, fee, [tXOutputCustomTokenMint]).ConfigureAwait(false);
     }
 
     async Task<Dictionary<string, object>> CreateTXCustomTokenDeletionUnsigned(byte[] keyPublic, long fee, byte[] iDCustomToken, byte[] iDAccountOrAtomicSwap, string reason)

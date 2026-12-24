@@ -1,0 +1,17 @@
+namespace BTokenCore;
+
+internal partial class BlockchainBToken : Blockchain
+{
+  internal partial class TXOutputCustomTokenMint : TXOutput
+  {
+    internal override Dictionary<string, object> GetSnapshotState()
+    {
+      Dictionary<string, object> snapshotState = base.GetSnapshotState();
+
+      snapshotState["iDCustomToken"] = IDCustomToken.EncodeIDCustomToken();
+      snapshotState["amount"] = Amount;
+
+      return snapshotState;
+    }
+  }
+}
