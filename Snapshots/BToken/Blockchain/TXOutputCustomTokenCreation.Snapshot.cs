@@ -9,8 +9,7 @@ internal partial class BlockchainBToken : Blockchain
       Dictionary<string, object> snapshotState = base.GetSnapshotState();
 
       snapshotState["iDCustomToken"] = Issuance.IDCustomToken.EncodeIDCustomToken();
-      snapshotState["name"] = Issuance.GetName();
-      snapshotState["hashContract"] = Convert.ToHexString(Issuance.HashContract);
+      Issuance.AddSnapshotState(snapshotState);
 
       return snapshotState;
     }

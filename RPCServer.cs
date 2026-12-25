@@ -157,7 +157,8 @@ public partial class Node
               ReadBytesHex(parameters, "keyPublic"),
               ReadInt64(parameters, "fee"),
               ReadString(parameters, "name"),
-              ReadBytesHex(parameters, "hashContract")).ConfigureAwait(false);
+              ReadBytesHex(parameters, "hashContract"),
+              BlockchainBToken.Issuance.NAMES_FIELD.Select(n => ReadBytesTextOptional(parameters, n)).ToList()).ConfigureAwait(false);
             break;
 
           case "getNameCustomToken":
@@ -340,6 +341,21 @@ public partial class Node
       catch (FormatException)
       {
         throw new ProtocolException($"The parameter {property} is not hexadecimal.", property);
+      }
+    }
+
+    static byte[] ReadBytesTextOptional(JsonElement element, string property)
+    {
+      if (!element.TryGetProperty(property, out _))
+        return [];
+
+      try
+      {
+        return BlockchainBToken.Issuance.EncodingStrict.GetBytes(ReadString(element, property));
+      }
+      catch (InvalidOperationException)
+      {
+        throw new ProtocolException($"The parameter {property} is not a valid Unicode text.", property);
       }
     }
 
@@ -563,11 +579,11 @@ public partial class Node
       return await CreateTXBTokenUnsigned(keyPublic, fee, [tXOutputCustomTokenAcceptance]).ConfigureAwait(false);
     }
 
-    async Task<Dictionary<string, object>> CreateTXCustomTokenCreationUnsigned(byte[] keyPublic, long fee, string name, byte[] hashContract)
+    async Task<Dictionary<string, object>> CreateTXCustomTokenCreationUnsigned(byte[] keyPublic, long fee, string name, byte[] hashContract, List<byte[]> fields)
     {
       BlockchainBToken.TXOutputCustomTokenCreation tXOutputCustomTokenCreation = new()
       {
-        Issuance = new(Crypto.ComputeHash160(keyPublic), hashContract, name)
+        Issuance = new(Crypto.ComputeHash160(keyPublic), hashContract, name, fields)
       };
 
       tXOutputCustomTokenCreation.Serialize();
@@ -665,13 +681,15 @@ public partial class Node
         || account.CustomTokens.Issuance is not BlockchainBToken.Issuance issuance)
         return null;
 
-      return new Dictionary<string, object>
+      Dictionary<string, object> snapshot = new()
       {
-        ["name"] = issuance.GetName(),
         ["iDCustomToken"] = issuance.IDCustomToken.EncodeIDCustomToken(),
-        ["hashContract"] = Convert.ToHexString(issuance.HashContract),
         ["address"] = account.ID.BinaryToBase58Check()
       };
+
+      issuance.AddSnapshotState(snapshot);
+
+      return snapshot;
     }
 
     List<Dictionary<string, object>> AddNames(List<Dictionary<string, object>> snapshots)
@@ -679,10 +697,7 @@ public partial class Node
       foreach (Dictionary<string, object> snapshot in snapshots)
         if (snapshot.TryGetValue("iDCustomToken", out object iDCustomToken)
           && Node.NetworkBToken.BlockchainBToken.GetAccountByIDCustomToken(Crypto.DecodeIDCustomToken((string)iDCustomToken))?.CustomTokens.Issuance is BlockchainBToken.Issuance issuance)
-        {
-          snapshot["name"] = issuance.GetName();
-          snapshot["hashContract"] = Convert.ToHexString(issuance.HashContract);
-        }
+          issuance.AddSnapshotState(snapshot);
 
       return snapshots;
     }
@@ -742,12 +757,12 @@ public partial class Node
           customToken["isConfirmed"] = account.Nonce - accountConfirmed?.Nonce < 2
             && accountConfirmed.CustomTokens.GetSnapshotState().Any(c => c["iDCustomToken"].Equals(customToken["iDCustomToken"]));
 
-        return new Dictionary<string, object>
+        Dictionary<string, object> snapshot = new()
         {
           ["balance"] = account.Balance,
-          ["name"] = issuance?.GetName(),
+          ["name"] = null,
           ["iDCustomToken"] = issuance?.IDCustomToken.EncodeIDCustomToken(),
-          ["hashContract"] = issuance == null ? null : Convert.ToHexString(issuance.HashContract),
+          ["hashContract"] = null,
           ["circulation"] = issuance == null ? null : Node.NetworkBToken.BlockchainBToken.GetCirculation(issuance.IDCustomToken),
           ["isCustomTokenConfirmed"] = issuance == null ? null : accountConfirmed?.CustomTokens.Issuance != null,
           ["customTokens"] = customTokens,
@@ -761,6 +776,10 @@ public partial class Node
           ["heightSweepNext"] = heightSweepNext,
           ["rentSweepNext"] = rentSweepNext
         };
+
+        issuance?.AddSnapshotState(snapshot);
+
+        return snapshot;
       });
     }
 

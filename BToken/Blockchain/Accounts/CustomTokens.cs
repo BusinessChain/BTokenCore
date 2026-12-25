@@ -291,7 +291,7 @@ internal partial class BlockchainBToken : Blockchain
 
     internal int GetLength()
     {
-      return Entries.Count * LENGTH_ENTRY + Offers.Count * LENGTH_OFFER + (Issuance == null ? 0 : Issuance.LENGTH_ISSUANCE);
+      return Entries.Count * LENGTH_ENTRY + Offers.Count * LENGTH_OFFER + (Issuance == null ? 0 : Issuance.GetLength());
     }
 
     internal byte[] Serialize()
