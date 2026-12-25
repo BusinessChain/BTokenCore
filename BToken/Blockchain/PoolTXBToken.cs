@@ -107,7 +107,7 @@ internal partial class BlockchainBToken : Blockchain
           $"TX {tXBToken.Hash.ToHexString()} accepts, offers or creates custom tokens for {tXBToken.IDAccountSource.BinaryToBase58Check()}, " +
           $"whose segment {indexSegmentSource} has no room for them at the moment.");
 
-      VerifyAccountsOther(tXBToken);
+      VerifyAccountsOther(tXBToken, accountInPool.account);
 
       accountInPool.account.SpendTX(tXBToken, CustomTokensPrecedenceNone);
 
@@ -126,7 +126,7 @@ internal partial class BlockchainBToken : Blockchain
         throw new ProtocolException($"TX {tXBToken.Hash.ToHexString()} ranks too low for the full pool.");
     }
 
-    void VerifyAccountsOther(TXBToken tX)
+    void VerifyAccountsOther(TXBToken tX, Account accountSource)
     {
       if (tX.GetIssuanceCreated() is Issuance issuance
         && Accounts.LoadAccountNextByName(issuance.BytesName) is Account accountHolding)
@@ -138,6 +138,7 @@ internal partial class BlockchainBToken : Blockchain
           ?? throw new ProtocolException($"Account {tXOutputCustomToken.IDAccount.BinaryToBase58Check()} receiving custom tokens does not exist after the next sweep.");
 
         account.CustomTokens.VerifyReceive(tXOutputCustomToken);
+        account.CustomTokens.VerifyTransfer(tXOutputCustomToken, accountSource.CustomTokens);
       }
 
       foreach (TXOutputCustomTokenAcceptance tXOutput in tX.EnumerateAcceptancesOffer())
@@ -422,7 +423,7 @@ internal partial class BlockchainBToken : Blockchain
             !(tX.HeightAccountCreated == account.HeightAccountCreated && tX.Nonce < account.Nonce))
             try
             {
-              VerifyAccountsOther(tX);
+              VerifyAccountsOther(tX, account);
               account.SpendTX(tX, CustomTokensPrecedenceNone);
               continue;
             }

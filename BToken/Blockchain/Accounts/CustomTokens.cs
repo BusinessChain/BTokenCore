@@ -81,6 +81,9 @@ internal partial class BlockchainBToken : Blockchain
 
         if (index < 0 || Entries[index].Balance < amount)
           throw new ProtocolException($"TX {tX} moves more of custom token {iDCustomToken.EncodeIDCustomToken()} than the account holds.");
+
+        if (tX.GetOutputCustomToken() == null && Issuance.IsIDTransferOnlyToIssuer(iDCustomToken) && !IsIssuing(iDCustomToken))
+          throw new ProtocolException($"TX {tX} offers or swaps custom token {iDCustomToken.EncodeIDCustomToken()}, which only its issuer may offer or swap.");
       }
 
       foreach (TXOutputCustomTokenDeletion tXOutput in customTokensPrecedence.EnumerateDeletionsEffective(tX))
@@ -196,6 +199,12 @@ internal partial class BlockchainBToken : Blockchain
     {
       if (FindIndex(tXOutput.IDCustomToken) < 0)
         throw new ProtocolException($"Account {tXOutput.IDAccount.BinaryToBase58Check()} does not accept custom token {tXOutput.IDCustomToken.EncodeIDCustomToken()}.");
+    }
+
+    internal void VerifyTransfer(TXOutputCustomToken tXOutput, CustomTokens customTokensSource)
+    {
+      if (Issuance.IsIDTransferOnlyToIssuer(tXOutput.IDCustomToken) && !IsIssuing(tXOutput.IDCustomToken) && !customTokensSource.IsIssuing(tXOutput.IDCustomToken))
+        throw new ProtocolException($"Custom token {tXOutput.IDCustomToken.EncodeIDCustomToken()} is sent to {tXOutput.IDAccount.BinaryToBase58Check()}, but may only be transferred from or to its issuer.");
     }
 
     internal bool TryReceive(byte[] iDCustomToken, long amount)

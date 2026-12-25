@@ -158,6 +158,7 @@ public partial class Node
               ReadInt64(parameters, "fee"),
               ReadString(parameters, "name"),
               ReadBytesHex(parameters, "hashContract"),
+              parameters.TryGetProperty("isTransferOnlyToIssuer", out _) && ReadBool(parameters, "isTransferOnlyToIssuer"),
               BlockchainBToken.Issuance.NAMES_FIELD.Select(n => ReadBytesTextOptional(parameters, n)).ToList()).ConfigureAwait(false);
             break;
 
@@ -579,11 +580,11 @@ public partial class Node
       return await CreateTXBTokenUnsigned(keyPublic, fee, [tXOutputCustomTokenAcceptance]).ConfigureAwait(false);
     }
 
-    async Task<Dictionary<string, object>> CreateTXCustomTokenCreationUnsigned(byte[] keyPublic, long fee, string name, byte[] hashContract, List<byte[]> fields)
+    async Task<Dictionary<string, object>> CreateTXCustomTokenCreationUnsigned(byte[] keyPublic, long fee, string name, byte[] hashContract, bool isTransferOnlyToIssuer, List<byte[]> fields)
     {
       BlockchainBToken.TXOutputCustomTokenCreation tXOutputCustomTokenCreation = new()
       {
-        Issuance = new(Crypto.ComputeHash160(keyPublic), hashContract, name, fields)
+        Issuance = new(Crypto.ComputeHash160(keyPublic), hashContract, name, isTransferOnlyToIssuer, fields)
       };
 
       tXOutputCustomTokenCreation.Serialize();

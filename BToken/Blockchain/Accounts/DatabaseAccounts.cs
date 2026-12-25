@@ -410,6 +410,12 @@ internal partial class BlockchainBToken : Blockchain
             ?? throw new ProtocolException($"Account {tXOutputCustomToken.IDAccount.ToHexString()} receiving custom tokens not found in database.");
 
           accountReceiving.CustomTokens.VerifyReceive(tXOutputCustomToken);
+
+          if (isCheckedAcrossAccounts)
+            accountReceiving.CustomTokens.VerifyTransfer(
+              tXOutputCustomToken,
+              Segments[GetIndexSegment(tX.IDAccountSource)].LoadAccount(tX.IDAccountSource, height).CustomTokens);
+
           accountReceiving.CustomTokens.TryReceive(tXOutputCustomToken.IDCustomToken, tXOutputCustomToken.Amount);
           WriteAccount(accountReceiving, height);
         }

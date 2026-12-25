@@ -11,7 +11,7 @@ internal partial class BlockchainBToken : Blockchain
     const int LENGTH_MAX_NAME = 16;
     const int LENGTH_MAX_FIELDS = 500;
     const int COUNT_FIELDS = 4;
-    internal const int LENGTH_ISSUANCE = Crypto.LENGTH_HASH256 + LENGTH_MAX_NAME + COUNT_FIELDS * sizeof(ushort);
+    internal const int LENGTH_ISSUANCE = Crypto.LENGTH_HASH256 + LENGTH_MAX_NAME + 1 + COUNT_FIELDS * sizeof(ushort);
     internal const int LENGTH_ISSUANCE_MAX = LENGTH_ISSUANCE + LENGTH_MAX_FIELDS;
 
     internal static readonly string[] NAMES_FIELD = ["issuer", "deliverable", "size", "deliveryPeriod"];
@@ -25,6 +25,9 @@ internal partial class BlockchainBToken : Blockchain
     internal byte[] HashContract;
 
     [BsonField]
+    internal bool IsTransferOnlyToIssuer;
+
+    [BsonField]
     internal List<byte[]> Fields;
 
     [BsonField]
@@ -33,7 +36,7 @@ internal partial class BlockchainBToken : Blockchain
 
     internal Issuance() { }
 
-    internal Issuance(byte[] iDAccount, byte[] hashContract, string name, List<byte[]> fields)
+    internal Issuance(byte[] iDAccount, byte[] hashContract, string name, bool isTransferOnlyToIssuer, List<byte[]> fields)
     {
       if (hashContract.Length != Crypto.LENGTH_HASH256)
         throw new ProtocolException($"The hash of the contract must have {Crypto.LENGTH_HASH256} bytes.", "hashContract");
@@ -53,14 +56,26 @@ internal partial class BlockchainBToken : Blockchain
 
       BytesName = CreateBytesName(name);
       HashContract = hashContract;
+      IsTransferOnlyToIssuer = isTransferOnlyToIssuer;
       Fields = fields;
       IDCustomToken = Crypto.ComputeHash160([.. iDAccount, .. GetBytes()]);
+      IDCustomToken[^1] = (byte)(IDCustomToken[^1] & ~1 | (isTransferOnlyToIssuer ? 1 : 0));
+    }
+
+    internal static bool IsIDTransferOnlyToIssuer(byte[] iDCustomToken)
+    {
+      return (iDCustomToken[^1] & 1) == 1;
     }
 
     internal static Issuance Parse(byte[] iDAccount, byte[] buffer, ref int index)
     {
       byte[] hashContract = buffer.ReadBytes(ref index, Crypto.LENGTH_HASH256);
       string name = Encoding.Latin1.GetString(buffer.ReadBytes(ref index, LENGTH_MAX_NAME)).TrimEnd('\0');
+
+      byte byteTransferOnlyToIssuer = buffer.Read<byte>(ref index);
+
+      if (byteTransferOnlyToIssuer > 1)
+        throw new ProtocolException($"Byte {byteTransferOnlyToIssuer} after the name of custom token {name} is neither 0 nor 1.");
 
       List<byte[]> fields = new();
 
@@ -70,7 +85,7 @@ internal partial class BlockchainBToken : Blockchain
         fields.Add(buffer.ReadBytes(ref index, lengthField));
       }
 
-      return new Issuance(iDAccount, hashContract, name, fields);
+      return new Issuance(iDAccount, hashContract, name, byteTransferOnlyToIssuer == 1, fields);
     }
 
     internal static byte[] CreateBytesName(string name)
@@ -88,7 +103,7 @@ internal partial class BlockchainBToken : Blockchain
 
     internal byte[] GetBytes()
     {
-      return [.. HashContract, .. BytesName, .. Fields.SelectMany(f => (byte[])[.. BitConverter.GetBytes((ushort)f.Length), .. f])];
+      return [.. HashContract, .. BytesName, .. BitConverter.GetBytes(IsTransferOnlyToIssuer), .. Fields.SelectMany(f => (byte[])[.. BitConverter.GetBytes((ushort)f.Length), .. f])];
     }
 
     internal int GetLength()
