@@ -216,6 +216,10 @@ public partial class Node
             result = await GetBalanceAccount(ReadIDAccount(parameters, "address")).ConfigureAwait(false);
             break;
 
+          case "getAccountsExpired":
+            result = await GetAccountsExpired(ReadIDCustomToken(parameters)).ConfigureAwait(false);
+            break;
+
           case "setInbound":
             Node.NetworkBToken.SetInboundNextStart(
               ReadBool(parameters, "isEnabled"),
@@ -782,6 +786,23 @@ public partial class Node
 
         return snapshot;
       });
+    }
+
+    async Task<Dictionary<string, object>> GetAccountsExpired(byte[] iDCustomToken)
+    {
+      if (await Node.NetworkBToken.BlockchainBToken.RunLocked(() => Node.NetworkBToken.BlockchainBToken.GetAccountsExpired(iDCustomToken)) is not (var accountsExpired, int heightCompleteFrom))
+        return null;
+
+      return new Dictionary<string, object>
+      {
+        ["heightCompleteFrom"] = heightCompleteFrom,
+        ["accountsExpired"] = accountsExpired.Select(a => new Dictionary<string, object>
+        {
+          ["height"] = a.height,
+          ["address"] = a.iDAccount.BinaryToBase58Check(),
+          ["amount"] = a.amount
+        }).ToList()
+      };
     }
 
     internal async Task SubmitTXBTokenSigned(byte[] tXUnsigned, byte[] signature)

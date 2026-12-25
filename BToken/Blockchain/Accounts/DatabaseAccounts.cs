@@ -20,6 +20,9 @@ internal partial class BlockchainBToken : Blockchain
     const string PATH_IDS_CUSTOM_TOKEN_HELD = PATH_CUSTOM_TOKENS + CustomTokens.PATH_IDS_CUSTOM_TOKEN;
     const string PATH_IDS_CUSTOM_TOKEN_OFFERED = PATH_CUSTOM_TOKENS + CustomTokens.PATH_IDS_CUSTOM_TOKEN_OFFERED;
     const string PATH_IDS_ACCOUNT_OFFERED = PATH_CUSTOM_TOKENS + CustomTokens.PATH_IDS_ACCOUNT_OFFERED;
+    const string PATH_CUSTOM_TOKENS_UNDO = "$." + NAME_FIELD_ACCOUNT + "." + nameof(Account.CustomTokens) + ".";
+    const string PATH_IDS_HELD_UNDO = PATH_CUSTOM_TOKENS_UNDO + CustomTokens.PATH_IDS_CUSTOM_TOKEN;
+    const string PATH_IDS_OFFERED_UNDO = PATH_CUSTOM_TOKENS_UNDO + CustomTokens.PATH_IDS_CUSTOM_TOKEN_OFFERED;
     const string PATH_ISSUANCE = PATH_CUSTOM_TOKENS + nameof(CustomTokens.Issuance) + ".";
     const string PATH_NAME = PATH_ISSUANCE + nameof(Issuance.BytesName);
     const string PATH_ID_CUSTOM_TOKEN = PATH_ISSUANCE + nameof(Issuance.IDCustomToken);
@@ -75,6 +78,8 @@ internal partial class BlockchainBToken : Blockchain
       AccountsStored.EnsureIndex(nameof(PATH_IDS_ACCOUNT_OFFERED), PATH_IDS_ACCOUNT_OFFERED);
       UndoStored.EnsureIndex(NAME_FIELD_HEIGHT);
       UndoStored.EnsureIndex(PATH_ID_ACCOUNT_UNDO);
+      UndoStored.EnsureIndex(nameof(PATH_IDS_HELD_UNDO), PATH_IDS_HELD_UNDO);
+      UndoStored.EnsureIndex(nameof(PATH_IDS_OFFERED_UNDO), PATH_IDS_OFFERED_UNDO);
 
       Segments = new Segment[COUNT_SEGMENTS];
 
@@ -285,6 +290,24 @@ internal partial class BlockchainBToken : Blockchain
         .Where(a => LoadAccountSwept(a.ID) != null)
         .SelectMany(a => a.CustomTokens.EnumerateOffers(iDAccount).Select(o => (a.ID, o.iDCustomToken, o.amount)))
         .ToList();
+    }
+
+    internal (List<(int height, byte[] iDAccount, long amount)> accountsExpired, int heightCompleteFrom) LoadAccountsExpired(byte[] iDCustomToken)
+    {
+      List<(int height, byte[] iDAccount, long amount)> accountsExpired = UndoStored.Find(Query.Any().EQ(PATH_IDS_HELD_UNDO, iDCustomToken))
+        .Concat(UndoStored.Find(Query.Any().EQ(PATH_IDS_OFFERED_UNDO, iDCustomToken)))
+        .Where(d => d[NAME_FIELD_IS_SWEEP].AsBoolean)
+        .DistinctBy(d => d[NAME_FIELD_ID])
+        .Select(d => (height: d[NAME_FIELD_HEIGHT].AsInt32, account: LiteDatabase.Mapper.ToObject<Account>(d[NAME_FIELD_ACCOUNT].AsDocument)))
+        .Where(e => !e.account.CustomTokens.IsIssuing(iDCustomToken))
+        .Select(e => (e.height, e.account.ID, amount: e.account.CustomTokens.GetAmountHeldAndOffered(iDCustomToken)))
+        .Where(e => e.amount > 0)
+        .OrderBy(e => e.height)
+        .ToList();
+
+      int heightUndoOldest = UndoStored.Query().OrderBy(NAME_FIELD_HEIGHT).FirstOrDefault()?[NAME_FIELD_HEIGHT].AsInt32 ?? 0;
+
+      return (accountsExpired, Math.Max(heightUndoOldest, GetHeightInstalled() + 1));
     }
 
     internal int GetIndexSegmentSweepNext()

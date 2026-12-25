@@ -170,6 +170,14 @@ internal partial class BlockchainBToken : Blockchain
     return Accounts.LoadOffersReceived(iDAccount);
   }
 
+  internal (List<(int height, byte[] iDAccount, long amount)> accountsExpired, int heightCompleteFrom)? GetAccountsExpired(byte[] iDCustomToken)
+  {
+    if (!Synchronizer.IsAccountsAtTip())
+      return null;
+
+    return Accounts.LoadAccountsExpired(iDCustomToken);
+  }
+
   internal List<Deletion> GetDeletions(byte[] iDAccount)
   {
     if (!Synchronizer.IsAccountsAtTip())

@@ -40,8 +40,7 @@ internal partial class BlockchainBToken : Blockchain
       if (Balance < valueSpent)
         throw new ProtocolException($"Staged account {this} referenced by TX {tX} does not have enough fund.");
 
-      if (CustomTokens.VerifyTX(tX, customTokensPrecedence) > 0 && Balance == valueSpent)
-        throw new ProtocolException($"TX {tX} spends the last BToken of staged account {this}, which still accepts, issues or offers custom tokens.");
+      CustomTokens.VerifyTX(tX, customTokensPrecedence);
 
       Nonce += 1;
       Balance -= valueSpent;
