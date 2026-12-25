@@ -102,6 +102,7 @@ public partial class Node
               ReadInt64(parameters, "value"),
               ReadInt64(parameters, "amountBitcoin"),
               ReadInt32(parameters, "countBlocksReservationExpires"),
+              parameters.TryGetProperty("countBlocksRefund", out _) ? ReadInt32(parameters, "countBlocksRefund") : BlockchainBToken.TXOutputAtomicSwap.COUNT_BLOCKS_REFUND_MAX,
               parameters.TryGetProperty("iDCustomToken", out _) ? ReadIDCustomToken(parameters) : null).ConfigureAwait(false);
             break;
 
@@ -492,13 +493,14 @@ public partial class Node
           : null);
     }
 
-    async Task<Dictionary<string, object>> CreateTXAtomicSwapUnsigned(byte[] keyPublic, long fee, long value, long amountBitcoin, int countBlocksReservationExpires, byte[] iDCustomToken)
+    async Task<Dictionary<string, object>> CreateTXAtomicSwapUnsigned(byte[] keyPublic, long fee, long value, long amountBitcoin, int countBlocksReservationExpires, int countBlocksRefund, byte[] iDCustomToken)
     {
       BlockchainBToken.TXOutputAtomicSwap tXOutputAtomicSwap = new()
       {
         Value = iDCustomToken == null ? value : 0,
         AmountBitcoin = amountBitcoin,
         CountBlocksReservationExpires = countBlocksReservationExpires,
+        CountBlocksRefund = countBlocksRefund,
         IDCustomToken = iDCustomToken,
         Amount = iDCustomToken == null ? 0 : value
       };

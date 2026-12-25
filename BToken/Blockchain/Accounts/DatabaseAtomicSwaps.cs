@@ -24,6 +24,7 @@ internal partial class BlockchainBToken : Blockchain
     {
       AtomicSwaps = liteDatabase.GetCollection<AtomicSwap>(NAME_COLLECTION);
       AtomicSwaps.EnsureIndex(nameof(AtomicSwap.HeightCreated));
+      AtomicSwaps.EnsureIndex(nameof(AtomicSwap.HeightRefund));
     }
 
     internal void Insert(TXOutputAtomicSwap tXOutputAtomicSwap, byte[] iDAccountRefund, int height)
@@ -36,6 +37,7 @@ internal partial class BlockchainBToken : Blockchain
         IDAccountRefund = iDAccountRefund,
         CountBlocksReservationExpires = tXOutputAtomicSwap.CountBlocksReservationExpires,
         HeightCreated = height,
+        HeightRefund = height + tXOutputAtomicSwap.CountBlocksRefund,
         IDCustomToken = tXOutputAtomicSwap.IDCustomToken
       });
     }
@@ -85,7 +87,7 @@ internal partial class BlockchainBToken : Blockchain
     static bool IsFinished(AtomicSwap atomicSwap, Reservation reservation, int height, int heightBitcoinFirst)
     {
       return reservation.HeightBitcoinPayment < heightBitcoinFirst
-        || atomicSwap.HeightCreated + TXOutputAtomicSwap.COUNT_BLOCKS_REFUND < height && reservation.HeightBitcoinDeadline < heightBitcoinFirst
+        || atomicSwap.HeightRefund < height && reservation.HeightBitcoinDeadline < heightBitcoinFirst
         || atomicSwap.HeightDeleted > 0 && atomicSwap.HeightDeleted < height;
     }
 
@@ -106,14 +108,12 @@ internal partial class BlockchainBToken : Blockchain
     {
       (SortedDictionary<byte[], Reservation> reservations, int heightBitcoinFirst, int heightBitcoinLast) = WalkSettlements(height, TXOutputAtomicSwap.COUNT_BLOCKS_OPEN_MAX, GetHeadersBitcoinCovered);
 
-      int heightCreatedRefund = height - TXOutputAtomicSwap.COUNT_BLOCKS_REFUND;
-
-      IEnumerable<AtomicSwap> atomicSwapsUnreserved = AtomicSwaps.Find(Query.EQ(nameof(AtomicSwap.HeightCreated), heightCreatedRefund))
+      IEnumerable<AtomicSwap> atomicSwapsUnreserved = AtomicSwaps.Find(Query.EQ(nameof(AtomicSwap.HeightRefund), height))
         .Where(s => !reservations.TryGetValue(s.ID, out Reservation reservation)
           || reservation.HeightBitcoinPayment == null && reservation.HeightBitcoinDeadline <= heightBitcoinLast);
 
       IEnumerable<AtomicSwap> atomicSwapsUnpaid = reservations.Values
-        .Where(r => r.AtomicSwap.HeightCreated < heightCreatedRefund
+        .Where(r => r.AtomicSwap.HeightRefund < height
           && r.HeightBitcoinPayment == null
           && r.HeightBitcoinDeadline >= heightBitcoinFirst
           && r.HeightBitcoinDeadline <= heightBitcoinLast)
@@ -207,7 +207,7 @@ internal partial class BlockchainBToken : Blockchain
             if (AtomicSwaps.FindById(settlement.IDAtomicSwap) is AtomicSwap atomicSwap
               && atomicSwap.HeightCreated >= height - countBlocksWalk
               && atomicSwap.HeightCreated < heightWalk
-              && heightWalk < atomicSwap.HeightCreated + TXOutputAtomicSwap.COUNT_BLOCKS_REFUND
+              && heightWalk < atomicSwap.HeightRefund
               && (!reservations.TryGetValue(atomicSwap.ID, out Reservation reservation)
                 || reservation.HeightBitcoinPayment == null && reservation.HeightBitcoinDeadline <= headerBitcoin.Height))
               reservations[atomicSwap.ID] = new(atomicSwap, settlement.IDAccountReceive, headerBitcoin.Height + atomicSwap.CountBlocksReservationExpires, null);

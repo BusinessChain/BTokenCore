@@ -4,15 +4,17 @@ internal partial class BlockchainBToken : Blockchain
 {
   internal partial class TXOutputAtomicSwap : TXOutput
   {
-    internal const int COUNT_BLOCKS_REFUND = 6;
+    internal const int COUNT_BLOCKS_REFUND_MIN = 3;
+
+    internal const int COUNT_BLOCKS_REFUND_MAX = 144;
 
     internal const int COUNT_BLOCKS_RESERVATION_EXPIRES_MAX = 24;
 
-    internal const int COUNT_BLOCKS_OPEN_MAX = COUNT_BLOCKS_REFUND + COUNT_BLOCKS_RESERVATION_EXPIRES_MAX - 1;
+    internal const int COUNT_BLOCKS_OPEN_MAX = COUNT_BLOCKS_REFUND_MAX + COUNT_BLOCKS_RESERVATION_EXPIRES_MAX - 1;
 
     internal const int COUNT_BLOCKS_LISTED_FINISHED = 6;
 
-    internal const int LENGTH_SCRIPT_ATOMIC_SWAP = 5 + sizeof(long) + sizeof(int);
+    internal const int LENGTH_SCRIPT_ATOMIC_SWAP = 5 + sizeof(long) + 2 * sizeof(int);
 
     internal static readonly byte[] PREFIX_ATOMIC_SWAP =
       [0x6A, LENGTH_SCRIPT_ATOMIC_SWAP - 2, (byte)'S', (byte)'W', (byte)'P'];
@@ -24,6 +26,7 @@ internal partial class BlockchainBToken : Blockchain
 
     internal long AmountBitcoin;
     internal int CountBlocksReservationExpires;
+    internal int CountBlocksRefund;
     internal byte[] IDCustomToken;
     internal long Amount;
 
@@ -40,6 +43,7 @@ internal partial class BlockchainBToken : Blockchain
 
       AmountBitcoin = buffer.Read<long>(ref startIndex);
       CountBlocksReservationExpires = buffer.Read<int>(ref startIndex);
+      CountBlocksRefund = buffer.Read<int>(ref startIndex);
 
       if (!isCustomToken)
         return;
@@ -53,7 +57,8 @@ internal partial class BlockchainBToken : Blockchain
       Script = [
         .. IDCustomToken == null ? PREFIX_ATOMIC_SWAP : PREFIX_ATOMIC_SWAP_CUSTOM_TOKEN,
         .. BitConverter.GetBytes(AmountBitcoin),
-        .. BitConverter.GetBytes(CountBlocksReservationExpires)];
+        .. BitConverter.GetBytes(CountBlocksReservationExpires),
+        .. BitConverter.GetBytes(CountBlocksRefund)];
 
       if (IDCustomToken != null)
         Script = [.. Script, .. IDCustomToken, .. BitConverter.GetBytes(Amount)];

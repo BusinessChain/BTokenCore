@@ -15,7 +15,6 @@ internal partial class BlockchainBToken : Blockchain
       return atomicSwaps.Select(s =>
       {
         bool isDeleted = s.atomicSwap.HeightDeleted > 0;
-        int heightCreditRefund = s.atomicSwap.HeightCreated + TXOutputAtomicSwap.COUNT_BLOCKS_REFUND;
 
         Dictionary<string, object> atomicSwap = new()
         {
@@ -25,7 +24,7 @@ internal partial class BlockchainBToken : Blockchain
           ["address"] = s.atomicSwap.IDAccountRefund.BinaryToBase58Check(),
           ["countBlocksReservationExpires"] = s.atomicSwap.CountBlocksReservationExpires,
           ["heightCreated"] = s.atomicSwap.HeightCreated,
-          ["isOpen"] = !isDeleted && s.reservation == null && s.payment == null && heightTip + 2 < heightCreditRefund,
+          ["isOpen"] = !isDeleted && s.reservation == null && s.payment == null && heightTip + 2 < s.atomicSwap.HeightRefund,
           ["isPaid"] = s.payment != null,
           ["isReleased"] = !isDeleted && s.isFinished && s.payment != null,
           ["isRefunded"] = !isDeleted && s.isFinished && s.payment == null,
@@ -36,7 +35,7 @@ internal partial class BlockchainBToken : Blockchain
           atomicSwap["iDCustomToken"] = s.atomicSwap.IDCustomToken.EncodeIDCustomToken();
 
         if (s.payment == null && !s.isFinished)
-          atomicSwap["heightRefund"] = Math.Max(heightCreditRefund - 1, heightTip + (s.reservation?.heightBitcoinDeadline - heightBitcoinTip ?? 1));
+          atomicSwap["heightRefund"] = Math.Max(s.atomicSwap.HeightRefund - 1, heightTip + (s.reservation?.heightBitcoinDeadline - heightBitcoinTip ?? 1));
 
         if (s.reservation is (byte[] iDAccountReceive, int heightBitcoinDeadline))
         {
