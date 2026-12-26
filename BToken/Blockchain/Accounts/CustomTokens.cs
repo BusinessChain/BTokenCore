@@ -207,6 +207,16 @@ internal partial class BlockchainBToken : Blockchain
       return true;
     }
 
+    internal bool TryReceiveCredit(byte[] iDCustomToken, long amount, bool isRelease)
+    {
+      if (!isRelease)
+        return TryReceive(iDCustomToken, amount);
+
+      AcceptAndReceive(iDCustomToken, amount);
+
+      return true;
+    }
+
     void AcceptAndReceive(byte[] iDCustomToken, long amount)
     {
       int index = FindIndex(iDCustomToken);
