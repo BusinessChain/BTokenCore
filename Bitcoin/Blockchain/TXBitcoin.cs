@@ -7,6 +7,8 @@ internal partial class BlockchainBitcoin : Blockchain
 {
   internal partial class TXBitcoin : TX
   {
+    const byte SIGHASH_ALL = 0x01;
+
     internal List<TXInputBitcoin> Inputs = new();
 
 
@@ -27,6 +29,7 @@ internal partial class BlockchainBitcoin : Blockchain
       for (int i = 0; i < countInputs; i++)
         Inputs.Add(new TXInputBitcoin(buffer, ref index));
 
+      int indexTXOutputs = index;
       int countTXOutputs = VarInt.GetInt(buffer, ref index);
 
       for (int i = 0; i < countTXOutputs; i++)
@@ -36,6 +39,14 @@ internal partial class BlockchainBitcoin : Blockchain
 
       LockTime = buffer.Read<int>(ref index);
 
+      List<TXOutputSettlement> reservations = TXOutputs.OfType<TXOutputSettlement>().Where(s => !s.IsPayment).ToList();
+
+      if (reservations.Count > 0)
+      {
+        byte[] iDAccountSigner = GetIDAccountSigner(buffer, buffer[indexTxStart..(indexTxStart + 4)], buffer[indexTXOutputs..index]);
+        reservations.ForEach(r => r.IDAccountReceive = iDAccountSigner);
+      }
+
       IndexBuffer = indexTxStart;
       CountBytes = index - indexTxStart;
 
@@ -44,9 +55,8 @@ internal partial class BlockchainBitcoin : Blockchain
 
     protected override TXOutput ParseScript(byte[] buffer, int indexScript, int lengthScript)
     {
-      if (lengthScript == TXOutputSettlement.LENGTH_SCRIPT_SETTLEMENT &&
-        (TXOutputSettlement.PREFIX_RESERVATION.IsAllBytesEqual(buffer, indexScript) ||
-        TXOutputSettlement.PREFIX_PAYMENT.IsAllBytesEqual(buffer, indexScript)))
+      if (lengthScript == TXOutputSettlement.LENGTH_SCRIPT_RESERVATION && TXOutputSettlement.PREFIX_RESERVATION.IsAllBytesEqual(buffer, indexScript) ||
+        lengthScript == TXOutputSettlement.LENGTH_SCRIPT_PAYMENT && TXOutputSettlement.PREFIX_PAYMENT.IsAllBytesEqual(buffer, indexScript))
         return new TXOutputSettlement(buffer, ref indexScript);
 
       return base.ParseScript(buffer, indexScript, lengthScript);
@@ -58,76 +68,86 @@ internal partial class BlockchainBitcoin : Blockchain
       return Inputs.Any(i => ((TXBitcoin)tX).Inputs.Any(j => j.IndexOutput == i.IndexOutput && j.TXIDOutput.IsAllBytesEqual(i.TXIDOutput)));
     }
 
+    byte[] GetIDAccountSigner(byte[] buffer, byte[] version, byte[] outputsAndLockTime)
+    {
+      byte[] script = buffer[Inputs[0].IndexScript..(Inputs[0].IndexScript + Inputs[0].LengthScript)];
+      int indexKeyPublic = script.Length - Crypto.LENGTH_KEY_PUBLIC_COMPRESSED;
+
+      if (indexKeyPublic < 3
+        || script[0] != indexKeyPublic - 2
+        || script[indexKeyPublic - 2] != SIGHASH_ALL
+        || script[indexKeyPublic - 1] != Crypto.LENGTH_KEY_PUBLIC_COMPRESSED)
+        return null;
+
+      byte[] keyPublic = script[indexKeyPublic..];
+      byte[] iDAccount = Crypto.ComputeHash160(keyPublic);
+      byte[] message = CreateMessageSignature(version, 0, iDAccount, outputsAndLockTime);
+
+      try
+      {
+        return Crypto.VerifySignature(message, 0, message.Length, keyPublic, script[1..(indexKeyPublic - 2)]) ? iDAccount : null;
+      }
+      catch (Exception)
+      {
+        return null;
+      }
+    }
+
     internal void Serialize(Wallet wallet, List<byte[]> iDsAccountInput)
     {
-      List<byte> tXRaw = new();
+      byte[] version = [0x01, 0x00, 0x00, 0x00];
 
-      tXRaw.AddRange([0x01, 0x00, 0x00, 0x00]); // version
+      List<byte> outputsAndLockTime = new();
+      SerializeTXOutputs(outputsAndLockTime);
+      outputsAndLockTime.AddRange(BitConverter.GetBytes(LockTime));
 
-      tXRaw.Add((byte)Inputs.Count);
+      List<byte[]> scriptsInput = SignTX(version, outputsAndLockTime.ToArray(), wallet, iDsAccountInput);
 
-      foreach (TXInputBitcoin input in Inputs)
-      {
-        tXRaw.AddRange(input.TXIDOutput);
-        tXRaw.AddRange(BitConverter.GetBytes(input.IndexOutput));
-        tXRaw.Add(0x00); // length empty script
-        tXRaw.AddRange(BitConverter.GetBytes(input.Sequence));
-      }
-
-      SerializeTXOutputs(tXRaw);
-
-      tXRaw.AddRange(BitConverter.GetBytes(LockTime));
-      tXRaw.AddRange([0x01, 0x00, 0x00, 0x00]); // sighash
-
-      SignTX(tXRaw, wallet, iDsAccountInput);
-
-      TXRaw = tXRaw.ToArray();
+      TXRaw = SerializeTXRaw(version, i => scriptsInput[i], outputsAndLockTime.ToArray());
 
       Hash = Crypto.ComputeHash256(TXRaw);
     }
 
-    void SignTX(List<byte> tXRaw, Wallet wallet, List<byte[]> iDsAccountInput)
+    byte[] SerializeTXRaw(byte[] version, Func<int, byte[]> getScriptInput, byte[] outputsAndLockTime)
     {
-      List<List<byte>> signaturesPerInput = new();
-      int indexFirstInput = 5;
+      List<byte> tXRaw = [.. version, .. VarInt.GetBytes(Inputs.Count)];
 
       for (int i = 0; i < Inputs.Count; i++)
       {
-        byte[] publicScript = TXOutputP2PKH.PREFIX_P2PKH.Concat(iDsAccountInput[i]).Concat(TXOutputP2PKH.POSTFIX_P2PKH).ToArray();
-        byte[] keyPublic = wallet.GetKeyPublic(iDsAccountInput[i]);
+        byte[] scriptInput = getScriptInput(i);
 
-        List<byte> tXRawSign = tXRaw.ToList();
-        int indexRawSign = indexFirstInput + 36 * (i + 1) + 5 * i;
-
-        tXRawSign[indexRawSign++] = (byte)publicScript.Length;
-        tXRawSign.InsertRange(indexRawSign, publicScript);
-
-        byte[] message = SHA256.HashData(tXRawSign.ToArray());
-
-        byte[] signature = wallet.GetSignature(iDsAccountInput[i], message);
-
-        List<byte> scriptSig = new();
-
-        scriptSig.Add((byte)(signature.Length + 1));
-        scriptSig.AddRange(signature);
-        scriptSig.Add(0x01);
-
-        scriptSig.Add((byte)keyPublic.Length);
-        scriptSig.AddRange(keyPublic);
-
-        signaturesPerInput.Add(scriptSig);
+        tXRaw.AddRange(Inputs[i].TXIDOutput);
+        tXRaw.AddRange(BitConverter.GetBytes(Inputs[i].IndexOutput));
+        tXRaw.AddRange(VarInt.GetBytes(scriptInput.Length));
+        tXRaw.AddRange(scriptInput);
+        tXRaw.AddRange(BitConverter.GetBytes(Inputs[i].Sequence));
       }
 
-      for (int i = Inputs.Count - 1; i >= 0; i -= 1)
+      tXRaw.AddRange(outputsAndLockTime);
+
+      return tXRaw.ToArray();
+    }
+
+    byte[] CreateMessageSignature(byte[] version, int indexInput, byte[] iDAccount, byte[] outputsAndLockTime)
+    {
+      byte[] scriptPublic = [.. TXOutputP2PKH.PREFIX_P2PKH, .. iDAccount, .. TXOutputP2PKH.POSTFIX_P2PKH];
+
+      return SHA256.HashData([.. SerializeTXRaw(version, i => i == indexInput ? scriptPublic : [], outputsAndLockTime), SIGHASH_ALL, 0x00, 0x00, 0x00]);
+    }
+
+    List<byte[]> SignTX(byte[] version, byte[] outputsAndLockTime, Wallet wallet, List<byte[]> iDsAccountInput)
+    {
+      List<byte[]> scriptsInput = new();
+
+      for (int i = 0; i < Inputs.Count; i++)
       {
-        int indexSig = indexFirstInput + 36 * (i + 1) + 5 * i;
+        byte[] keyPublic = wallet.GetKeyPublic(iDsAccountInput[i]);
+        byte[] signature = wallet.GetSignature(iDsAccountInput[i], CreateMessageSignature(version, i, iDsAccountInput[i], outputsAndLockTime));
 
-        tXRaw[indexSig++] = (byte)signaturesPerInput[i].Count;
-
-        tXRaw.InsertRange(indexSig, signaturesPerInput[i]);
+        scriptsInput.Add([(byte)(signature.Length + 1), .. signature, SIGHASH_ALL, (byte)keyPublic.Length, .. keyPublic]);
       }
 
-      tXRaw.RemoveRange(tXRaw.Count - 4, 4);
+      return scriptsInput;
     }
   }
 }

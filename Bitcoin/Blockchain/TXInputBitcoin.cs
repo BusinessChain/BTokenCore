@@ -7,6 +7,8 @@ internal partial class BlockchainBitcoin : Blockchain
     internal byte[] TXIDOutput;
     internal int IndexOutput;
     internal int Sequence;
+    internal int IndexScript;
+    internal int LengthScript;
 
 
     internal TXInputBitcoin()
@@ -18,8 +20,9 @@ internal partial class BlockchainBitcoin : Blockchain
 
       IndexOutput = buffer.Read<int>(ref index);
 
-      int lengthScript = VarInt.GetInt(buffer, ref index);
-      index += lengthScript;
+      LengthScript = VarInt.GetInt(buffer, ref index);
+      IndexScript = index;
+      index += LengthScript;
 
       Sequence = buffer.Read<int>(ref index);
     }

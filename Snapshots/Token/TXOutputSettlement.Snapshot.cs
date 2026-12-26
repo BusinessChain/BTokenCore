@@ -9,7 +9,9 @@ public partial class TXOutputSettlement : TXOutput
 
     snapshotState["isPayment"] = IsPayment;
     snapshotState["iDAtomicSwap"] = IDAtomicSwap.ToHexString();
-    snapshotState["addressReceive"] = IDAccountReceive.BinaryToBase58Check();
+
+    if (IDAccountReceive != null)
+      snapshotState["addressReceive"] = IDAccountReceive.BinaryToBase58Check();
 
     if (IsPayment)
       snapshotState["outputsPaid"] = OutputsPaid.Select(o => o.GetSnapshotState()).ToList();

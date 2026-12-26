@@ -76,7 +76,10 @@ internal partial class BlockchainBitcoin
       List<WalletBitcoin.TXOutputOwned> outputsSpent = [];
       long valueSpent = 0;
 
-      foreach (WalletBitcoin.TXOutputOwned output in Wallet.LoadOutputsFree().OrderByDescending(o => o.Value).Take(COUNT_INPUTS_MAX))
+      foreach (WalletBitcoin.TXOutputOwned output in Wallet.LoadOutputsFree()
+        .Where(o => isPayment || o.IDAccount.IsAllBytesEqual(iDAccountReceive))
+        .OrderByDescending(o => o.Value)
+        .Take(COUNT_INPUTS_MAX))
       {
         outputsSpent.Add(output);
         valueSpent += output.Value;
@@ -86,7 +89,7 @@ internal partial class BlockchainBitcoin
       }
 
       if (outputsSpent.Count == 0 || valueSpent < amountPaid + feeMax)
-        throw new ProtocolException($"The free funds of {valueSpent} satoshis do not cover the amount {amountPaid} plus the fee {feeMax}.", nameParameterFee);
+        throw new ProtocolException($"The free funds of {valueSpent} satoshis{(isPayment ? "" : $" on the address {iDAccountReceive.BinaryToBase58Check()}")} do not cover the amount {amountPaid} plus the fee {feeMax}.", nameParameterFee);
 
       TXOutputSettlement tXOutputSettlement = new()
       {
@@ -136,7 +139,7 @@ internal partial class BlockchainBitcoin
       long valueChange = outputsSpent.Sum(o => o.Value) - tXSettlement.GetValueOutputs() - fee;
 
       if (valueChange >= VALUE_DUST_P2PKH)
-        tXSettlement.TXOutputs.Add(new TXOutputP2PKH(valueChange, Wallet.Hash160KeyPublicReceiving));
+        tXSettlement.TXOutputs.Add(new TXOutputP2PKH(valueChange, outputsSpent[0].IDAccount));
 
       Wallet.SerializeTX(tXSettlement, outputsSpent);
 
@@ -148,7 +151,7 @@ internal partial class BlockchainBitcoin
       return LENGTH_TX_OVERHEAD
         + countInputs * LENGTH_P2PKH_INPUT
         + LENGTH_OUTPUT_OVERHEAD
-        + TXOutputSettlement.LENGTH_SCRIPT_SETTLEMENT
+        + TXOutputSettlement.LENGTH_SCRIPT_PAYMENT
         + 2 * LENGTH_P2PKH_OUTPUT;
     }
 

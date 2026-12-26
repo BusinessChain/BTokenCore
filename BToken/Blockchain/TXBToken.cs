@@ -4,9 +4,7 @@ internal partial class BlockchainBToken : Blockchain
 {
   internal partial class TXBToken : TX
   {
-    const int LENGTH_PUBKEYCOMPRESSED = 33;
-
-    internal const int LENGTH_TX_COINBASE = LENGTH_PUBKEYCOMPRESSED
+    internal const int LENGTH_TX_COINBASE = Crypto.LENGTH_KEY_PUBLIC_COMPRESSED
       + sizeof(int) + sizeof(int) + sizeof(long)
       + 1 + sizeof(long) + 1 + TXOutputP2PKH.LENGTH_SCRIPT_P2PKH
       + sizeof(int);
@@ -14,7 +12,7 @@ internal partial class BlockchainBToken : Blockchain
     /// <summary>
     /// The PublicKey specifies from which account the funds are sourced.
     /// </summary>
-    internal byte[] KeyPublic = new byte[LENGTH_PUBKEYCOMPRESSED];
+    internal byte[] KeyPublic = new byte[Crypto.LENGTH_KEY_PUBLIC_COMPRESSED];
 
     /// <summary>
     /// IDAccountSource is derived from the PublicKey and is used to address the account in the database.
@@ -41,7 +39,7 @@ internal partial class BlockchainBToken : Blockchain
     {
       int indexTxStart = index;
 
-      KeyPublic = buffer.ReadBytes(ref index, LENGTH_PUBKEYCOMPRESSED);
+      KeyPublic = buffer.ReadBytes(ref index, Crypto.LENGTH_KEY_PUBLIC_COMPRESSED);
 
       IDAccountSource = Crypto.ComputeHash160(KeyPublic);
 

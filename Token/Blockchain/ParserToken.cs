@@ -103,7 +103,10 @@ internal abstract partial class Blockchain
         bytes.AddRange(settlement.Script);
 
         if (!settlement.IsPayment)
+        {
+          bytes.AddRange(settlement.IDAccountReceive);
           continue;
+        }
 
         bytes.AddRange(VarInt.GetBytes(settlement.OutputsPaid.Count));
 
@@ -136,6 +139,8 @@ internal abstract partial class Blockchain
             settlement.OutputsPaid.Add(new(value, buffer.ReadBytes(ref index, Crypto.LENGTH_HASH160)));
           }
         }
+        else
+          settlement.IDAccountReceive = buffer.ReadBytes(ref index, Crypto.LENGTH_HASH160);
 
         settlements.Add(settlement);
       }
@@ -161,6 +166,8 @@ internal abstract partial class Blockchain
             isPaymentFound = true;
             settlement.OutputsPaid = tX.TXOutputs.OfType<TXOutputP2PKH>().ToList();
           }
+          else if (settlement.IDAccountReceive == null)
+            continue;
 
           settlements.Add(settlement);
         }

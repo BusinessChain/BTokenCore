@@ -127,15 +127,15 @@ internal partial class BlockchainBitcoin
         anchorReplaced.Fee + FEE_PER_BYTE_INCREMENTAL_RELAY * lengthAnchor);
     }
 
-    void AddOutputsChange(TXBitcoin tXAnchor, long valueSpent, long valueChangeMin, int countOutputsSmall, long valueOutputSmall, Func<int, long> getFee)
+    void AddOutputsChange(TXBitcoin tXAnchor, List<WalletBitcoin.TXOutputOwned> outputsSpent, long valueChangeMin, int countOutputsSmall, long valueOutputSmall, Func<int, long> getFee)
     {
       for (int i = 0; i < countOutputsSmall; i++)
-        tXAnchor.TXOutputs.Add(new TXOutputP2PKH(valueOutputSmall, Wallet.Hash160KeyPublicReceiving));
+        tXAnchor.TXOutputs.Add(new TXOutputP2PKH(valueOutputSmall, outputsSpent[0].IDAccount));
 
-      long valueChange = valueSpent - countOutputsSmall * valueOutputSmall - getFee(countOutputsSmall + 1);
+      long valueChange = outputsSpent.Sum(o => o.Value) - countOutputsSmall * valueOutputSmall - getFee(countOutputsSmall + 1);
 
       if (valueChange >= valueChangeMin)
-        tXAnchor.TXOutputs.Add(new TXOutputP2PKH(valueChange, Wallet.Hash160KeyPublicReceiving));
+        tXAnchor.TXOutputs.Add(new TXOutputP2PKH(valueChange, outputsSpent[0].IDAccount));
     }
 
     internal override long GetCostAnchor(long feeAnchor)
@@ -210,7 +210,7 @@ internal partial class BlockchainBitcoin
 
       AddOutputsChange(
         tXAnchor,
-        valueSpent,
+        outputsSpent,
         valueChangeMin,
         countOutputsSmall,
         valueOutputSmall,

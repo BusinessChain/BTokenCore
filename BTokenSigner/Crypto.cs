@@ -15,6 +15,7 @@ public static class Crypto
 {
   public const int LENGTH_HASH256 = 32;
   public const int LENGTH_HASH160 = 20;
+  public const int LENGTH_KEY_PUBLIC_COMPRESSED = 33;
   const byte BYTE_LEADING_ADDRESS = 0x00;
   const byte BYTE_LEADING_ID_CUSTOM_TOKEN = 0x41;
 
