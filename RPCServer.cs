@@ -176,8 +176,8 @@ public partial class Node
 
           case "getNameCustomToken":
             result = IsFirstParameterGiven(parameters, "name", "iDCustomToken")
-              ? await GetNameCustomToken(b => b.GetAccountByName(ReadString(parameters, "name"))).ConfigureAwait(false)
-              : await GetNameCustomToken(b => b.GetAccountByIDCustomToken(ReadIDCustomToken(parameters))).ConfigureAwait(false);
+              ? await GetNameCustomToken(b => b.GetIssuanceByName(ReadString(parameters, "name"))).ConfigureAwait(false)
+              : await GetNameCustomToken(b => b.GetIssuanceByIDCustomToken(ReadIDCustomToken(parameters))).ConfigureAwait(false);
             break;
 
           case "submitTXBTokenSigned":
@@ -719,16 +719,15 @@ public partial class Node
       });
     }
 
-    async Task<Dictionary<string, object>> GetNameCustomToken(Func<BlockchainBToken, BlockchainBToken.Account> getAccount)
+    async Task<Dictionary<string, object>> GetNameCustomToken(Func<BlockchainBToken, (byte[] iDAccount, BlockchainBToken.Issuance issuance)?> getIssuance)
     {
-      if (await Node.NetworkBToken.BlockchainBToken.RunLocked(() => getAccount(Node.NetworkBToken.BlockchainBToken)) is not BlockchainBToken.Account account
-        || account.CustomTokens.Issuance is not BlockchainBToken.Issuance issuance)
+      if (await Node.NetworkBToken.BlockchainBToken.RunLocked(() => getIssuance(Node.NetworkBToken.BlockchainBToken)) is not (byte[] iDAccount, BlockchainBToken.Issuance issuance))
         return null;
 
       Dictionary<string, object> snapshot = new()
       {
         ["iDCustomToken"] = issuance.IDCustomToken.EncodeIDCustomToken(),
-        ["address"] = account.ID.BinaryToBase58Check()
+        ["address"] = iDAccount.BinaryToBase58Check()
       };
 
       issuance.AddSnapshotState(snapshot);
@@ -740,7 +739,7 @@ public partial class Node
     {
       foreach (Dictionary<string, object> snapshot in snapshots)
         if (snapshot.TryGetValue("iDCustomToken", out object iDCustomToken)
-          && Node.NetworkBToken.BlockchainBToken.GetAccountByIDCustomToken(Crypto.DecodeIDCustomToken((string)iDCustomToken))?.CustomTokens.Issuance is BlockchainBToken.Issuance issuance)
+          && Node.NetworkBToken.BlockchainBToken.GetIssuanceByIDCustomToken(Crypto.DecodeIDCustomToken((string)iDCustomToken)) is (_, BlockchainBToken.Issuance issuance))
           issuance.AddSnapshotState(snapshot);
 
       return snapshots;
@@ -751,7 +750,7 @@ public partial class Node
       return await Node.NetworkBToken.BlockchainBToken.RunLocked(() =>
       {
         if (name != null)
-          iDCustomToken = Node.NetworkBToken.BlockchainBToken.GetAccountByName(name)?.CustomTokens.Issuance.IDCustomToken;
+          iDCustomToken = Node.NetworkBToken.BlockchainBToken.GetIssuanceByName(name)?.issuance.IDCustomToken;
 
         List<Dictionary<string, object>> atomicSwaps = Node.NetworkBToken.BlockchainBToken.AtomicSwaps.GetSnapshotState(
           s => isAll || (s.IDCustomToken == null ? isBToken : s.IDCustomToken.IsAllBytesEqual(iDCustomToken)),
@@ -799,7 +798,6 @@ public partial class Node
           || Node.NetworkBToken.BlockchainBToken.GetRent(iDAccount) is not (long rentCharged, int heightSweepNext, long rentSweepNext))
           return null;
 
-        BlockchainBToken.Issuance issuance = account.CustomTokens.Issuance;
         BlockchainBToken.Account accountConfirmed = Node.NetworkBToken.BlockchainBToken.GetAccount(iDAccount);
         List<Dictionary<string, object>> customTokens = AddNames(account.CustomTokens.GetSnapshotState());
 
@@ -807,14 +805,25 @@ public partial class Node
           customToken["isConfirmed"] = account.Nonce - accountConfirmed?.Nonce < 2
             && accountConfirmed.CustomTokens.GetSnapshotState().Any(c => c["iDCustomToken"].Equals(customToken["iDCustomToken"]));
 
-        Dictionary<string, object> snapshot = new()
+        List<Dictionary<string, object>> issuances = new();
+
+        foreach (BlockchainBToken.Issuance issuance in account.CustomTokens.Issuances)
+        {
+          Dictionary<string, object> snapshotIssuance = new()
+          {
+            ["iDCustomToken"] = issuance.IDCustomToken.EncodeIDCustomToken(),
+            ["circulation"] = Node.NetworkBToken.BlockchainBToken.GetCirculation(issuance.IDCustomToken),
+            ["isConfirmed"] = accountConfirmed != null && accountConfirmed.CustomTokens.IsIssuing(issuance.IDCustomToken)
+          };
+
+          issuance.AddSnapshotState(snapshotIssuance);
+          issuances.Add(snapshotIssuance);
+        }
+
+        return new Dictionary<string, object>
         {
           ["balance"] = account.Balance,
-          ["name"] = null,
-          ["iDCustomToken"] = issuance?.IDCustomToken.EncodeIDCustomToken(),
-          ["hashContract"] = null,
-          ["circulation"] = issuance == null ? null : Node.NetworkBToken.BlockchainBToken.GetCirculation(issuance.IDCustomToken),
-          ["isCustomTokenConfirmed"] = issuance == null ? null : accountConfirmed?.CustomTokens.Issuance != null,
+          ["issuances"] = issuances,
           ["customTokens"] = customTokens,
           ["offers"] = AddNames(account.CustomTokens.GetSnapshotOffers()),
           ["offersReceived"] = AddNames(Node.NetworkBToken.BlockchainBToken.GetOffersReceived(iDAccount)
@@ -826,10 +835,6 @@ public partial class Node
           ["heightSweepNext"] = heightSweepNext,
           ["rentSweepNext"] = rentSweepNext
         };
-
-        issuance?.AddSnapshotState(snapshot);
-
-        return snapshot;
       });
     }
 

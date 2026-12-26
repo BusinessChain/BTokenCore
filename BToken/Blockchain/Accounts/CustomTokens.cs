@@ -36,10 +36,14 @@ internal partial class BlockchainBToken : Blockchain
 
     internal const string PATH_IDS_CUSTOM_TOKEN = nameof(Entries) + "[*]." + nameof(Entry.IDCustomToken);
     internal const string PATH_IDS_CUSTOM_TOKEN_OFFERED = nameof(Offers) + "[*]." + nameof(Offer.IDCustomToken);
+    internal const string PATH_IDS_CUSTOM_TOKEN_ISSUED = nameof(Issuances) + "[*]." + nameof(Issuance.IDCustomToken);
+    internal const string PATH_NAMES_ISSUED = nameof(Issuances) + "[*]." + nameof(Issuance.BytesName);
     internal const string PATH_IDS_ACCOUNT_OFFERED = nameof(Offers) + "[*]." + nameof(Offer.IDAccount);
     const int COUNT_ENTRIES_CREATION = 2;
     const int LENGTH_ENTRY = Crypto.LENGTH_HASH160 + sizeof(long);
     const int LENGTH_OFFER = 2 * Crypto.LENGTH_HASH160 + sizeof(long);
+
+    static readonly Comparer<Issuance> ComparerIssuance = Comparer<Issuance>.Create((a, b) => DatabaseAccounts.ComparerID.Compare(a.IDCustomToken, b.IDCustomToken));
 
     static readonly Comparer<Entry> ComparerEntry = Comparer<Entry>.Create((a, b) => DatabaseAccounts.ComparerID.Compare(a.IDCustomToken, b.IDCustomToken));
 
@@ -51,7 +55,7 @@ internal partial class BlockchainBToken : Blockchain
     });
 
     [BsonField]
-    internal Issuance Issuance;
+    internal List<Issuance> Issuances = new();
 
     [BsonField]
     List<Entry> Entries = new();
@@ -76,7 +80,7 @@ internal partial class BlockchainBToken : Blockchain
 
     internal bool IsIssuing(byte[] iDCustomToken)
     {
-      return Issuance != null && Issuance.IDCustomToken.IsAllBytesEqual(iDCustomToken);
+      return FindIndexIssuance(iDCustomToken) >= 0;
     }
 
     internal void VerifyTX(TXBToken tX, CustomTokensPrecedence customTokensPrecedence)
@@ -121,8 +125,10 @@ internal partial class BlockchainBToken : Blockchain
           throw new ProtocolException($"TX {tX} raises the offer of custom token {tXOutputOffer.IDCustomToken.EncodeIDCustomToken()} to {tXOutputOffer.IDAccount.BinaryToBase58Check()} above the highest amount.");
       }
 
-      if (tX.GetIssuanceCreated() is Issuance issuanceCreated && !customTokensPrecedence.IsCreationYielding(tX) && Issuance != null)
-        throw new ProtocolException($"TX {tX} creates the custom token {issuanceCreated.GetName()}, but the account already issues {Issuance.GetName()}.");
+      if (tX.GetIssuanceCreated() is Issuance issuanceCreated
+        && !customTokensPrecedence.IsCreationYielding(tX)
+        && Issuances.Any(i => i.BytesName.IsAllBytesEqual(issuanceCreated.BytesName)))
+        throw new ProtocolException($"TX {tX} creates the custom token {issuanceCreated.GetName()}, but the account already issues a custom token with this name.");
     }
 
     internal void ApplyTX(TXBToken tX, CustomTokensPrecedence customTokensPrecedence)
@@ -173,7 +179,7 @@ internal partial class BlockchainBToken : Blockchain
 
       if (tX.GetIssuanceCreated() is Issuance issuanceCreated && !customTokensPrecedence.IsCreationYielding(tX))
       {
-        Issuance = issuanceCreated;
+        Issuances.Insert(~FindIndexIssuance(issuanceCreated.IDCustomToken), issuanceCreated);
         TryReceive(issuanceCreated.IDCustomToken, 0, isAccepted: true);
       }
     }
@@ -267,6 +273,11 @@ internal partial class BlockchainBToken : Blockchain
       return Offers.Where(o => o.IDAccount.IsAllBytesEqual(iDAccountReceiving)).Select(o => (o.IDCustomToken, o.Amount));
     }
 
+    int FindIndexIssuance(byte[] iDCustomToken)
+    {
+      return Issuances.BinarySearch(new Issuance { IDCustomToken = iDCustomToken }, ComparerIssuance);
+    }
+
     int FindIndex(byte[] iDCustomToken)
     {
       return Entries.BinarySearch(new Entry { IDCustomToken = iDCustomToken }, ComparerEntry);
@@ -279,20 +290,20 @@ internal partial class BlockchainBToken : Blockchain
 
     internal int GetCount()
     {
-      return Entries.Count + Offers.Count + (Issuance == null ? 0 : 1);
+      return Entries.Count + Offers.Count + Issuances.Count;
     }
 
     internal int GetLength()
     {
-      return Entries.Count * LENGTH_ENTRY + Offers.Count * LENGTH_OFFER + (Issuance == null ? 0 : Issuance.GetLength());
+      return Entries.Count * LENGTH_ENTRY + Offers.Count * LENGTH_OFFER + Issuances.Sum(i => i.GetLength());
     }
 
     internal byte[] Serialize()
     {
-      List<byte> bytes = [.. BitConverter.GetBytes(Issuance != null)];
+      List<byte> bytes = [.. VarInt.GetBytes(Issuances.Count)];
 
-      if (Issuance != null)
-        bytes.AddRange(Issuance.GetBytes());
+      foreach (Issuance issuance in Issuances)
+        bytes.AddRange(issuance.GetBytes());
 
       bytes.AddRange(VarInt.GetBytes(Entries.Count));
 
@@ -318,13 +329,21 @@ internal partial class BlockchainBToken : Blockchain
     {
       CustomTokens customTokens = new();
 
-      byte byteIssuance = buffer.Read<byte>(ref index);
+      int countIssuances = VarInt.GetInt(buffer, ref index);
+      HashSet<string> names = new();
 
-      if (byteIssuance > 1)
-        throw new ProtocolException($"Byte {byteIssuance} before the custom tokens of account {iDAccount.BinaryToBase58Check()} is neither 0 nor 1.");
+      for (int i = 0; i < countIssuances; i += 1)
+      {
+        Issuance issuance = Issuance.Parse(iDAccount, buffer, ref index);
 
-      if (byteIssuance == 1)
-        customTokens.Issuance = Issuance.Parse(iDAccount, buffer, ref index);
+        if (i > 0 && ComparerIssuance.Compare(customTokens.Issuances[i - 1], issuance) >= 0)
+          throw new ProtocolException($"Issuance of custom token {issuance.IDCustomToken.EncodeIDCustomToken()} is not sorted strictly ascending.");
+
+        if (!names.Add(issuance.GetName()))
+          throw new ProtocolException($"Account {iDAccount.BinaryToBase58Check()} issues two custom tokens with the name {issuance.GetName()}.");
+
+        customTokens.Issuances.Add(issuance);
+      }
 
       int count = VarInt.GetInt(buffer, ref index);
 

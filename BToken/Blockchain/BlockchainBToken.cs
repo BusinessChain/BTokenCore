@@ -122,20 +122,20 @@ internal partial class BlockchainBToken : Blockchain
     return Accounts.LoadAccountNext(iDAccount);
   }
 
-  internal Account GetAccountByName(string name)
+  internal (byte[] iDAccount, Issuance issuance)? GetIssuanceByName(string name)
   {
     if (!Synchronizer.IsAccountsAtTip())
       return null;
 
-    return Accounts.LoadAccountNextByName(Issuance.CreateBytesName(name));
+    return Accounts.LoadIssuanceNextByName(Issuance.CreateBytesName(name));
   }
 
-  internal Account GetAccountByIDCustomToken(byte[] iDCustomToken)
+  internal (byte[] iDAccount, Issuance issuance)? GetIssuanceByIDCustomToken(byte[] iDCustomToken)
   {
     if (!Synchronizer.IsAccountsAtTip())
       return null;
 
-    return Accounts.LoadAccountNextByIDCustomToken(iDCustomToken);
+    return Accounts.LoadIssuanceNextByIDCustomToken(iDCustomToken);
   }
 
   internal Account GetAccountPending(byte[] iDAccount)

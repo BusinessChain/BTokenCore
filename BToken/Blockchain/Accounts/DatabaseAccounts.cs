@@ -19,13 +19,12 @@ internal partial class BlockchainBToken : Blockchain
     const string PATH_CUSTOM_TOKENS = "$." + nameof(Account.CustomTokens) + ".";
     const string PATH_IDS_CUSTOM_TOKEN_HELD = PATH_CUSTOM_TOKENS + CustomTokens.PATH_IDS_CUSTOM_TOKEN;
     const string PATH_IDS_CUSTOM_TOKEN_OFFERED = PATH_CUSTOM_TOKENS + CustomTokens.PATH_IDS_CUSTOM_TOKEN_OFFERED;
+    const string PATH_IDS_CUSTOM_TOKEN_ISSUED = PATH_CUSTOM_TOKENS + CustomTokens.PATH_IDS_CUSTOM_TOKEN_ISSUED;
+    const string PATH_NAMES_ISSUED = PATH_CUSTOM_TOKENS + CustomTokens.PATH_NAMES_ISSUED;
     const string PATH_IDS_ACCOUNT_OFFERED = PATH_CUSTOM_TOKENS + CustomTokens.PATH_IDS_ACCOUNT_OFFERED;
     const string PATH_CUSTOM_TOKENS_UNDO = "$." + NAME_FIELD_ACCOUNT + "." + nameof(Account.CustomTokens) + ".";
     const string PATH_IDS_HELD_UNDO = PATH_CUSTOM_TOKENS_UNDO + CustomTokens.PATH_IDS_CUSTOM_TOKEN;
     const string PATH_IDS_OFFERED_UNDO = PATH_CUSTOM_TOKENS_UNDO + CustomTokens.PATH_IDS_CUSTOM_TOKEN_OFFERED;
-    const string PATH_ISSUANCE = PATH_CUSTOM_TOKENS + nameof(CustomTokens.Issuance) + ".";
-    const string PATH_NAME = PATH_ISSUANCE + nameof(Issuance.BytesName);
-    const string PATH_ID_CUSTOM_TOKEN = PATH_ISSUANCE + nameof(Issuance.IDCustomToken);
     const string NAME_FIELD_COUNTS = "counts";
     const string NAME_FIELD_HASH_BLOCK = "hashBlock";
     const string NAME_FIELD_IS_SWEEP = "isSweep";
@@ -71,8 +70,8 @@ internal partial class BlockchainBToken : Blockchain
     {
       AtomicSwaps.Open(LiteDatabase);
       Deletions.Open(LiteDatabase);
-      AccountsStored.EnsureIndex(nameof(Issuance.BytesName), PATH_NAME);
-      AccountsStored.EnsureIndex(nameof(Issuance.IDCustomToken), PATH_ID_CUSTOM_TOKEN);
+      AccountsStored.EnsureIndex(nameof(PATH_NAMES_ISSUED), PATH_NAMES_ISSUED);
+      AccountsStored.EnsureIndex(nameof(PATH_IDS_CUSTOM_TOKEN_ISSUED), PATH_IDS_CUSTOM_TOKEN_ISSUED);
       AccountsStored.EnsureIndex(nameof(CustomTokens), PATH_IDS_CUSTOM_TOKEN_HELD);
       AccountsStored.EnsureIndex(nameof(PATH_IDS_CUSTOM_TOKEN_OFFERED), PATH_IDS_CUSTOM_TOKEN_OFFERED);
       AccountsStored.EnsureIndex(nameof(PATH_IDS_ACCOUNT_OFFERED), PATH_IDS_ACCOUNT_OFFERED);
@@ -233,27 +232,24 @@ internal partial class BlockchainBToken : Blockchain
       return account;
     }
 
-    Account FindAccountByName(byte[] bytesName)
+    (byte[] iDAccount, Issuance issuance)? FindIssuanceByName(byte[] bytesName)
     {
-      return AccountsStored.FindOne(Query.EQ(PATH_NAME, bytesName));
+      return AccountsStored.FindOne(Query.Any().EQ(PATH_NAMES_ISSUED, bytesName)) is Account account
+        ? (account.ID, account.CustomTokens.Issuances.Find(i => i.BytesName.IsAllBytesEqual(bytesName)))
+        : null;
     }
 
-    internal Account LoadAccountNextByName(byte[] bytesName)
+    internal (byte[] iDAccount, Issuance issuance)? LoadIssuanceNextByName(byte[] bytesName)
     {
-      return LoadAccountNextIssuing(FindAccountByName(bytesName));
+      return FindIssuanceByName(bytesName) is (byte[] iDAccount, Issuance issuance) && LoadAccountSwept(iDAccount) != null
+        ? (iDAccount, issuance)
+        : null;
     }
 
-    internal Account LoadAccountNextByIDCustomToken(byte[] iDCustomToken)
+    internal (byte[] iDAccount, Issuance issuance)? LoadIssuanceNextByIDCustomToken(byte[] iDCustomToken)
     {
-      return LoadAccountNextIssuing(AccountsStored.FindOne(Query.EQ(PATH_ID_CUSTOM_TOKEN, iDCustomToken)));
-    }
-
-    Account LoadAccountNextIssuing(Account accountIssuing)
-    {
-      return accountIssuing != null
-        && LoadAccountNext(accountIssuing.ID) is Account account
-        && account.CustomTokens.Issuance != null
-        ? account
+      return AccountsStored.FindOne(Query.Any().EQ(PATH_IDS_CUSTOM_TOKEN_ISSUED, iDCustomToken)) is Account account && LoadAccountSwept(account.ID) != null
+        ? (account.ID, account.CustomTokens.Issuances.Find(i => i.IDCustomToken.IsAllBytesEqual(iDCustomToken)))
         : null;
     }
 
@@ -423,8 +419,8 @@ internal partial class BlockchainBToken : Blockchain
           if (isCheckedAcrossAccounts
             && !customTokensPrecedence.IsCreationYielding(tX)
             && tX.GetIssuanceCreated() is Issuance issuance
-            && FindAccountByName(issuance.BytesName) is Account accountHolding)
-            throw new ProtocolException($"TX {tX.Hash.ToHexString()} registers the name {issuance.GetName()}, which account {accountHolding.ID.BinaryToBase58Check()} holds.");
+            && FindIssuanceByName(issuance.BytesName) is (byte[] iDAccountHolding, _))
+            throw new ProtocolException($"TX {tX.Hash.ToHexString()} registers the name {issuance.GetName()}, which account {iDAccountHolding.BinaryToBase58Check()} holds.");
 
           int countEntriesBefore = accountSource.GetCountEntries();
 
