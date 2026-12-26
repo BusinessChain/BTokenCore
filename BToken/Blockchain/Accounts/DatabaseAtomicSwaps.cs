@@ -54,10 +54,10 @@ internal partial class BlockchainBToken : Blockchain
         SetHeightDeleted(atomicSwap, height);
     }
 
-    internal decimal SumUnfinished(byte[] iDCustomToken, int height)
+    internal decimal SumUnfinished(byte[] iDCustomToken, byte[] iDAccountIssuing, int height)
     {
       List<AtomicSwap> atomicSwaps = AtomicSwaps.Find(Query.GTE(nameof(AtomicSwap.HeightCreated), height - TXOutputAtomicSwap.COUNT_BLOCKS_OPEN_MAX))
-        .Where(s => iDCustomToken.IsAllBytesEqual(s.IDCustomToken))
+        .Where(s => iDCustomToken.IsAllBytesEqual(s.IDCustomToken) && !s.IDAccountRefund.IsAllBytesEqual(iDAccountIssuing))
         .ToList();
 
       return SelectUnfinished(atomicSwaps, height).Sum(s => (decimal)s.Value);
