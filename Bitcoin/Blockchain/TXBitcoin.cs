@@ -83,14 +83,7 @@ internal partial class BlockchainBitcoin : Blockchain
       byte[] iDAccount = Crypto.ComputeHash160(keyPublic);
       byte[] message = CreateMessageSignature(version, 0, iDAccount, outputsAndLockTime);
 
-      try
-      {
-        return Crypto.VerifySignature(message, 0, message.Length, keyPublic, script[1..(indexKeyPublic - 2)]) ? iDAccount : null;
-      }
-      catch (Exception)
-      {
-        return null;
-      }
+      return Crypto.VerifySignature(message, 0, message.Length, keyPublic, script[1..(indexKeyPublic - 2)]) ? iDAccount : null;
     }
 
     internal void Serialize(Wallet wallet, List<byte[]> iDsAccountInput)

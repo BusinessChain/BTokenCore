@@ -217,6 +217,9 @@ internal partial class BlockchainBToken : Blockchain
 
           if (!Crypto.VerifySignature(message, 0, message.Length, KeyPublic, signature))
             throw new ProtocolException($"TX {this} contains invalid signature.");
+
+          if (GetOutputCustomToken() is TXOutputCustomToken { KeyPublicReceive: not null } tXOutputAccepted && !tXOutputAccepted.IsAcceptanceValid(iDToken))
+            throw new ProtocolException($"TX {Hash.ToHexString()} contains an acceptance with an invalid signature of the receiver {tXOutputAccepted.IDAccount.BinaryToBase58Check()}.");
         }
       }
 
@@ -237,7 +240,12 @@ internal partial class BlockchainBToken : Blockchain
 
       if (lengthScript == TXOutputCustomToken.LENGTH_SCRIPT_CUSTOM_TOKEN &&
         TXOutputCustomToken.PREFIX_CUSTOM_TOKEN.IsAllBytesEqual(buffer, indexScript))
-        return new TXOutputCustomToken(buffer, ref indexScript);
+        return new TXOutputCustomToken(buffer, ref indexScript, lengthScript);
+
+      if (lengthScript >= TXOutputCustomToken.LENGTH_SCRIPT_CUSTOM_TOKEN_ACCEPTED &&
+        lengthScript <= TXOutputCustomToken.LENGTH_SCRIPT_CUSTOM_TOKEN_ACCEPTED_MAX &&
+        TXOutputCustomToken.PREFIX_CUSTOM_TOKEN_ACCEPTED.IsAllBytesEqual(buffer, indexScript))
+        return new TXOutputCustomToken(buffer, ref indexScript, lengthScript);
 
       if (lengthScript == TXOutputCustomTokenAcceptance.LENGTH_SCRIPT_CUSTOM_TOKEN_ACCEPTANCE &&
         TXOutputCustomTokenAcceptance.PREFIX_CUSTOM_TOKEN_ACCEPTANCE.IsAllBytesEqual(buffer, indexScript))
@@ -325,7 +333,8 @@ internal partial class BlockchainBToken : Blockchain
 
     internal bool IsHeightValid(int heightBlock)
     {
-      return !TXOutputs.Any(o => o is TXOutputTokenAnchor) || LockTime == heightBlock - 1;
+      return (!TXOutputs.Any(o => o is TXOutputTokenAnchor) || LockTime == heightBlock - 1)
+        && (GetOutputCustomToken() is not TXOutputCustomToken { KeyPublicReceive: not null } tXOutput || heightBlock <= tXOutput.HeightDeadline);
     }
 
     internal void Serialize(Wallet wallet, byte[] iDToken)

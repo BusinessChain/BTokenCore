@@ -12,6 +12,9 @@ internal partial class BlockchainBToken : Blockchain
       snapshotState["address"] = IDAccount.BinaryToBase58Check();
       snapshotState["amount"] = Amount;
 
+      if (KeyPublicReceive != null)
+        snapshotState["heightDeadline"] = HeightDeadline;
+
       return snapshotState;
     }
   }

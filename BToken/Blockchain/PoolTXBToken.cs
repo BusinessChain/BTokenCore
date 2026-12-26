@@ -76,7 +76,7 @@ internal partial class BlockchainBToken : Blockchain
       TXBToken tXBToken = tX as TXBToken;
 
       if (!tXBToken.IsHeightValid(Accounts.GetHeightBlockAppliedLast() + 1))
-        throw new ProtocolException($"TX {tXBToken.Hash.ToHexString()} with LockTime {tXBToken.LockTime} is invalid for the next block.");
+        throw new ProtocolException($"TX {tXBToken.Hash.ToHexString()} with LockTime {tXBToken.LockTime} is invalid for the next block, by its LockTime or by an expired acceptance of the receiver.");
 
       if (CountBytesTXs + tXBToken.CountBytes > CountBytesMaxPool &&
         tXBToken.GetFeePerByte() < TXBundlesSortedByFee.Max.FeePerByte + FEE_PER_BYTE_INCREMENT)
@@ -93,19 +93,11 @@ internal partial class BlockchainBToken : Blockchain
 
       List<byte[]> iDsCreated = GetIDsCreated(tXBToken);
 
-      int indexSegmentSource = DatabaseAccounts.GetIndexSegment(tXBToken.IDAccountSource);
-      int countEntriesCreated = CustomTokens.GetCountEntriesCreated(tXBToken);
-
-      foreach (IGrouping<int, byte[]> iDsCreatedSegment in iDsCreated.GroupBy(DatabaseAccounts.GetIndexSegment))
-        if (!IsSegmentOpen(iDsCreatedSegment.Key, iDsCreatedSegment.Count() + (iDsCreatedSegment.Key == indexSegmentSource ? countEntriesCreated : 0)))
+      foreach (IGrouping<int, byte[]> iDsSegment in iDsCreated.Concat(CustomTokens.EnumerateIDsAccountEntryCreated(tXBToken)).GroupBy(DatabaseAccounts.GetIndexSegment))
+        if (!IsSegmentOpen(iDsSegment.Key, iDsSegment.Count()))
           throw new ProtocolException(
-            $"TX {tXBToken.Hash.ToHexString()} pays to {string.Join(", ", iDsCreatedSegment.Select(id => id.BinaryToBase58Check()))}, " +
-            $"whose segment {iDsCreatedSegment.Key} accepts no new accounts at the moment. Ask the receiver for a different address.");
-
-      if (countEntriesCreated > 0 && !IsSegmentOpen(indexSegmentSource, countEntriesCreated))
-        throw new ProtocolException(
-          $"TX {tXBToken.Hash.ToHexString()} accepts, offers or creates custom tokens for {tXBToken.IDAccountSource.BinaryToBase58Check()}, " +
-          $"whose segment {indexSegmentSource} has no room for them at the moment.");
+            $"TX {tXBToken.Hash.ToHexString()} creates accounts or custom token entries for {string.Join(", ", iDsSegment.Select(id => id.BinaryToBase58Check()).Distinct())}, " +
+            $"whose segment {iDsSegment.Key} has no room for them at the moment. A receiver can name a different address.");
 
       VerifyAccountsOther(tXBToken, accountInPool.account);
 
@@ -281,7 +273,7 @@ internal partial class BlockchainBToken : Blockchain
           .OrderByDescending(t => t.sequenceNumberTX)
           .Select(t => t.tX)
           .Where(t => GetIDsPaid(t).Any(id => IDsCreatedPending.Contains(id) && DatabaseAccounts.GetIndexSegment(id) == indexSegment)
-            || DatabaseAccounts.GetIndexSegment(t.IDAccountSource) == indexSegment && CustomTokens.GetCountEntriesCreated(t) > 0)
+            || CustomTokens.EnumerateIDsAccountEntryCreated(t).Any(id => DatabaseAccounts.GetIndexSegment(id) == indexSegment))
           .ToList();
 
         foreach (TXBToken tX in tXsCreatingNewestFirst)
@@ -334,7 +326,8 @@ internal partial class BlockchainBToken : Blockchain
       foreach ((byte[] iD, long value) in GetOutputsPaid(tX))
         ValuePendingByIDPaid[iD] = ValuePendingByIDPaid.GetValueOrDefault(iD) + value;
 
-      CountsCreatedPending[DatabaseAccounts.GetIndexSegment(tX.IDAccountSource)] += CustomTokens.GetCountEntriesCreated(tX);
+      foreach (byte[] iDAccount in CustomTokens.EnumerateIDsAccountEntryCreated(tX))
+        CountsCreatedPending[DatabaseAccounts.GetIndexSegment(iDAccount)] += 1;
 
       if (!isFromBlockRolledBack)
       {
@@ -447,7 +440,8 @@ internal partial class BlockchainBToken : Blockchain
 
       CountBytesTXs -= tX.CountBytes;
 
-      CountsCreatedPending[DatabaseAccounts.GetIndexSegment(tX.IDAccountSource)] -= CustomTokens.GetCountEntriesCreated(tX);
+      foreach (byte[] iDAccount in CustomTokens.EnumerateIDsAccountEntryCreated(tX))
+        CountsCreatedPending[DatabaseAccounts.GetIndexSegment(iDAccount)] -= 1;
 
       foreach ((byte[] iD, long value) in GetOutputsPaid(tX))
         if ((ValuePendingByIDPaid[iD] -= value) == 0)

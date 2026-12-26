@@ -217,7 +217,7 @@ internal partial class BlockchainBToken : Blockchain
       {
         if (iDCustomToken != null)
         {
-          account?.CustomTokens.TryReceiveCredit(iDCustomToken, value, isRelease);
+          account?.CustomTokens.TryReceive(iDCustomToken, value, isAccepted: isRelease);
           continue;
         }
 
@@ -375,7 +375,7 @@ internal partial class BlockchainBToken : Blockchain
         {
           int countEntriesBefore = account.GetCountEntries();
 
-          if (account.CustomTokens.TryReceiveCredit(iDCustomToken, value, isRelease))
+          if (account.CustomTokens.TryReceive(iDCustomToken, value, isAccepted: isRelease))
           {
             ChangeCountEntries(iDAccount, account.GetCountEntries() - countEntriesBefore, isLimitChecked: false);
             WriteAccount(account, height);
@@ -407,7 +407,7 @@ internal partial class BlockchainBToken : Blockchain
         bool isTransferYielding = customTokensPrecedence.IsTransferYielding(tX);
 
         if (!tX.IsHeightValid(height))
-          throw new ProtocolException($"TX {tX.Hash.ToHexString()} with LockTime {tX.LockTime} is invalid at height {height}.");
+          throw new ProtocolException($"TX {tX.Hash.ToHexString()} with LockTime {tX.LockTime} is invalid at height {height}, by its LockTime or by an expired acceptance of the receiver.");
 
         foreach (TXOutput tXOutput in tX.TXOutputs)
           if (tXOutput is TXOutputP2PKH tXOutputP2PKH && tXOutputP2PKH.Value > 0 && isSegmentApplied(GetIndexSegment(tXOutputP2PKH.IDAccount)))
@@ -447,7 +447,10 @@ internal partial class BlockchainBToken : Blockchain
               tXOutputCustomToken,
               Segments[GetIndexSegment(tX.IDAccountSource)].LoadAccount(tX.IDAccountSource, height).CustomTokens);
 
-          accountReceiving.CustomTokens.TryReceive(tXOutputCustomToken.IDCustomToken, tXOutputCustomToken.Amount);
+          int countEntriesBefore = accountReceiving.GetCountEntries();
+
+          accountReceiving.CustomTokens.TryReceive(tXOutputCustomToken.IDCustomToken, tXOutputCustomToken.Amount, isAccepted: tXOutputCustomToken.KeyPublicReceive != null);
+          ChangeCountEntries(accountReceiving.ID, accountReceiving.GetCountEntries() - countEntriesBefore, isLimitChecked: true);
           WriteAccount(accountReceiving, height);
         }
 
