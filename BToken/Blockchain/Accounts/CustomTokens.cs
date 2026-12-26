@@ -105,13 +105,8 @@ internal partial class BlockchainBToken : Blockchain
           throw new ProtocolException($"TX {tX} mints custom token {tXOutput.IDCustomToken.EncodeIDCustomToken()}, which the account does not issue.");
 
       foreach (TXOutputCustomTokenAcceptance tXOutput in tX.TXOutputs.OfType<TXOutputCustomTokenAcceptance>().Where(o => o.IsRevocation))
-      {
-        if (IsIssuing(tXOutput.IDCustomToken))
-          throw new ProtocolException($"TX {tX} revokes the acceptance of custom token {tXOutput.IDCustomToken.EncodeIDCustomToken()}, which the account itself issues.");
-
-        if (FindIndex(tXOutput.IDCustomToken) < 0)
+        if (FindIndex(tXOutput.IDCustomToken) < 0 && !customTokensPrecedence.IsIssuanceYielding(tX, tXOutput.IDCustomToken))
           throw new ProtocolException($"TX {tX} revokes the acceptance of custom token {tXOutput.IDCustomToken.EncodeIDCustomToken()}, which the account does not accept.");
-      }
 
       if (tX.GetOutputCustomTokenOffer() is TXOutputCustomTokenOffer tXOutputOffer)
       {
@@ -139,7 +134,10 @@ internal partial class BlockchainBToken : Blockchain
       foreach (TXOutputCustomTokenAcceptance tXOutput in tX.TXOutputs.OfType<TXOutputCustomTokenAcceptance>())
       {
         if (tXOutput.IsRevocation)
-          Entries.RemoveAt(FindIndex(tXOutput.IDCustomToken));
+        {
+          Entries.RemoveAll(e => e.IDCustomToken.IsAllBytesEqual(tXOutput.IDCustomToken));
+          Issuances.RemoveAll(i => i.IDCustomToken.IsAllBytesEqual(tXOutput.IDCustomToken));
+        }
         else
           TryReceive(tXOutput.IDCustomToken, customTokensPrecedence.IsAcceptanceYielding(tX, tXOutput) ? 0 : tXOutput.Amount, isAccepted: true);
       }
