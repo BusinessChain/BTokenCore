@@ -19,7 +19,7 @@ internal partial class BlockchainBitcoin
 
 
     internal SettlerBitcoin(BlockchainBitcoin blockchain, NetworkBitcoin network, WalletBitcoin wallet, BlockchainBToken blockchainBToken)
-      : base(blockchain, "settlements", "Settlement")
+      : base(blockchain, "settlements", "Settlement", BlockchainBToken.TXOutputAtomicSwap.COUNT_BLOCKS_LISTED_FINISHED)
     {
       Network = network;
       Wallet = wallet;
@@ -48,8 +48,8 @@ internal partial class BlockchainBitcoin
 
     protected override bool TryReplaceTXByVersion(BsonDocument documentTX, TX tX, TX tXConflicting)
     {
-      if (!documentTX.TryGetValue(NAME_FIELD_ID_ATOMIC_SWAP, out BsonValue iDAtomicSwap)
-        || !tXConflicting.TXOutputs.OfType<TXOutputSettlement>().Any(s => s.IsPayment && s.IDAtomicSwap.IsAllBytesEqual(iDAtomicSwap.AsBinary)))
+      if (documentTX[NAME_FIELD_FEE_MAX].IsNull
+        || !tXConflicting.TXOutputs.OfType<TXOutputSettlement>().Any(s => s.IsPayment && s.IDAtomicSwap.IsAllBytesEqual(documentTX[NAME_FIELD_ID_ATOMIC_SWAP].AsBinary)))
         return false;
 
       tXConflicting.Fee = tX.Fee + tX.GetValueOutputs() - tXConflicting.GetValueOutputs();
@@ -108,10 +108,10 @@ internal partial class BlockchainBitcoin
         fee);
 
       BsonDocument documentSettlement = CreateDocumentTXStored(tXSettlement);
+      documentSettlement[NAME_FIELD_ID_ATOMIC_SWAP] = iDAtomicSwap;
 
       if (isPayment)
       {
-        documentSettlement[NAME_FIELD_ID_ATOMIC_SWAP] = iDAtomicSwap;
         documentSettlement[NAME_FIELD_FEE_START] = fee;
         documentSettlement[NAME_FIELD_FEE_MAX] = feeMax;
         documentSettlement[NAME_FIELD_HEIGHT_DEADLINE] = heightDeadline;
@@ -249,11 +249,16 @@ internal partial class BlockchainBitcoin
       }
     }
 
+    internal HashSet<byte[]> LoadIDsAtomicSwap()
+    {
+      return new(TXsStored.FindAll().Select(d => d[NAME_FIELD_ID_ATOMIC_SWAP].AsBinary), new EqualityComparerByteArray());
+    }
+
     internal bool IsPaymentCancelled(byte[] iDAtomicSwap)
     {
       return TXsStored.Find(Query.EQ(NAME_FIELD_ID_ATOMIC_SWAP, iDAtomicSwap))
-        .MaxBy(d => d[NAME_FIELD_HEIGHT_SENT].AsInt32) is BsonDocument documentPayment
-        && IsCancellation(ParseTXStored(documentPayment));
+        .MaxBy(d => d[NAME_FIELD_HEIGHT_SENT].AsInt32) is BsonDocument documentSettlement
+        && IsCancellation(ParseTXStored(documentSettlement));
     }
 
     internal (long fee, long? feeNext, long feeMax)? GetFeesPayment(byte[] iDAtomicSwap)

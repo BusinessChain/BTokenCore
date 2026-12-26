@@ -4,7 +4,7 @@ internal partial class BlockchainBToken : Blockchain
 {
   internal partial class DatabaseAtomicSwaps
   {
-    internal List<Dictionary<string, object>> GetSnapshotState()
+    internal List<Dictionary<string, object>> GetSnapshotState(Func<AtomicSwap, bool> isSearched, HashSet<byte[]> iDsAccountOwn, HashSet<byte[]> iDsAtomicSwapOwn)
     {
       if (LoadAtomicSwaps() is not { } atomicSwaps)
         return null;
@@ -12,7 +12,11 @@ internal partial class BlockchainBToken : Blockchain
       int heightTip = Blockchain.GetHeight();
       int heightBitcoinTip = Blockchain.BlockchainParent.GetHeight();
 
-      return atomicSwaps.Select(s =>
+      return atomicSwaps.Where(s => isSearched(s.atomicSwap)
+        || iDsAtomicSwapOwn.Contains(s.atomicSwap.ID)
+        || iDsAccountOwn.Contains(s.atomicSwap.IDAccountRefund)
+        || iDsAccountOwn.Contains(s.reservation?.iDAccountReceive)
+        || iDsAccountOwn.Contains(s.payment?.iDAccountReceive)).Select(s =>
       {
         bool isDeleted = s.atomicSwap.HeightDeleted > 0;
 

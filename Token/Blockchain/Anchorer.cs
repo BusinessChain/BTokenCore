@@ -8,7 +8,7 @@ internal abstract partial class Blockchain
   internal abstract partial class Anchorer : SenderTX
   {
     protected Anchorer(Blockchain blockchain)
-      : base(blockchain, "anchors", "Anchor")
+      : base(blockchain, "anchors", "Anchor", BITCOIN_REORG_MARGIN)
     { }
 
     internal abstract bool TryCreateTXAnchor(TXOutputTokenAnchor tokenAnchor, long feeAnchor, long budget);

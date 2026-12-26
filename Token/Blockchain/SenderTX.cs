@@ -11,6 +11,7 @@ internal abstract partial class Blockchain
 
     protected ILiteCollection<BsonDocument> TXsStored;
     string NameTX;
+    int CountBlocksConfirmedStored;
 
     protected const string NAME_FIELD_TX_RAW = "tXRaw";
     protected const string NAME_FIELD_FEE = "fee";
@@ -19,11 +20,12 @@ internal abstract partial class Blockchain
     protected const string NAME_FIELD_HEIGHT_SENT = "heightSent";
 
 
-    protected SenderTX(Blockchain blockchain, string nameCollection, string nameTX)
+    protected SenderTX(Blockchain blockchain, string nameCollection, string nameTX, int countBlocksConfirmedStored)
     {
       Blockchain = blockchain;
       TXsStored = blockchain.LiteDatabase.GetCollection<BsonDocument>(nameCollection);
       NameTX = nameTX;
+      CountBlocksConfirmedStored = countBlocksConfirmedStored;
 
       blockchain.OnBlockInsertedInTransaction += InsertBlock;
       blockchain.OnBlockRolledBackInTransaction += RollBackBlock;
@@ -62,7 +64,7 @@ internal abstract partial class Blockchain
         }
       }
 
-      TXsStored.DeleteMany(Query.Between(NAME_FIELD_HEIGHT_CONFIRMED, 1, height - BITCOIN_REORG_MARGIN));
+      TXsStored.DeleteMany(Query.Between(NAME_FIELD_HEIGHT_CONFIRMED, 1, height - CountBlocksConfirmedStored));
     }
 
     protected virtual bool TryReplaceTXByVersion(BsonDocument documentTX, TX tX, TX tXConflicting)

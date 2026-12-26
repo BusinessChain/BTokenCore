@@ -221,7 +221,14 @@ public partial class Node
             break;
 
           case "getAtomicSwaps":
-            result = await GetAtomicSwaps().ConfigureAwait(false);
+            result = parameters.ValueKind != JsonValueKind.Object || !parameters.EnumerateObject().Any()
+              ? await GetAtomicSwaps([], isAll: true, isBToken: false, null, null).ConfigureAwait(false)
+              : await GetAtomicSwaps(
+                ReadIDsAccount(parameters, "addresses"),
+                isAll: false,
+                IsFirstParameterGiven(parameters, "isBToken", "iDCustomToken", "name") && ReadBool(parameters, "isBToken"),
+                IsFirstParameterGiven(parameters, "iDCustomToken", "name") ? ReadIDCustomToken(parameters) : null,
+                parameters.TryGetProperty("name", out _) ? ReadString(parameters, "name") : null).ConfigureAwait(false);
             break;
 
           case "getBalanceAccount":
@@ -395,12 +402,12 @@ public partial class Node
         : ReadIDAccount(element, "address");
     }
 
-    static bool IsFirstParameterGiven(JsonElement element, string propertyFirst, string propertySecond)
+    static bool IsFirstParameterGiven(JsonElement element, string propertyFirst, params string[] propertiesOther)
     {
       bool isFirstGiven = element.TryGetProperty(propertyFirst, out _);
 
-      if (isFirstGiven && element.TryGetProperty(propertySecond, out _))
-        throw new ProtocolException($"Only one of the parameters {propertyFirst} and {propertySecond} is allowed.", propertyFirst, propertySecond);
+      if (isFirstGiven && propertiesOther.FirstOrDefault(p => element.TryGetProperty(p, out _)) is string propertyOther)
+        throw new ProtocolException($"Only one of the parameters {propertyFirst} and {propertyOther} is allowed.", propertyFirst, propertyOther);
 
       return isFirstGiven;
     }
@@ -410,6 +417,11 @@ public partial class Node
       return ReadBase58Check(element, property, prefix, Crypto.Base58CheckToBinary);
     }
 
+    static HashSet<byte[]> ReadIDsAccount(JsonElement element, string property)
+    {
+      return new(ReadStrings(element, property).Select(a => DecodeBase58Check(a, property, Crypto.Base58CheckToBinary)), new EqualityComparerByteArray());
+    }
+
     static byte[] ReadIDCustomToken(JsonElement element)
     {
       return ReadBase58Check(element, "iDCustomToken", "", Crypto.DecodeIDCustomToken);
@@ -417,15 +429,18 @@ public partial class Node
 
     static byte[] ReadBase58Check(JsonElement element, string property, string prefix, Func<string, byte[]> decode)
     {
-      string text = ReadString(element, property, prefix);
+      return DecodeBase58Check(ReadString(element, property, prefix), prefix + property, decode);
+    }
 
+    static byte[] DecodeBase58Check(string text, string name, Func<string, byte[]> decode)
+    {
       try
       {
         return decode(text);
       }
       catch (FormatException exception)
       {
-        throw new ProtocolException(exception.Message, prefix + property);
+        throw new ProtocolException(exception.Message, name);
       }
     }
 
@@ -731,11 +746,17 @@ public partial class Node
       return snapshots;
     }
 
-    async Task<List<Dictionary<string, object>>> GetAtomicSwaps()
+    async Task<List<Dictionary<string, object>>> GetAtomicSwaps(HashSet<byte[]> iDsAccountOwn, bool isAll, bool isBToken, byte[] iDCustomToken, string name)
     {
       return await Node.NetworkBToken.BlockchainBToken.RunLocked(() =>
       {
-        List<Dictionary<string, object>> atomicSwaps = Node.NetworkBToken.BlockchainBToken.AtomicSwaps.GetSnapshotState();
+        if (name != null)
+          iDCustomToken = Node.NetworkBToken.BlockchainBToken.GetAccountByName(name)?.CustomTokens.Issuance.IDCustomToken;
+
+        List<Dictionary<string, object>> atomicSwaps = Node.NetworkBToken.BlockchainBToken.AtomicSwaps.GetSnapshotState(
+          s => isAll || (s.IDCustomToken == null ? isBToken : s.IDCustomToken.IsAllBytesEqual(iDCustomToken)),
+          iDsAccountOwn,
+          Node.SettlerBitcoin.LoadIDsAtomicSwap());
 
         foreach (Dictionary<string, object> atomicSwap in AddNames(atomicSwaps ?? []))
         {
