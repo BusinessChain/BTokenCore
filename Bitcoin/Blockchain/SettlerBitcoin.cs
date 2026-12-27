@@ -16,6 +16,12 @@ internal partial class BlockchainBitcoin
     internal const string REASON_CANCELLED_DELETED = "deleted";
     internal const string REASON_CANCELLED_UNRESERVED = "unreserved";
     const int SEQUENCE_LOCK_ONE_BLOCK = 1;
+    const int FACTOR_FEE_HIGH = 5;
+    const int LENGTH_RESERVATION = LENGTH_TX_OVERHEAD
+      + LENGTH_P2PKH_INPUT
+      + LENGTH_OUTPUT_OVERHEAD
+      + TXOutputSettlement.LENGTH_SCRIPT_RESERVATION
+      + LENGTH_P2PKH_OUTPUT;
 
     NetworkBitcoin Network;
     WalletBitcoin Wallet;
@@ -74,24 +80,32 @@ internal partial class BlockchainBitcoin
       TXsStored.Insert(documentTX);
     }
 
+    List<WalletBitcoin.TXOutputOwned> SelectOutputs(long value, Func<WalletBitcoin.TXOutputOwned, bool> isSelectable)
+    {
+      List<WalletBitcoin.TXOutputOwned> outputs = [];
+      long valueSelected = 0;
+
+      foreach (WalletBitcoin.TXOutputOwned output in Wallet.LoadOutputsFree()
+        .Where(isSelectable)
+        .OrderByDescending(o => o.Value)
+        .Take(COUNT_INPUTS_MAX))
+      {
+        outputs.Add(output);
+        valueSelected += output.Value;
+
+        if (valueSelected >= value)
+          break;
+      }
+
+      return outputs;
+    }
+
     internal TXBitcoin CreateTXSettlement(byte[] iDAtomicSwap, byte[] iDAccountReceive, byte[] iDAccountPaid, long amountPaid, long feeMax, int heightDeadline)
     {
       bool isPayment = iDAccountPaid != null;
       string nameParameterFee = isPayment ? "feeMax" : "fee";
-      List<WalletBitcoin.TXOutputOwned> outputsSpent = [];
-      long valueSpent = 0;
-
-      foreach (WalletBitcoin.TXOutputOwned output in Wallet.LoadOutputsFree()
-        .Where(o => isPayment || o.IDAccount.IsAllBytesEqual(iDAccountReceive))
-        .OrderByDescending(o => o.Value)
-        .Take(COUNT_INPUTS_MAX))
-      {
-        outputsSpent.Add(output);
-        valueSpent += output.Value;
-
-        if (valueSpent >= amountPaid + feeMax)
-          break;
-      }
+      List<WalletBitcoin.TXOutputOwned> outputsSpent = SelectOutputs(amountPaid + feeMax, o => isPayment || o.IDAccount.IsAllBytesEqual(iDAccountReceive));
+      long valueSpent = outputsSpent.Sum(o => o.Value);
 
       if (outputsSpent.Count == 0 || valueSpent < amountPaid + feeMax)
         throw new ProtocolException($"The free funds of {valueSpent} satoshis{(isPayment ? "" : $" on the address {iDAccountReceive.BinaryToBase58Check()}")} do not cover the amount {amountPaid} plus the fee {feeMax}.", nameParameterFee);
@@ -105,7 +119,7 @@ internal partial class BlockchainBitcoin
 
       tXOutputSettlement.Serialize();
 
-      long fee = isPayment && heightDeadline > Blockchain.GetHeight() + 1 ? GetFeePaymentStart(outputsSpent.Count, feeMax) : feeMax;
+      long fee = isPayment ? GetFeePaymentStart(outputsSpent.Count, feeMax, heightDeadline) : feeMax;
 
       TXBitcoin tXSettlement = CreateTXSettlement(
         outputsSpent,
@@ -163,8 +177,11 @@ internal partial class BlockchainBitcoin
         + 2 * LENGTH_P2PKH_OUTPUT;
     }
 
-    long GetFeePaymentStart(int countInputs, long feeMax)
+    long GetFeePaymentStart(int countInputs, long feeMax, int heightDeadline)
     {
+      if (heightDeadline <= Blockchain.GetHeight() + 1)
+        return feeMax;
+
       long feePerKilobyte = Network.GetFeeFilterMedian() ?? 1000 * FEE_PER_BYTE_INCREMENTAL_RELAY;
 
       return (long)Math.Min(feeMax, Math.Ceiling((decimal)feePerKilobyte * GetLengthPayment(countInputs) / 1000));
@@ -177,9 +194,76 @@ internal partial class BlockchainBitcoin
       long feeStart = documentPayment[NAME_FIELD_FEE_START].AsInt64;
       long feeMax = documentPayment[NAME_FIELD_FEE_MAX].AsInt64;
 
-      long fee = feeStart + (feeMax - feeStart) * (heightTip - heightSent) / Math.Max(1, countRaises);
+      long fee = GetFeePaymentRaised(feeStart, feeMax, heightTip - heightSent, countRaises);
 
       return fee < payment.Fee + FEE_PER_BYTE_INCREMENTAL_RELAY * GetLengthPayment(payment.Inputs.Count) ? payment.Fee : fee;
+    }
+
+    static long GetFeePaymentRaised(long feeStart, long feeMax, int indexRaise, int countRaises)
+    {
+      return feeStart + (feeMax - feeStart) * indexRaise / Math.Max(1, countRaises);
+    }
+
+    internal (long? feeLow, long? feeHigh) GetLimitsFeePayment(long amountPaid, int heightDeadline)
+    {
+      List<WalletBitcoin.TXOutputOwned> outputsSpent = SelectOutputs(amountPaid, o => true);
+
+      if (outputsSpent.Sum(o => o.Value) < amountPaid)
+        return (null, null);
+
+      long? feeLow = GetFeePaymentLow(outputsSpent.Count, heightDeadline);
+      long? feeHigh = GetFeeHigh(GetLengthPayment(outputsSpent.Count));
+
+      return (feeLow, feeLow > feeHigh ? feeLow : feeHigh);
+    }
+
+    internal long? GetFeeReservationHigh()
+    {
+      return GetFeeHigh(LENGTH_RESERVATION);
+    }
+
+    long? GetFeeHigh(int length)
+    {
+      long feesMax = Blockchain.GetFeesLatest(BlockchainBToken.TXOutputAtomicSwap.COUNT_BLOCKS_RESERVATION_EXPIRES).Max();
+
+      return feesMax > 0 ? FACTOR_FEE_HIGH * feesMax * length / SIZE_BLOCK_VIRTUAL_MAX : null;
+    }
+
+    long? GetFeePaymentLow(int countInputs, int heightDeadline)
+    {
+      int countBlocksLeft = heightDeadline - Blockchain.GetHeight();
+      List<long> feesBlocks = Blockchain.GetFeesLatest(countBlocksLeft);
+
+      if (feesBlocks.Count < countBlocksLeft)
+        return null;
+
+      long feeTooLow = 0;
+      long feeLow = (feesBlocks.Max() * GetLengthPayment(countInputs) / SIZE_BLOCK_VIRTUAL_MAX + 1) * countBlocksLeft;
+
+      if (!IsFeeMaxHighEnough(feeLow, countInputs, heightDeadline, feesBlocks))
+        return null;
+
+      while (feeLow - feeTooLow > 1)
+      {
+        long feeMax = (feeLow + feeTooLow) / 2;
+
+        if (IsFeeMaxHighEnough(feeMax, countInputs, heightDeadline, feesBlocks))
+          feeLow = feeMax;
+        else
+          feeTooLow = feeMax;
+      }
+
+      return feeLow;
+    }
+
+    bool IsFeeMaxHighEnough(long feeMax, int countInputs, int heightDeadline, List<long> feesBlocks)
+    {
+      long feeStart = GetFeePaymentStart(countInputs, feeMax, heightDeadline);
+
+      return feesBlocks
+        .Where((fees, i) => fees > 0
+          && GetFeePaymentRaised(feeStart, feeMax, i, feesBlocks.Count - 1) * SIZE_BLOCK_VIRTUAL_MAX >= fees * GetLengthPayment(countInputs))
+        .Any();
     }
 
     static bool IsCancellation(TX payment)

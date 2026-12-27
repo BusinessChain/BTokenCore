@@ -7,6 +7,11 @@ internal partial class BlockchainBitcoin : Blockchain
 {
   const int SIZE_BLOCK_MAX = 1 << 20; // 1 MB
 
+  const long SIZE_BLOCK_VIRTUAL_MAX = 1_000_000;
+
+  const long BLOCK_SUBSIDY_INITIAL = 5_000_000_000;
+  const int PERIOD_HALVENING_BLOCK_SUBSIDY = 210_000;
+
   internal const string NAME_TOKEN = "Bitcoin";
 
   const int LENGTH_P2PKH_INPUT = 148;
@@ -39,5 +44,12 @@ internal partial class BlockchainBitcoin : Blockchain
     header.Height = 969696;
 
     return header;
+  }
+
+  protected override void InsertBlock(Block block)
+  {
+    long subsidy = BLOCK_SUBSIDY_INITIAL >> (block.Header.Height / PERIOD_HALVENING_BLOCK_SUBSIDY);
+
+    block.Header.Fees = Math.Max(0, block.TXs[0].GetValueOutputs() - subsidy);
   }
 }

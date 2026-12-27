@@ -758,7 +758,9 @@ public partial class Node
         {
           byte[] iDAtomicSwap = ((string)atomicSwap["iDAtomicSwap"]).ToBinary();
 
-          atomicSwap["isPaymentSent"] = Node.SettlerBitcoin.IsPaymentSent(iDAtomicSwap);
+          bool isPaymentSent = Node.SettlerBitcoin.IsPaymentSent(iDAtomicSwap);
+
+          atomicSwap["isPaymentSent"] = isPaymentSent;
 
           string reasonPaymentCancelled = Node.SettlerBitcoin.GetReasonPaymentCancelled(iDAtomicSwap);
 
@@ -775,6 +777,22 @@ public partial class Node
             if (feePaymentNext != null)
               atomicSwap["feePaymentNext"] = feePaymentNext;
           }
+
+          if (!isPaymentSent
+            && atomicSwap.TryGetValue("heightBitcoinDeadline", out object heightBitcoinDeadline)
+            && iDsAccountOwn.Contains(((string)atomicSwap["addressReceive"]).Base58CheckToBinary()))
+          {
+            (long? feePaymentLow, long? feePaymentHigh) = Node.SettlerBitcoin.GetLimitsFeePayment((long)atomicSwap["amountBitcoin"], (int)heightBitcoinDeadline);
+
+            if (feePaymentLow != null)
+              atomicSwap["feePaymentLow"] = feePaymentLow;
+
+            if (feePaymentHigh != null)
+              atomicSwap["feePaymentHigh"] = feePaymentHigh;
+          }
+
+          if ((bool)atomicSwap["isOpen"] && Node.SettlerBitcoin.GetFeeReservationHigh() is long feeReservationHigh)
+            atomicSwap["feeReservationHigh"] = feeReservationHigh;
         }
 
         return atomicSwaps;

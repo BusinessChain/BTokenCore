@@ -10,6 +10,7 @@ internal abstract partial class Blockchain
   internal const string NAME_FIELD_HEIGHT = "height";
   const string NAME_FIELD_TXS_WALLET = "tXsWallet";
   const string NAME_FIELD_SETTLEMENTS = "settlements";
+  const string NAME_FIELD_FEES = "fees";
   internal const int SECONDS_DELAY_REQUEST_HEDGED = 5;
   internal const int BITCOIN_REORG_MARGIN = 6;
 
@@ -129,6 +130,9 @@ internal abstract partial class Blockchain
       block.Header.Settlements = ParserToken.ParseSettlements(settlements.AsBinary, ref indexSettlements);
     }
 
+    if (documentBlock.TryGetValue(NAME_FIELD_FEES, out BsonValue fees))
+      block.Header.Fees = fees.AsInt64;
+
     if (!documentBlock.TryGetValue(NAME_FIELD_TXS_WALLET, out BsonValue tXsWallet))
       return;
 
@@ -155,6 +159,9 @@ internal abstract partial class Blockchain
 
     if (settlements.Count > 0)
       documentBlock[NAME_FIELD_SETTLEMENTS] = ParserToken.SerializeSettlements(settlements);
+
+    if (header.Fees > 0)
+      documentBlock[NAME_FIELD_FEES] = header.Fees;
 
     if (tXsWallet.Count > 0)
       documentBlock[NAME_FIELD_TXS_WALLET] = (byte[])[.. VarInt.GetBytes(tXsWallet.Count), .. tXsWallet.SelectMany(t => t.TXRaw)];
@@ -464,6 +471,18 @@ internal abstract partial class Blockchain
   internal int GetHeight()
   {
     return ChainRoot.HeaderTipBlockchain.Height;
+  }
+
+  internal List<long> GetFeesLatest(int countBlocks)
+  {
+    List<long> fees = new();
+
+    for (Header header = ChainRoot.HeaderTipBlockchain; header != null && fees.Count < countBlocks; header = header.HeaderPrevious)
+      fees.Add(header.Fees);
+
+    fees.Reverse();
+
+    return fees;
   }
 
   internal int GetHeightHeaderTip()
