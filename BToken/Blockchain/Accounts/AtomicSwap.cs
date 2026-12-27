@@ -23,7 +23,7 @@ internal partial class BlockchainBToken : Blockchain
     internal int HeightCreated;
 
     [BsonField]
-    internal int HeightRefund;
+    internal int HeightBitcoinOpenLast;
 
     [BsonField]
     internal byte[] IDCustomToken;

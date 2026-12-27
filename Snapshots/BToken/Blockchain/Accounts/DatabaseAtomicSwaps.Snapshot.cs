@@ -9,7 +9,6 @@ internal partial class BlockchainBToken : Blockchain
       if (LoadAtomicSwaps() is not { } atomicSwaps)
         return null;
 
-      int heightTip = Blockchain.GetHeight();
       int heightBitcoinTip = Blockchain.BlockchainParent.GetHeight();
 
       return atomicSwaps.Where(s => isSearched(s.atomicSwap)
@@ -28,7 +27,7 @@ internal partial class BlockchainBToken : Blockchain
           ["address"] = s.atomicSwap.IDAccountRefund.BinaryToBase58Check(),
           ["countBlocksReservationExpires"] = TXOutputAtomicSwap.COUNT_BLOCKS_RESERVATION_EXPIRES,
           ["heightCreated"] = s.atomicSwap.HeightCreated,
-          ["isOpen"] = !isDeleted && s.reservation == null && s.payment == null && heightTip + 2 < s.atomicSwap.HeightRefund,
+          ["isOpen"] = !isDeleted && s.reservation == null && s.payment == null && heightBitcoinTip < s.atomicSwap.HeightBitcoinOpenLast,
           ["isPaid"] = s.payment != null,
           ["isReleased"] = !isDeleted && s.isFinished && s.payment != null,
           ["isRefunded"] = !isDeleted && s.isFinished && s.payment == null,
@@ -39,7 +38,10 @@ internal partial class BlockchainBToken : Blockchain
           atomicSwap["iDCustomToken"] = s.atomicSwap.IDCustomToken.EncodeIDCustomToken();
 
         if (s.payment == null && !s.isFinished)
-          atomicSwap["heightRefund"] = Math.Max(s.atomicSwap.HeightRefund - 1, heightTip + (s.reservation?.heightBitcoinDeadline - heightBitcoinTip ?? 1));
+          atomicSwap["heightBitcoinOpenLast"] = s.atomicSwap.HeightBitcoinOpenLast;
+
+        if (!s.isFinished && s.heightBitcoinEnd <= heightBitcoinTip)
+          atomicSwap["heightCredit"] = GetHeightCredit(s.heightBitcoinEnd);
 
         if (s.reservation is (byte[] iDAccountReceive, int heightBitcoinDeadline))
         {
@@ -56,6 +58,15 @@ internal partial class BlockchainBToken : Blockchain
 
         return atomicSwap;
       }).ToList();
+    }
+
+    int GetHeightCredit(int heightBitcoin)
+    {
+      for (Header header = Blockchain.ChainRoot.HeaderTipBlockchain; header != null; header = header.HeaderNext)
+        if (header.HeaderParent == null || header.HeaderParent.Height >= heightBitcoin)
+          return header.Height;
+
+      return Blockchain.GetHeightHeaderTip() + 1;
     }
   }
 }
