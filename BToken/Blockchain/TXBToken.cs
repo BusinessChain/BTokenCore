@@ -90,9 +90,6 @@ internal partial class BlockchainBToken : Blockchain
           if (tXOutputAtomicSwap.AmountBitcoin <= 0)
             throw new ProtocolException($"AmountBitcoin {tXOutputAtomicSwap.AmountBitcoin} of atomic swap output not above zero.");
 
-          if (tXOutputAtomicSwap.CountBlocksReservationExpires < 1 || tXOutputAtomicSwap.CountBlocksReservationExpires > TXOutputAtomicSwap.COUNT_BLOCKS_RESERVATION_EXPIRES_MAX)
-            throw new ProtocolException($"CountBlocksReservationExpires {tXOutputAtomicSwap.CountBlocksReservationExpires} of atomic swap output out of range.");
-
           if (tXOutputAtomicSwap.CountBlocksRefund < TXOutputAtomicSwap.COUNT_BLOCKS_REFUND_MIN || tXOutputAtomicSwap.CountBlocksRefund > TXOutputAtomicSwap.COUNT_BLOCKS_REFUND_MAX)
             throw new ProtocolException($"CountBlocksRefund {tXOutputAtomicSwap.CountBlocksRefund} of atomic swap output out of range.");
         }

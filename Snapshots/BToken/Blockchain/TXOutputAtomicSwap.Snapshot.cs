@@ -10,7 +10,6 @@ internal partial class BlockchainBToken : Blockchain
 
       snapshotState["value"] = Value;
       snapshotState["amountBitcoin"] = AmountBitcoin;
-      snapshotState["countBlocksReservationExpires"] = CountBlocksReservationExpires;
       snapshotState["countBlocksRefund"] = CountBlocksRefund;
 
       if (IDCustomToken != null)

@@ -35,7 +35,6 @@ internal partial class BlockchainBToken : Blockchain
         Value = tXOutputAtomicSwap.IDCustomToken == null ? tXOutputAtomicSwap.Value : tXOutputAtomicSwap.Amount,
         AmountBitcoin = tXOutputAtomicSwap.AmountBitcoin,
         IDAccountRefund = iDAccountRefund,
-        CountBlocksReservationExpires = tXOutputAtomicSwap.CountBlocksReservationExpires,
         HeightCreated = height,
         HeightRefund = height + tXOutputAtomicSwap.CountBlocksRefund,
         IDCustomToken = tXOutputAtomicSwap.IDCustomToken
@@ -211,7 +210,7 @@ internal partial class BlockchainBToken : Blockchain
               && heightWalk < atomicSwap.HeightRefund
               && (!reservations.TryGetValue(atomicSwap.ID, out Reservation reservation)
                 || reservation.HeightBitcoinPayment == null && reservation.HeightBitcoinDeadline <= headerBitcoin.Height))
-              reservations[atomicSwap.ID] = new(atomicSwap, settlement.IDAccountReceive, headerBitcoin.Height + atomicSwap.CountBlocksReservationExpires, null);
+              reservations[atomicSwap.ID] = new(atomicSwap, settlement.IDAccountReceive, headerBitcoin.Height + TXOutputAtomicSwap.COUNT_BLOCKS_RESERVATION_EXPIRES, null);
         }
       }
 

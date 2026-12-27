@@ -43,7 +43,7 @@ internal partial class BlockchainBitcoin
       TXsStored.DeleteMany(Query.And(
         Query.EQ(NAME_FIELD_FEE_MAX, BsonValue.Null),
         Query.EQ(NAME_FIELD_HEIGHT_CONFIRMED, 0),
-        Query.LTE(NAME_FIELD_HEIGHT_SENT, block.Header.Height - BlockchainBToken.TXOutputAtomicSwap.COUNT_BLOCKS_RESERVATION_EXPIRES_MAX)));
+        Query.LTE(NAME_FIELD_HEIGHT_SENT, block.Header.Height - BlockchainBToken.TXOutputAtomicSwap.COUNT_BLOCKS_RESERVATION_EXPIRES)));
     }
 
     protected override bool TryReplaceTXByVersion(BsonDocument documentTX, TX tX, TX tXConflicting)

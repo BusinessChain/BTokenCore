@@ -20,9 +20,6 @@ internal partial class BlockchainBToken : Blockchain
     internal byte[] IDAccountRefund;
 
     [BsonField]
-    internal int CountBlocksReservationExpires;
-
-    [BsonField]
     internal int HeightCreated;
 
     [BsonField]

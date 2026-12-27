@@ -26,7 +26,7 @@ internal partial class BlockchainBToken : Blockchain
           ["value"] = s.atomicSwap.Value,
           ["amountBitcoin"] = s.atomicSwap.AmountBitcoin,
           ["address"] = s.atomicSwap.IDAccountRefund.BinaryToBase58Check(),
-          ["countBlocksReservationExpires"] = s.atomicSwap.CountBlocksReservationExpires,
+          ["countBlocksReservationExpires"] = TXOutputAtomicSwap.COUNT_BLOCKS_RESERVATION_EXPIRES,
           ["heightCreated"] = s.atomicSwap.HeightCreated,
           ["isOpen"] = !isDeleted && s.reservation == null && s.payment == null && heightTip + 2 < s.atomicSwap.HeightRefund,
           ["isPaid"] = s.payment != null,
@@ -44,7 +44,7 @@ internal partial class BlockchainBToken : Blockchain
         if (s.reservation is (byte[] iDAccountReceive, int heightBitcoinDeadline))
         {
           atomicSwap["addressReceive"] = iDAccountReceive.BinaryToBase58Check();
-          atomicSwap["heightBitcoinReservation"] = heightBitcoinDeadline - s.atomicSwap.CountBlocksReservationExpires;
+          atomicSwap["heightBitcoinReservation"] = heightBitcoinDeadline - TXOutputAtomicSwap.COUNT_BLOCKS_RESERVATION_EXPIRES;
           atomicSwap["heightBitcoinDeadline"] = heightBitcoinDeadline;
         }
 
