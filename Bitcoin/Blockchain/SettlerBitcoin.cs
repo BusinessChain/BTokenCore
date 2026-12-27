@@ -15,6 +15,7 @@ internal partial class BlockchainBitcoin
     const string REASON_CANCELLED_EXPIRED = "expired";
     internal const string REASON_CANCELLED_DELETED = "deleted";
     internal const string REASON_CANCELLED_UNRESERVED = "unreserved";
+    const int SEQUENCE_LOCK_ONE_BLOCK = 1;
 
     NetworkBitcoin Network;
     WalletBitcoin Wallet;
@@ -140,6 +141,9 @@ internal partial class BlockchainBitcoin
 
       tXSettlement.TXOutputs.AddRange(tXOutputs);
 
+      if (tXOutputs.OfType<TXOutputSettlement>().Any(s => s.IsPayment))
+        tXSettlement.Inputs.ForEach(i => i.Sequence = SEQUENCE_LOCK_ONE_BLOCK);
+
       long valueChange = outputsSpent.Sum(o => o.Value) - tXSettlement.GetValueOutputs() - fee;
 
       if (valueChange >= VALUE_DUST_P2PKH)
@@ -238,7 +242,10 @@ internal partial class BlockchainBitcoin
           long fee = GetFeePaymentRaised(documentPayment, payment, heightTip);
 
           if (fee == payment.Fee)
+          {
+            Network.TrySendTX(payment);
             continue;
+          }
 
           TXOutputP2PKH outputPaid = payment.TXOutputs.OfType<TXOutputP2PKH>().First();
           tXOutputSettlement.Serialize();

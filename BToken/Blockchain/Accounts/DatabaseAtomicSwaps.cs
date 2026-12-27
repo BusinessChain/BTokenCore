@@ -210,13 +210,7 @@ internal partial class BlockchainBToken : Blockchain
         {
           heightBitcoinLast = headerBitcoin.Height;
 
-          foreach (TXOutputSettlement payment in headerBitcoin.Settlements.Where(s => s.IsPayment))
-            if (reservations.TryGetValue(payment.IDAtomicSwap, out Reservation reservation)
-              && reservation.HeightBitcoinPayment == null
-              && payment.IDAccountReceive.IsAllBytesEqual(reservation.IDAccountReceive)
-              && payment.OutputsPaid.Where(o => o.IDAccount.IsAllBytesEqual(reservation.AtomicSwap.IDAccountRefund)).Sum(o => (decimal)o.Value) >= reservation.AtomicSwap.AmountBitcoin
-              && headerBitcoin.Height <= reservation.HeightBitcoinDeadline)
-              reservations[payment.IDAtomicSwap] = reservation with { HeightBitcoinPayment = headerBitcoin.Height };
+          CountPayments(headerBitcoin, reservations);
 
           foreach (TXOutputSettlement settlement in headerBitcoin.Settlements.Where(s => !s.IsPayment))
             if (AtomicSwaps.FindById(settlement.IDAtomicSwap) is AtomicSwap atomicSwap
@@ -226,10 +220,23 @@ internal partial class BlockchainBToken : Blockchain
               && (!reservations.TryGetValue(atomicSwap.ID, out Reservation reservation)
                 || reservation.HeightBitcoinPayment == null && reservation.HeightBitcoinDeadline <= headerBitcoin.Height))
               reservations[atomicSwap.ID] = new(atomicSwap, settlement.IDAccountReceive, headerBitcoin.Height + TXOutputAtomicSwap.COUNT_BLOCKS_RESERVATION_EXPIRES, null);
+
+          CountPayments(headerBitcoin, reservations);
         }
       }
 
       return (reservations, heightBitcoinFirst, heightBitcoinLast);
+    }
+
+    static void CountPayments(Header headerBitcoin, SortedDictionary<byte[], Reservation> reservations)
+    {
+      foreach (TXOutputSettlement payment in headerBitcoin.Settlements.Where(s => s.IsPayment))
+        if (reservations.TryGetValue(payment.IDAtomicSwap, out Reservation reservation)
+          && reservation.HeightBitcoinPayment == null
+          && payment.IDAccountReceive.IsAllBytesEqual(reservation.IDAccountReceive)
+          && payment.OutputsPaid.Where(o => o.IDAccount.IsAllBytesEqual(reservation.AtomicSwap.IDAccountRefund)).Sum(o => (decimal)o.Value) >= reservation.AtomicSwap.AmountBitcoin
+          && headerBitcoin.Height <= reservation.HeightBitcoinDeadline)
+          reservations[payment.IDAtomicSwap] = reservation with { HeightBitcoinPayment = headerBitcoin.Height };
     }
   }
 }

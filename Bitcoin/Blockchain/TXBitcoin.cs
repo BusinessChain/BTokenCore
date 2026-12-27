@@ -88,7 +88,7 @@ internal partial class BlockchainBitcoin : Blockchain
 
     internal void Serialize(Wallet wallet, List<byte[]> iDsAccountInput)
     {
-      byte[] version = [0x01, 0x00, 0x00, 0x00];
+      byte[] version = [0x02, 0x00, 0x00, 0x00];
 
       List<byte> outputsAndLockTime = new();
       SerializeTXOutputs(outputsAndLockTime);
