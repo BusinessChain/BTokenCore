@@ -72,9 +72,22 @@ internal partial class BlockchainBToken : Blockchain
       return atomicSwaps.Where(s => !IsFinished(s, reservations.GetValueOrDefault(s.ID), height + 1, heightBitcoinLast + 1)).ToList();
     }
 
-    internal bool IsDeleted(byte[] iD)
+    internal string GetReasonPaymentCancelled(byte[] iD, byte[] iDAccountReceive)
     {
-      return Blockchain.Synchronizer.IsAccountsAtTip() && AtomicSwaps.FindById(iD)?.HeightDeleted > 0;
+      if (!Blockchain.Synchronizer.IsAccountsAtTip() || GetHeightBitcoinDeadline(iD, iDAccountReceive) != null)
+        return null;
+
+      return AtomicSwaps.FindById(iD)?.HeightDeleted > 0
+        ? BlockchainBitcoin.SettlerBitcoin.REASON_CANCELLED_DELETED
+        : BlockchainBitcoin.SettlerBitcoin.REASON_CANCELLED_UNRESERVED;
+    }
+
+    internal int? GetHeightBitcoinDeadline(byte[] iD, byte[] iDAccountReceive)
+    {
+      return LoadAtomicSwaps()?.Find(s => s.atomicSwap.ID.IsAllBytesEqual(iD)).reservation is (byte[] iDAccountReserved, int heightBitcoinDeadline)
+        && iDAccountReserved.IsAllBytesEqual(iDAccountReceive)
+          ? heightBitcoinDeadline
+          : null;
     }
 
     void SetHeightDeleted(AtomicSwap atomicSwap, int heightDeleted)

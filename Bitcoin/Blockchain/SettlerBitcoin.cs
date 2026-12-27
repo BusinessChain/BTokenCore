@@ -11,6 +11,10 @@ internal partial class BlockchainBitcoin
     const string NAME_FIELD_FEE_START = "feeStart";
     const string NAME_FIELD_FEE_MAX = "feeMax";
     const string NAME_FIELD_HEIGHT_DEADLINE = "heightDeadline";
+    const string NAME_FIELD_REASON_CANCELLED = "reasonCancelled";
+    const string REASON_CANCELLED_EXPIRED = "expired";
+    internal const string REASON_CANCELLED_DELETED = "deleted";
+    internal const string REASON_CANCELLED_UNRESERVED = "unreserved";
 
     NetworkBitcoin Network;
     WalletBitcoin Wallet;
@@ -210,9 +214,15 @@ internal partial class BlockchainBitcoin
         if (outputsSpent.Contains(null))
           continue;
 
+        TXOutputSettlement tXOutputSettlement = payment.TXOutputs.OfType<TXOutputSettlement>().Single();
+
+        string reasonCancelled = heightTip >= documentPayment[NAME_FIELD_HEIGHT_DEADLINE].AsInt32
+          ? REASON_CANCELLED_EXPIRED
+          : BlockchainBToken.AtomicSwaps.GetReasonPaymentCancelled(tXOutputSettlement.IDAtomicSwap, tXOutputSettlement.IDAccountReceive);
+
         TXBitcoin tXReplacement;
 
-        if (heightTip >= documentPayment[NAME_FIELD_HEIGHT_DEADLINE].AsInt32 || BlockchainBToken.AtomicSwaps.IsDeleted(documentPayment[NAME_FIELD_ID_ATOMIC_SWAP].AsBinary))
+        if (reasonCancelled != null)
         {
           int lengthCancellation = LENGTH_TX_OVERHEAD + outputsSpent.Count * LENGTH_P2PKH_INPUT + LENGTH_P2PKH_OUTPUT;
 
@@ -220,6 +230,8 @@ internal partial class BlockchainBitcoin
 
           if (tXReplacement.TXOutputs.Count == 0)
             continue;
+
+          documentPayment[NAME_FIELD_REASON_CANCELLED] = reasonCancelled;
         }
         else
         {
@@ -229,7 +241,6 @@ internal partial class BlockchainBitcoin
             continue;
 
           TXOutputP2PKH outputPaid = payment.TXOutputs.OfType<TXOutputP2PKH>().First();
-          TXOutputSettlement tXOutputSettlement = payment.TXOutputs.OfType<TXOutputSettlement>().Single();
           tXOutputSettlement.Serialize();
 
           tXReplacement = CreateTXSettlement(outputsSpent, [new TXOutputP2PKH(outputPaid.Value, outputPaid.IDAccount), tXOutputSettlement], fee);
@@ -245,7 +256,7 @@ internal partial class BlockchainBitcoin
         if (isCancellation)
           Network.SendTX(tXReplacement);
 
-        Console.WriteLine($"Settlement TX {tXReplacement.Hash.ToHexString()} with fee {tXReplacement.Fee} {(isCancellation ? "cancels" : "replaces")} payment TX {payment.Hash.ToHexString()} with fee {payment.Fee}.");
+        Console.WriteLine($"Settlement TX {tXReplacement.Hash.ToHexString()} with fee {tXReplacement.Fee} {(isCancellation ? $"cancels, reason {reasonCancelled}," : "replaces")} payment TX {payment.Hash.ToHexString()} with fee {payment.Fee}.");
       }
     }
 
@@ -254,11 +265,13 @@ internal partial class BlockchainBitcoin
       return new(TXsStored.FindAll().Select(d => d[NAME_FIELD_ID_ATOMIC_SWAP].AsBinary), new EqualityComparerByteArray());
     }
 
-    internal bool IsPaymentCancelled(byte[] iDAtomicSwap)
+    internal string GetReasonPaymentCancelled(byte[] iDAtomicSwap)
     {
       return TXsStored.Find(Query.EQ(NAME_FIELD_ID_ATOMIC_SWAP, iDAtomicSwap))
         .MaxBy(d => d[NAME_FIELD_HEIGHT_SENT].AsInt32) is BsonDocument documentSettlement
-        && IsCancellation(ParseTXStored(documentSettlement));
+        && IsCancellation(ParseTXStored(documentSettlement))
+          ? documentSettlement[NAME_FIELD_REASON_CANCELLED].AsString
+          : null;
     }
 
     internal (long fee, long? feeNext, long feeMax)? GetFeesPayment(byte[] iDAtomicSwap)

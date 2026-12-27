@@ -689,8 +689,7 @@ public partial class Node
         if (Node.SettlerBitcoin.IsPaymentSent(iDAtomicSwap))
           throw new ProtocolException($"A payment for the atomic swap {iDAtomicSwap.ToHexString()} is already on its way.", "iDAtomicSwap");
 
-        if (Node.NetworkBToken.BlockchainBToken.AtomicSwaps.LoadAtomicSwaps()?.Find(s => s.atomicSwap.ID.IsAllBytesEqual(iDAtomicSwap)).reservation is not (byte[] iDAccountReserved, int heightBitcoinDeadline)
-          || !iDAccountReserved.IsAllBytesEqual(iDAccountReceive))
+        if (Node.NetworkBToken.BlockchainBToken.AtomicSwaps.GetHeightBitcoinDeadline(iDAtomicSwap, iDAccountReceive) is not int heightBitcoinDeadline)
           throw new ProtocolException($"No reservation of the atomic swap {iDAtomicSwap.ToHexString()} with the address {iDAccountReceive.BinaryToBase58Check()} runs.", "addressReceive");
 
         return Node.SettlerBitcoin.CreateTXSettlement(iDAtomicSwap, iDAccountReceive, iDAccountPaid, amountPaid, feeMax, heightBitcoinDeadline);
@@ -760,7 +759,13 @@ public partial class Node
           byte[] iDAtomicSwap = ((string)atomicSwap["iDAtomicSwap"]).ToBinary();
 
           atomicSwap["isPaymentSent"] = Node.SettlerBitcoin.IsPaymentSent(iDAtomicSwap);
-          atomicSwap["isPaymentCancelled"] = Node.SettlerBitcoin.IsPaymentCancelled(iDAtomicSwap);
+
+          string reasonPaymentCancelled = Node.SettlerBitcoin.GetReasonPaymentCancelled(iDAtomicSwap);
+
+          atomicSwap["isPaymentCancelled"] = reasonPaymentCancelled != null;
+
+          if (reasonPaymentCancelled != null)
+            atomicSwap["reasonPaymentCancelled"] = reasonPaymentCancelled;
 
           if (Node.SettlerBitcoin.GetFeesPayment(iDAtomicSwap) is (long feePayment, var feePaymentNext, long feePaymentMax))
           {
