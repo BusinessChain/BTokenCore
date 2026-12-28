@@ -43,10 +43,11 @@ internal partial class BlockchainBToken : Blockchain
         if (!s.isFinished && s.heightBitcoinEnd <= heightBitcoinTip)
           atomicSwap["heightCredit"] = GetHeightCredit(s.heightBitcoinEnd);
 
-        if (s.reservation is (byte[] iDAccountReceive, int heightBitcoinReservation, int heightBitcoinDeadline))
+        if (s.reservation is (byte[] iDAccountReceive, int heightBitcoinReservation, int depthReservation, int heightBitcoinDeadline))
         {
           atomicSwap["addressReceive"] = iDAccountReceive.BinaryToBase58Check();
           atomicSwap["heightBitcoinReservation"] = heightBitcoinReservation;
+          atomicSwap["depthReservation"] = depthReservation;
           atomicSwap["heightBitcoinDeadline"] = heightBitcoinDeadline;
         }
 

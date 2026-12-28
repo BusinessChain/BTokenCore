@@ -84,7 +84,7 @@ internal partial class BlockchainBToken : Blockchain
 
     internal int? GetHeightBitcoinDeadline(byte[] iD, byte[] iDAccountReceive)
     {
-      return LoadAtomicSwaps()?.Find(s => s.atomicSwap.ID.IsAllBytesEqual(iD)).reservation is (byte[] iDAccountReserved, _, int heightBitcoinDeadline)
+      return LoadAtomicSwaps()?.Find(s => s.atomicSwap.ID.IsAllBytesEqual(iD)).reservation is (byte[] iDAccountReserved, _, _, int heightBitcoinDeadline)
         && iDAccountReserved.IsAllBytesEqual(iDAccountReceive)
           ? heightBitcoinDeadline
           : null;
@@ -142,7 +142,7 @@ internal partial class BlockchainBToken : Blockchain
         .ToList();
     }
 
-    internal List<(AtomicSwap atomicSwap, (byte[] iDAccountReceive, int heightBitcoinReservation, int heightBitcoinDeadline)? reservation, (byte[] iDAccountReceive, int heightBitcoinPayment)? payment, int heightBitcoinEnd, bool isFinished)> LoadAtomicSwaps()
+    internal List<(AtomicSwap atomicSwap, (byte[] iDAccountReceive, int heightBitcoinReservation, int depthReservation, int heightBitcoinDeadline)? reservation, (byte[] iDAccountReceive, int heightBitcoinPayment)? payment, int heightBitcoinEnd, bool isFinished)> LoadAtomicSwaps()
     {
       const int COUNT_BLOCKS_WALK = TXOutputAtomicSwap.COUNT_BLOCKS_OPEN_MAX + TXOutputAtomicSwap.COUNT_BLOCKS_LISTED_FINISHED;
 
@@ -170,8 +170,8 @@ internal partial class BlockchainBToken : Blockchain
         .Select(e => (
           e.atomicSwap,
           e.atomicSwap.HeightDeleted == 0 && e.reservation.HeightBitcoinPayment == null && e.reservation.HeightBitcoinDeadline > heightBitcoinLast
-            ? (e.reservation.IDAccountReceive, e.reservation.HeightBitcoinReservation, heightBitcoinLast + GetCountBlocksLeft(e.reservation))
-            : ((byte[], int, int)?)null,
+            ? (e.reservation.IDAccountReceive, e.reservation.HeightBitcoinReservation, GetDepth(e.reservation), heightBitcoinLast + GetCountBlocksLeft(e.reservation))
+            : ((byte[], int, int, int)?)null,
           e.reservation.HeightBitcoinPayment is int heightBitcoinPayment
             ? (e.reservation.IDAccountReceive, heightBitcoinPayment)
             : ((byte[], int)?)null,
@@ -188,20 +188,41 @@ internal partial class BlockchainBToken : Blockchain
 
       Blockchain.ChainRoot.FindInTree<Chain>(chain =>
       {
-        if (chain.HeaderTip.GetHeaderAncestor(heightCreated) != headerCreated)
-          return null;
-
-        int countBlocksAnchored = 0;
-
-        for (Header header = chain.HeaderTip; header.HeaderParent.Height >= reservation.HeightBitcoinReservation; header = header.HeaderPrevious)
-          countBlocksAnchored += 1;
-
-        countBlocksAnchoredMax = Math.Max(countBlocksAnchoredMax, countBlocksAnchored);
+        if (chain.HeaderTip.GetHeaderAncestor(heightCreated) == headerCreated)
+          countBlocksAnchoredMax = Math.Max(countBlocksAnchoredMax, chain.HeaderTip.Height + 1 - GetHeightBlockFirst(chain.HeaderTip, reservation));
 
         return null;
       });
 
       return Math.Max(0, TXOutputAtomicSwap.COUNT_BLOCKS_RESERVATION_EXPIRES + 1 - countBlocksAnchoredMax);
+    }
+
+    int GetDepth(Reservation reservation)
+    {
+      Header headerTip = Blockchain.ChainRoot.HeaderTipBlockchain;
+      int heightBlockFirst = GetHeightBlockFirst(headerTip, reservation);
+      Header headerBlockFirst = headerTip.GetHeaderAncestor(heightBlockFirst);
+      int heightMax = heightBlockFirst;
+
+      Blockchain.ChainRoot.FindInTree<Chain>(chain =>
+      {
+        if (chain.HeaderTip.GetHeaderAncestor(heightBlockFirst) != headerBlockFirst)
+          heightMax = Math.Max(heightMax, chain.HeaderTip.Height);
+
+        return null;
+      });
+
+      return headerTip.Height - heightMax;
+    }
+
+    static int GetHeightBlockFirst(Header headerTip, Reservation reservation)
+    {
+      Header header = headerTip;
+
+      while (header.HeaderParent.Height >= reservation.HeightBitcoinReservation)
+        header = header.HeaderPrevious;
+
+      return header.Height + 1;
     }
 
     protected virtual List<Header> GetHeadersBitcoinCovered(int height)

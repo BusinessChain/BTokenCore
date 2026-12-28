@@ -692,6 +692,9 @@ public partial class Node
         if (Node.NetworkBToken.BlockchainBToken.AtomicSwaps.GetHeightBitcoinDeadline(iDAtomicSwap, iDAccountReceive) is not int heightBitcoinDeadline)
           throw new ProtocolException($"No reservation of the atomic swap {iDAtomicSwap.ToHexString()} with the address {iDAccountReceive.BinaryToBase58Check()} runs.", "addressReceive");
 
+        if (heightBitcoinDeadline <= Node.NetworkBitcoin.Blockchain.GetHeight())
+          throw new ProtocolException($"No Bitcoin block is left to pay the atomic swap {iDAtomicSwap.ToHexString()}.", "iDAtomicSwap");
+
         return Node.SettlerBitcoin.CreateTXSettlement(iDAtomicSwap, iDAccountReceive, iDAccountPaid, amountPaid, feeMax, heightBitcoinDeadline);
       });
 
