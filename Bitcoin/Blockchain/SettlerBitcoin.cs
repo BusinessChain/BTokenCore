@@ -208,7 +208,7 @@ internal partial class BlockchainBitcoin
     {
       List<WalletBitcoin.TXOutputOwned> outputsSpent = SelectOutputs(amountPaid, o => true);
 
-      if (outputsSpent.Sum(o => o.Value) < amountPaid)
+      if (heightDeadline <= Blockchain.GetHeight() || outputsSpent.Sum(o => o.Value) < amountPaid)
         return (null, null);
 
       long? feeLow = GetFeePaymentLow(outputsSpent.Count, heightDeadline);
@@ -297,12 +297,18 @@ internal partial class BlockchainBitcoin
           continue;
         }
 
+        TXOutputSettlement tXOutputSettlement = payment.TXOutputs.OfType<TXOutputSettlement>().Single();
+
+        if (BlockchainBToken.AtomicSwaps.GetHeightBitcoinDeadline(tXOutputSettlement.IDAtomicSwap, tXOutputSettlement.IDAccountReceive) is int heightDeadline)
+        {
+          documentPayment[NAME_FIELD_HEIGHT_DEADLINE] = heightDeadline;
+          TXsStored.Update(documentPayment);
+        }
+
         List<WalletBitcoin.TXOutputOwned> outputsSpent = Wallet.LoadOutputsSpent(payment);
 
         if (outputsSpent.Contains(null))
           continue;
-
-        TXOutputSettlement tXOutputSettlement = payment.TXOutputs.OfType<TXOutputSettlement>().Single();
 
         string reasonCancelled = heightTip >= documentPayment[NAME_FIELD_HEIGHT_DEADLINE].AsInt32
           ? REASON_CANCELLED_EXPIRED

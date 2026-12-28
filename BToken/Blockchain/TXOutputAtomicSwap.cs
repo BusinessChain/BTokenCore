@@ -4,11 +4,11 @@ internal partial class BlockchainBToken : Blockchain
 {
   internal partial class TXOutputAtomicSwap : TXOutput
   {
-    internal const int COUNT_BLOCKS_REFUND_MIN = COUNT_BLOCKS_RESERVATION_EXPIRES;
+    internal const int COUNT_BLOCKS_REFUND_MIN = 12;
 
     internal const int COUNT_BLOCKS_REFUND_MAX = 144;
 
-    internal const int COUNT_BLOCKS_RESERVATION_EXPIRES = 12;
+    internal const int COUNT_BLOCKS_RESERVATION_EXPIRES = 18;
 
     internal const int COUNT_BLOCKS_OPEN_MAX = COUNT_BLOCKS_REFUND_MAX + COUNT_BLOCKS_RESERVATION_EXPIRES + 1;
 
