@@ -73,9 +73,15 @@ internal partial class BlockchainBitcoin
     List<(byte[] iDAtomicSwap, TXBitcoin payment)> LoadPaymentsWaiting(int height)
     {
       return TXsStored.Find(Query.Not(NAME_FIELD_FEE_MAX, BsonValue.Null))
-        .Where(d => d[NAME_FIELD_HEIGHT_CONFIRMED].AsInt32 == 0 || height - d[NAME_FIELD_HEIGHT_CONFIRMED].AsInt32 + 1 < BITCOIN_REORG_MARGIN)
+        .Where(d => d[NAME_FIELD_HEIGHT_CONFIRMED].AsInt32 is int heightConfirmed
+          && (heightConfirmed == 0 || heightConfirmed <= height && height - heightConfirmed + 1 < BITCOIN_REORG_MARGIN))
         .Select(d => (d[NAME_FIELD_ID_ATOMIC_SWAP].AsBinary, (TXBitcoin)ParseTXStored(d)))
         .ToList();
+    }
+
+    internal bool IsPaymentWaiting()
+    {
+      return LoadPaymentsWaiting(Blockchain.GetHeight()).Count > 0;
     }
 
     internal void ResumePayments(Wallet wallet)

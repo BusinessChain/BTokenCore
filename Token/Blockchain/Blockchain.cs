@@ -5,6 +5,7 @@ namespace BTokenCore;
 
 internal abstract partial class Blockchain
 {
+  internal const string NAME_COLLECTION_BLOCKS_COMPACT = "blocksCompact";
   internal const string NAME_FIELD_ID = "_id";
   internal const string NAME_FIELD_BLOCK_BYTES = "blockBytes";
   internal const string NAME_FIELD_HEIGHT = "height";
@@ -68,7 +69,7 @@ internal abstract partial class Blockchain
     BlocksAwaitingInsertion = new(this);
 
     LiteDatabase = liteDatabase;
-    BlocksCompact = LiteDatabase.GetCollection<BsonDocument>("blocksCompact");
+    BlocksCompact = LiteDatabase.GetCollection<BsonDocument>(NAME_COLLECTION_BLOCKS_COMPACT);
   }
 
   internal async Task<T> RunLocked<T>(Func<T> function)

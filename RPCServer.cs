@@ -187,7 +187,9 @@ public partial class Node
             break;
 
           case "trackAddresses":
-            await TrackAddresses(ReadIDsAccount(parameters, "addresses")).ConfigureAwait(false);
+            await TrackAddresses(
+              ReadIDsAccount(parameters, "addresses"),
+              ReadBool(parameters, "isResync")).ConfigureAwait(false);
             break;
 
           case "withdrawBitcoin":
@@ -673,17 +675,25 @@ public partial class Node
       };
     }
 
-    async Task TrackAddresses(List<byte[]> iDsAccount)
+    async Task TrackAddresses(List<byte[]> iDsAccount, bool isResync)
     {
-      await Node.NetworkBToken.BlockchainBToken.RunLocked(() => Node.WalletBitcoin.TrackAccounts(iDsAccount));
+      await Node.NetworkBToken.BlockchainBToken.RunLocked(() =>
+      {
+        if (isResync && Node.SettlerBitcoin.IsPaymentWaiting())
+          throw new ProtocolException("The chains cannot be synchronized again while a payment for an atomic swap waits for its confirmation.", "isResync");
+
+        Node.WalletBitcoin.TrackAccounts(iDsAccount, isResync);
+      });
     }
 
     async Task<Dictionary<string, object>> WithdrawBitcoin(byte[] iDAccount, long fee, Wallet wallet)
     {
       BlockchainBitcoin.TXBitcoin tX = await Node.NetworkBToken.BlockchainBToken.RunLocked(() =>
       {
+        Node.WalletBitcoin.CheckSynchronized();
         Node.MinerBToken.StopMining(BlockchainBToken.Miner.REASON_STOP_WITHDRAWAL);
-        return Node.WalletBitcoin.CreateTXWithdrawal(iDAccount, fee, wallet);
+
+        return Node.WithdrawerBitcoin.CreateTXWithdrawal(iDAccount, fee, wallet);
       });
 
       return new Dictionary<string, object>
@@ -697,7 +707,11 @@ public partial class Node
     async Task<Dictionary<string, object>> ReserveAtomicSwap(byte[] iDAtomicSwap, byte[] iDAccountReceive, long fee, Wallet wallet)
     {
       BlockchainBitcoin.TXBitcoin tX = await Node.NetworkBToken.BlockchainBToken.RunLocked(() =>
-        Node.SettlerBitcoin.CreateTXSettlement(iDAtomicSwap, iDAccountReceive, null, 0, fee, 0, wallet));
+      {
+        Node.WalletBitcoin.CheckSynchronized();
+
+        return Node.SettlerBitcoin.CreateTXSettlement(iDAtomicSwap, iDAccountReceive, null, 0, fee, 0, wallet);
+      });
 
       return new Dictionary<string, object>
       {
@@ -709,6 +723,11 @@ public partial class Node
     {
       BlockchainBitcoin.TXBitcoin tX = await Node.NetworkBToken.BlockchainBToken.RunLocked(() =>
       {
+        if (Node.WalletBitcoin.IsResyncRequested())
+          throw new ProtocolException("The chains are synchronized again at the next start, so no payment for an atomic swap is possible until then.");
+
+        Node.WalletBitcoin.CheckSynchronized();
+
         if (Node.SettlerBitcoin.IsPaymentSent(iDAtomicSwap))
           throw new ProtocolException($"A payment for the atomic swap {iDAtomicSwap.ToHexString()} is already on its way.", "iDAtomicSwap");
 

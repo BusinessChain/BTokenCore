@@ -37,6 +37,7 @@ internal partial class BlockchainBToken : Blockchain
     const string REASON_STOP_ERROR = "error";
     internal const string REASON_STOP_WITHDRAWAL = "withdrawal";
 
+    internal const string NAME_COLLECTION_CREDITS = "creditsMiner";
     const string ID_BUDGET = "budget";
     const string ID_IDS_ACCOUNT = "iDsAccount";
     const string NAME_FIELD_IDS_ACCOUNT_COINBASE = "iDsAccountCoinbase";
@@ -59,7 +60,7 @@ internal partial class BlockchainBToken : Blockchain
       NonceBlockNext = (uint)Random.Shared.Next();
 
       SettingsStored = blockchain.LiteDatabase.GetCollection<BsonDocument>("settingsMiner");
-      CreditsStored = blockchain.LiteDatabase.GetCollection<BsonDocument>("creditsMiner");
+      CreditsStored = blockchain.LiteDatabase.GetCollection<BsonDocument>(NAME_COLLECTION_CREDITS);
 
       if (SettingsStored.FindById(ID_IDS_ACCOUNT) is BsonDocument iDsAccount)
       {

@@ -7,21 +7,20 @@ internal partial class BlockchainBitcoin
 {
   internal class WalletBitcoin
   {
+    internal const string NAME_COLLECTION_RESYNC_REQUESTED = "resyncRequested";
+
     BlockchainBitcoin Blockchain;
-    NetworkBitcoin Network;
 
     ILiteCollection<BsonDocument> IDsAccountTrackedStored;
     HashSet<byte[]> IDsAccountTracked;
     internal ILiteCollection<TXOutputOwned> OutputsOwnedStored;
     internal List<SenderTX> SendersTX = new();
-    HashSet<byte[]> IDsOutputWithdrawn = new(new EqualityComparerByteArray());
     int HeightSpentDeleted;
 
 
-    internal WalletBitcoin(BlockchainBitcoin blockchain, NetworkBitcoin network)
+    internal WalletBitcoin(BlockchainBitcoin blockchain)
     {
       Blockchain = blockchain;
-      Network = network;
 
       IDsAccountTrackedStored = blockchain.LiteDatabase.GetCollection<BsonDocument>("iDsAccountTracked");
       IDsAccountTracked = new(IDsAccountTrackedStored.FindAll().Select(d => d[NAME_FIELD_ID].AsBinary), new EqualityComparerByteArray());
@@ -34,10 +33,28 @@ internal partial class BlockchainBitcoin
       blockchain.OnBlockRolledBackInTransaction += RollBackBlock;
     }
 
-    internal void TrackAccounts(List<byte[]> iDsAccount)
+    internal void TrackAccounts(List<byte[]> iDsAccount, bool isResync)
     {
-      IDsAccountTrackedStored.Upsert(iDsAccount.Select(id => new BsonDocument { [NAME_FIELD_ID] = id }));
+      Blockchain.LiteDatabase.RunTransaction(() =>
+      {
+        IDsAccountTrackedStored.Upsert(iDsAccount.Select(id => new BsonDocument { [NAME_FIELD_ID] = id }));
+
+        if (isResync)
+          Blockchain.LiteDatabase.GetCollection<BsonDocument>(NAME_COLLECTION_RESYNC_REQUESTED).Upsert(new BsonDocument { [NAME_FIELD_ID] = 0 });
+      });
+
       IDsAccountTracked.UnionWith(iDsAccount);
+    }
+
+    internal bool IsResyncRequested()
+    {
+      return Blockchain.LiteDatabase.CollectionExists(NAME_COLLECTION_RESYNC_REQUESTED);
+    }
+
+    internal void CheckSynchronized()
+    {
+      if (!Blockchain.IsBlockTipAtHeaderTip())
+        throw new ProtocolException("The Bitcoin chain still synchronizes, so the free funds are not known yet.");
     }
 
     internal bool IsAccountTracked(byte[] iDAccount)
@@ -58,7 +75,6 @@ internal partial class BlockchainBitcoin
           {
             outputSpent.HeightSpent = height;
             OutputsOwnedStored.Update(outputSpent);
-            IDsOutputWithdrawn.Remove(outputSpent.ID);
             isTXWallet = true;
           }
 
@@ -136,8 +152,6 @@ internal partial class BlockchainBitcoin
           .Select(i => TXOutputOwned.CreateID(i.TXIDOutput, i.IndexOutput)),
         new EqualityComparerByteArray());
 
-      iDsOutputOccupied.UnionWith(IDsOutputWithdrawn);
-
       return OutputsOwnedStored.Find(Query.EQ(nameof(TXOutputOwned.HeightSpent), 0))
         .Where(o => isAccountSelected(o.IDAccount) && !iDsOutputOccupied.Contains(o.ID))
         .ToList();
@@ -175,29 +189,6 @@ internal partial class BlockchainBitcoin
         throw new ProtocolException($"The outputs of the transaction exceed its inputs by {-tX.Fee} satoshis.");
 
       tX.Serialize(wallet, outputsSpent.Select(o => o.IDAccount).ToList());
-    }
-
-    internal TXBitcoin CreateTXWithdrawal(byte[] iDAccountTarget, long fee, Wallet wallet)
-    {
-      List<TXOutputOwned> outputsSpent = LoadOutputsFree(wallet.IsKeyOwned).OrderByDescending(o => o.Value).Take(COUNT_INPUTS_MAX).ToList();
-
-      long value = outputsSpent.Sum(o => o.Value) - fee;
-
-      if (value < VALUE_DUST_P2PKH)
-        throw new ProtocolException($"The free funds minus the fee {fee} do not reach the dust limit of {VALUE_DUST_P2PKH} satoshis.", "fee");
-
-      TXBitcoin tXWithdrawal = CreateTX(outputsSpent, 0);
-
-      tXWithdrawal.TXOutputs.Add(new TXOutputP2PKH(value, iDAccountTarget));
-
-      SerializeTX(tXWithdrawal, outputsSpent, wallet);
-      Network.SendTX(tXWithdrawal);
-
-      outputsSpent.ForEach(o => IDsOutputWithdrawn.Add(o.ID));
-
-      Console.WriteLine($"Withdrawal TX {tXWithdrawal.Hash.ToHexString()} with fee {tXWithdrawal.Fee} sends {value} to {iDAccountTarget.BinaryToBase58Check()}.");
-
-      return tXWithdrawal;
     }
 
     internal class TXOutputOwned

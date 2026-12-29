@@ -7,6 +7,7 @@ public partial class Node
   internal NetworkBitcoin NetworkBitcoin;
   internal NetworkBToken NetworkBToken;
   internal BlockchainBitcoin.WalletBitcoin WalletBitcoin;
+  internal BlockchainBitcoin.WithdrawerBitcoin WithdrawerBitcoin;
   internal BlockchainBitcoin.SettlerBitcoin SettlerBitcoin;
   internal BlockchainBToken.Miner MinerBToken;
   RPCServer ServerRPC;
@@ -18,11 +19,24 @@ public partial class Node
 
     const string NAME_TOKEN_BTOKEN = "BToken";
 
-    NetworkBitcoin = new(OpenDatabase(BlockchainBitcoin.NAME_TOKEN), semaphoreBlockchain, communication);
+    LiteDatabase databaseBitcoin = OpenDatabase(BlockchainBitcoin.NAME_TOKEN);
+    LiteDatabase databaseBToken = OpenDatabase(NAME_TOKEN_BTOKEN);
+
+    if (databaseBitcoin.CollectionExists(BlockchainBitcoin.WalletBitcoin.NAME_COLLECTION_RESYNC_REQUESTED))
+    {
+      databaseBitcoin.DropCollection(Blockchain.NAME_COLLECTION_BLOCKS_COMPACT);
+      databaseBToken.DropCollection(Blockchain.NAME_COLLECTION_BLOCKS_COMPACT);
+      databaseBToken.DropCollection(BlockchainBToken.NAME_COLLECTION_BLOCKS);
+      databaseBToken.DropCollection(BlockchainBToken.Miner.NAME_COLLECTION_CREDITS);
+
+      databaseBitcoin.DropCollection(BlockchainBitcoin.WalletBitcoin.NAME_COLLECTION_RESYNC_REQUESTED);
+    }
+
+    NetworkBitcoin = new(databaseBitcoin, semaphoreBlockchain, communication);
 
     NetworkBToken = new(
       NAME_TOKEN_BTOKEN,
-      OpenDatabase(NAME_TOKEN_BTOKEN),
+      databaseBToken,
       "BTK",
       NetworkBitcoin,
       semaphoreBlockchain,
@@ -34,7 +48,9 @@ public partial class Node
 
     BlockchainBitcoin blockchainBitcoin = (BlockchainBitcoin)NetworkBitcoin.Blockchain;
 
-    WalletBitcoin = new(blockchainBitcoin, NetworkBitcoin);
+    WalletBitcoin = new(blockchainBitcoin);
+
+    WithdrawerBitcoin = new(blockchainBitcoin, NetworkBitcoin, WalletBitcoin);
 
     MinerBToken = new(
       NetworkBToken.BlockchainBToken,

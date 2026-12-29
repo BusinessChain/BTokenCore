@@ -17,6 +17,7 @@ internal partial class BlockchainBToken : Blockchain
   const long SUPPLY_MAX = 2 * BLOCK_REWARD_INITIAL * PERIOD_HALVENING_BLOCK_REWARD;
 
   const int COUNT_BITS_INDEX_SEGMENT = 11;
+  internal const string NAME_COLLECTION_BLOCKS = "blocks";
   internal const int COUNT_SEGMENTS = 1 << COUNT_BITS_INDEX_SEGMENT;
   const int COUNT_MAX_BLOCKS_STORED = COUNT_SEGMENTS + BITCOIN_REORG_MARGIN + TXOutputAtomicSwap.COUNT_BLOCKS_OPEN_MAX - 1;
 
@@ -53,7 +54,7 @@ internal partial class BlockchainBToken : Blockchain
 
     BlockchainParent = blockchainParent;
 
-    BlocksStored = LiteDatabase.GetCollection<BsonDocument>("blocks");
+    BlocksStored = LiteDatabase.GetCollection<BsonDocument>(NAME_COLLECTION_BLOCKS);
     BlocksAwaitingInsertion.BlocksAwaitingAnchor = LiteDatabase.GetCollection<BsonDocument>("blocksAwaitingInsertion");
 
     TXPool = new PoolTXBToken(Accounts, COUNT_BYTES_MAX_POOL);
