@@ -79,7 +79,7 @@ public partial class Node
           case "startMining":
             await StartMining(
               ReadInt64(parameters, "budget"),
-              ReadString(parameters, "keyPublicExtended")).ConfigureAwait(false);
+              ReadIDsAccount(parameters, "addresses")).ConfigureAwait(false);
             break;
 
           case "stopMining":
@@ -223,7 +223,7 @@ public partial class Node
             result = parameters.ValueKind != JsonValueKind.Object || !parameters.EnumerateObject().Any()
               ? await GetAtomicSwaps([], isAll: true, isBToken: false, null, null).ConfigureAwait(false)
               : await GetAtomicSwaps(
-                ReadIDsAccount(parameters, "addresses"),
+                new(ReadIDsAccount(parameters, "addresses"), new EqualityComparerByteArray()),
                 isAll: false,
                 IsFirstParameterGiven(parameters, "isBToken", "iDCustomToken", "name") && ReadBool(parameters, "isBToken"),
                 IsFirstParameterGiven(parameters, "iDCustomToken", "name") ? ReadIDCustomToken(parameters) : null,
@@ -416,9 +416,9 @@ public partial class Node
       return ReadBase58Check(element, property, prefix, Crypto.Base58CheckToBinary);
     }
 
-    static HashSet<byte[]> ReadIDsAccount(JsonElement element, string property)
+    static List<byte[]> ReadIDsAccount(JsonElement element, string property)
     {
-      return new(ReadStrings(element, property).Select(a => DecodeBase58Check(a, property, Crypto.Base58CheckToBinary)), new EqualityComparerByteArray());
+      return ReadStrings(element, property).Select(a => DecodeBase58Check(a, property, Crypto.Base58CheckToBinary)).ToList();
     }
 
     static byte[] ReadIDCustomToken(JsonElement element)
@@ -443,9 +443,12 @@ public partial class Node
       }
     }
 
-    async Task StartMining(long budget, string keyPublicExtended)
+    async Task StartMining(long budget, List<byte[]> iDsAccountReward)
     {
-      await Node.NetworkBToken.BlockchainBToken.RunLocked(() => Node.MinerBToken.StartMining(budget, keyPublicExtended));
+      if (iDsAccountReward.Count == 0)
+        throw new ProtocolException("The parameter addresses is empty.", "addresses");
+
+      await Node.NetworkBToken.BlockchainBToken.RunLocked(() => Node.MinerBToken.StartMining(budget, iDsAccountReward));
     }
 
     async Task StopMining()

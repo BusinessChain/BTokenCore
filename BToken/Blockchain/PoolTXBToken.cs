@@ -230,11 +230,6 @@ internal partial class BlockchainBToken : Blockchain
       return ValuePendingByIDPaid.ContainsKey(iDAccount) || Accounts.LoadAccountNext(iDAccount) != null;
     }
 
-    internal bool IsAnySegmentOpen()
-    {
-      return Enumerable.Range(0, COUNT_SEGMENTS).Any(indexSegment => IsSegmentOpen(indexSegment, 1));
-    }
-
     bool IsSegmentOpen(int indexSegment, int countEntriesCreated)
     {
       LoadCountsNextIfMissing();

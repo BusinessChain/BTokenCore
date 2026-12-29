@@ -22,7 +22,6 @@ public static class Crypto
 
   const string ALPHABET_BASE58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
   const int LENGTH_CHECKSUM_BASE58 = 4;
-  const int LENGTH_KEY_PUBLIC_EXTENDED = 78;
 
   static readonly X9ECParameters CURVE_SECP256K1 = SecNamedCurves.GetByName("secp256k1");
 
@@ -217,44 +216,12 @@ public static class Crypto
     return payload[1..];
   }
 
-  public static (byte[] chainCode, byte[] keyPublic) DecodeKeyPublicExtended(string keyPublicExtended)
-  {
-    byte[] payload = DecodeBase58Check(keyPublicExtended, LENGTH_KEY_PUBLIC_EXTENDED);
-    byte[] keyPublic = payload[45..];
-
-    try
-    {
-      DOMAIN_SECP256K1.Curve.DecodePoint(keyPublic);
-    }
-    catch (ArgumentException)
-    {
-      throw new FormatException($"{keyPublicExtended} holds no compressed public key.");
-    }
-
-    return (payload[13..45], keyPublic);
-  }
-
   static BigInteger ComputeIL(byte[] chainCode, byte[] keyPublic, uint index)
   {
     byte[] hash = HMACSHA512.HashData(chainCode, (byte[])[.. keyPublic, (byte)(index >> 24), (byte)(index >> 16), (byte)(index >> 8), (byte)index]);
     BigInteger iL = new(1, hash, 0, LENGTH_HASH256);
 
     return iL.CompareTo(DOMAIN_SECP256K1.N) < 0 ? iL : null;
-  }
-
-  public static byte[] DeriveKeyPublicChild(byte[] chainCode, byte[] keyPublic, uint index)
-  {
-    BigInteger iL = ComputeIL(chainCode, keyPublic, index);
-
-    if (iL == null)
-      return null;
-
-    Org.BouncyCastle.Math.EC.ECPoint point = DOMAIN_SECP256K1.G.Multiply(iL).Add(DOMAIN_SECP256K1.Curve.DecodePoint(keyPublic)).Normalize();
-
-    if (point.IsInfinity)
-      return null;
-
-    return point.GetEncoded(true);
   }
 
   public static string DeriveKeyPrivateChild(byte[] chainCode, string keyPrivate, uint index)

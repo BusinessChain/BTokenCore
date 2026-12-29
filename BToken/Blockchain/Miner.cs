@@ -10,6 +10,7 @@ internal partial class BlockchainBToken : Blockchain
     BlockchainBToken Blockchain;
     Network NetworkParent;
     internal Anchorer AnchorerParent;
+    List<byte[]> IDsAccountReward = new();
     internal List<byte[]> IDsAccountCoinbase = new();
 
     const int SECONDS_PERIOD_BUDGET = 600;
@@ -24,8 +25,6 @@ internal partial class BlockchainBToken : Blockchain
     int CountAnchorsRound;
     long FeeAnchor;
     Dictionary<byte[], long> BalancesRevenue;
-    string KeyPublicExtended;
-    uint IndexDerivationNext;
     string ReasonIdle;
 
     const string REASON_IDLE_BITCOIN_BEHIND = "bitcoinBehind";
@@ -39,10 +38,10 @@ internal partial class BlockchainBToken : Blockchain
     internal const string REASON_STOP_WITHDRAWAL = "withdrawal";
 
     const string ID_BUDGET = "budget";
-    const string ID_KEY_PUBLIC_EXTENDED = "keyPublicExtended";
-    const string NAME_FIELD_INDEX_DERIVATION_NEXT = "indexDerivationNext";
+    const string ID_IDS_ACCOUNT = "iDsAccount";
     const string NAME_FIELD_IS_MINING = "isMining";
-    const string NAME_FIELD_IDS_ACCOUNT = "iDsAccount";
+    const string NAME_FIELD_IDS_ACCOUNT_REWARD = "iDsAccountReward";
+    const string NAME_FIELD_IDS_ACCOUNT_COINBASE = "iDsAccountCoinbase";
     const string NAME_FIELD_HASH_TX = "hashTX";
     const string NAME_FIELD_INDEX = "index";
     const string NAME_FIELD_HASH_BLOCK = "hashBlock";
@@ -64,11 +63,10 @@ internal partial class BlockchainBToken : Blockchain
       SettingsStored = blockchain.LiteDatabase.GetCollection<BsonDocument>("settingsMiner");
       CreditsStored = blockchain.LiteDatabase.GetCollection<BsonDocument>("creditsMiner");
 
-      if (SettingsStored.FindById(ID_KEY_PUBLIC_EXTENDED) is BsonDocument documentKey)
+      if (SettingsStored.FindById(ID_IDS_ACCOUNT) is BsonDocument iDsAccount)
       {
-        KeyPublicExtended = documentKey[ID_KEY_PUBLIC_EXTENDED].AsString;
-        IndexDerivationNext = (uint)documentKey[NAME_FIELD_INDEX_DERIVATION_NEXT].AsInt64;
-        IDsAccountCoinbase.AddRange(documentKey[NAME_FIELD_IDS_ACCOUNT].AsArray.Select(iDAccount => iDAccount.AsBinary));
+        IDsAccountReward.AddRange(iDsAccount[NAME_FIELD_IDS_ACCOUNT_REWARD].AsArray.Select(iDAccount => iDAccount.AsBinary));
+        IDsAccountCoinbase.AddRange(iDsAccount[NAME_FIELD_IDS_ACCOUNT_COINBASE].AsArray.Select(iDAccount => iDAccount.AsBinary));
       }
 
       if (SettingsStored.FindById(ID_BUDGET) is BsonDocument budget)
@@ -141,36 +139,13 @@ internal partial class BlockchainBToken : Blockchain
       }
     }
 
-    byte[] DeriveIDAccountCoinbase()
-    {
-      if (KeyPublicExtended == null || !Blockchain.TXPool.IsAnySegmentOpen())
-        return null;
-
-      (byte[] chainCode, byte[] keyPublic) = Crypto.DecodeKeyPublicExtended(KeyPublicExtended);
-
-      while (IndexDerivationNext < COUNT_SEGMENTS)
-        if (Crypto.DeriveKeyPublicChild(chainCode, keyPublic, IndexDerivationNext++) is byte[] keyPublicChild)
-        {
-          byte[] iDAccount = Crypto.ComputeHash160(keyPublicChild);
-
-          IDsAccountCoinbase.Add(iDAccount);
-          StoreKeyPublicExtended();
-
-          if (Blockchain.TXPool.CanReceive(iDAccount))
-            return iDAccount;
-        }
-
-      return null;
-    }
-
-    void StoreKeyPublicExtended()
+    void StoreIDsAccount()
     {
       SettingsStored.Upsert(new BsonDocument
       {
-        ["_id"] = ID_KEY_PUBLIC_EXTENDED,
-        [ID_KEY_PUBLIC_EXTENDED] = KeyPublicExtended,
-        [NAME_FIELD_INDEX_DERIVATION_NEXT] = (long)IndexDerivationNext,
-        [NAME_FIELD_IDS_ACCOUNT] = new BsonArray(IDsAccountCoinbase.Select(iDAccount => new BsonValue(iDAccount)))
+        ["_id"] = ID_IDS_ACCOUNT,
+        [NAME_FIELD_IDS_ACCOUNT_REWARD] = new BsonArray(IDsAccountReward.Select(iDAccount => new BsonValue(iDAccount))),
+        [NAME_FIELD_IDS_ACCOUNT_COINBASE] = new BsonArray(IDsAccountCoinbase.Select(iDAccount => new BsonValue(iDAccount)))
       });
     }
 
@@ -185,28 +160,16 @@ internal partial class BlockchainBToken : Blockchain
       blocksAwaitingAnchor.DeleteMany(queryPruned);
     }
 
-    internal void StartMining(long budget, string keyPublicExtended)
+    internal void StartMining(long budget, List<byte[]> iDsAccountReward)
     {
       if (budget <= 0)
         throw new ProtocolException($"Budget {budget} must be above zero.", "budget");
 
-      if (keyPublicExtended != KeyPublicExtended)
-      {
-        try
-        {
-          Crypto.DecodeKeyPublicExtended(keyPublicExtended);
-        }
-        catch (FormatException exception)
-        {
-          throw new ProtocolException(exception.Message, ID_KEY_PUBLIC_EXTENDED);
-        }
+      IDsAccountReward = iDsAccountReward;
+      IDsAccountCoinbase.RemoveAll(id => !IDsAccountReward.Any(i => i.IsAllBytesEqual(id)));
+      BalancesRevenue = null;
 
-        KeyPublicExtended = keyPublicExtended;
-        IndexDerivationNext = 0;
-        IDsAccountCoinbase = new();
-        BalancesRevenue = null;
-        StoreKeyPublicExtended();
-      }
+      StoreIDsAccount();
 
       Budget = budget;
 
@@ -251,7 +214,7 @@ internal partial class BlockchainBToken : Blockchain
       if (SettingsStored.FindById(ID_BUDGET) is BsonDocument budget
         && budget.TryGetValue(NAME_FIELD_IS_MINING, out BsonValue isMining)
         && isMining.AsBoolean)
-        StartMining(Budget, KeyPublicExtended);
+        StartMining(Budget, IDsAccountReward);
     }
 
     internal bool IsMining()
@@ -331,10 +294,16 @@ internal partial class BlockchainBToken : Blockchain
         return;
       }
 
-      if ((IDsAccountCoinbase.Find(Blockchain.TXPool.CanReceive) ?? DeriveIDAccountCoinbase()) is not byte[] iDAccountCoinbase)
+      if (IDsAccountReward.Find(Blockchain.TXPool.CanReceive) is not byte[] iDAccountCoinbase)
       {
         ReasonIdle = REASON_IDLE_COINBASE_ACCOUNT_MISSING;
         return;
+      }
+
+      if (!IsAccountTracked(iDAccountCoinbase))
+      {
+        IDsAccountCoinbase.Add(iDAccountCoinbase);
+        StoreIDsAccount();
       }
 
       Block block;

@@ -33,7 +33,7 @@ internal partial class BlockchainBToken : Blockchain
         ["costAnchor"] = AnchorerParent.GetCostAnchor(FeeAnchor),
         ["reasonIdle"] = ReasonIdle,
         ["reasonStop"] = ReasonStop,
-        ["keyPublicExtended"] = KeyPublicExtended,
+        ["keyPublicExtended"] = null,
         ["revenue"] = balancesRevenue?.Values.Sum(),
         ["blockReward"] = GetBlockReward(Blockchain.GetHeight() + 1),
         ["countSegments"] = COUNT_SEGMENTS,
