@@ -9,6 +9,7 @@ public partial class Node
   internal BlockchainBitcoin.WalletBitcoin WalletBitcoin;
   internal BlockchainBitcoin.SettlerBitcoin SettlerBitcoin;
   internal BlockchainBToken.Miner MinerBToken;
+  RPCServer ServerRPC;
 
 
   public Node(ICommunication communication)
@@ -58,6 +59,13 @@ public partial class Node
 
   public async Task Start(int portRPC)
   {
+    await Start();
+
+    await ServerRPC.Start(portRPC);
+  }
+
+  public async Task Start()
+  {
     await NetworkBToken.BlockchainBToken.RunLocked(() =>
     {
       NetworkBToken.BlockchainBToken.Load();
@@ -68,6 +76,11 @@ public partial class Node
 
     NetworkBToken.Start();
 
-    await new RPCServer(this, portRPC).Start();
+    ServerRPC = new(this);
+  }
+
+  public async Task<byte[]> Respond(byte[] request)
+  {
+    return await Task.Run(() => ServerRPC.Respond(request)).ConfigureAwait(false);
   }
 }

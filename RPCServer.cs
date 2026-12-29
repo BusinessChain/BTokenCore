@@ -8,24 +8,24 @@ public partial class Node
   internal class RPCServer
   {
     Node Node;
-    HttpListener HttpListener = new();
     RecordTransitions Transitions;
 
 
-    public RPCServer(Node node, int port)
+    public RPCServer(Node node)
     {
       Node = node;
       Transitions = new([node.NetworkBitcoin.Blockchain, node.NetworkBToken.Blockchain]);
-      HttpListener.Prefixes.Add($"http://127.0.0.1:{port}/");
     }
 
-    public async Task Start()
+    public async Task Start(int port)
     {
-      HttpListener.Start();
+      HttpListener httpListener = new();
+      httpListener.Prefixes.Add($"http://127.0.0.1:{port}/");
+      httpListener.Start();
 
       while (true)
       {
-        HttpListenerContext context = await HttpListener.GetContextAsync().ConfigureAwait(false);
+        HttpListenerContext context = await httpListener.GetContextAsync().ConfigureAwait(false);
 
         if (context.Request.HttpMethod == "POST")
           Serve(context);
@@ -55,7 +55,7 @@ public partial class Node
       { }
     }
 
-    async Task<byte[]> Respond(byte[] message)
+    internal async Task<byte[]> Respond(byte[] message)
     {
       Dictionary<string, object> response = new() { ["jsonrpc"] = "2.0", ["id"] = null };
 
