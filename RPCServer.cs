@@ -691,7 +691,7 @@ public partial class Node
       BlockchainBitcoin.TXBitcoin tX = await Node.NetworkBToken.BlockchainBToken.RunLocked(() =>
       {
         Node.WalletBitcoin.CheckSynchronized();
-        Node.MinerBToken.StopMining(BlockchainBToken.Miner.REASON_STOP_WITHDRAWAL);
+        Node.MinerBToken.StopMining(null);
 
         return Node.WithdrawerBitcoin.CreateTXWithdrawal(iDAccount, fee, wallet);
       });

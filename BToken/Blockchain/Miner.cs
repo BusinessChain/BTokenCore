@@ -35,7 +35,6 @@ internal partial class BlockchainBToken : Blockchain
     const string REASON_IDLE_FUNDS_INSUFFICIENT = "fundsInsufficient";
     const string REASON_IDLE_FUNDS_LOCKED = "fundsLocked";
     const string REASON_STOP_ERROR = "error";
-    internal const string REASON_STOP_WITHDRAWAL = "withdrawal";
 
     internal const string NAME_COLLECTION_CREDITS = "creditsMiner";
     const string ID_BUDGET = "budget";
