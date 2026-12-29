@@ -253,7 +253,7 @@ internal partial class BlockchainBToken : Blockchain
         : null;
     }
 
-    Account LoadAccountSwept(byte[] iDAccount)
+    internal Account LoadAccountSwept(byte[] iDAccount)
     {
       Account account = Segments[GetIndexSegment(iDAccount)].LoadAccount(iDAccount, GetHeightBlockAppliedLast() + 1);
 

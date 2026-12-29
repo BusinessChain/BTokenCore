@@ -12,7 +12,7 @@ internal partial class BlockchainBToken : Blockchain
     BlockchainBToken Blockchain;
     ILiteCollection<AtomicSwap> AtomicSwaps;
 
-    record struct Reservation(AtomicSwap AtomicSwap, byte[] IDAccountReceive, int HeightBitcoinReservation, int HeightDeadline, int HeightBitcoinDeadline, int? HeightBitcoinPayment);
+    record struct Reservation(AtomicSwap AtomicSwap, byte[] IDAccountReceive, int HeightBitcoinReservation, int HeightBlockExpired, int HeightDeadline, int HeightBitcoinDeadline, int? HeightBitcoinPayment);
 
 
     internal DatabaseAtomicSwaps(BlockchainBToken blockchain)
@@ -127,7 +127,7 @@ internal partial class BlockchainBToken : Blockchain
 
       IEnumerable<AtomicSwap> atomicSwapsUnpaid = AtomicSwaps.Find(Query.Between(nameof(AtomicSwap.HeightBitcoinOpenLast), heightBitcoinFirst, heightBitcoinLast))
         .Where(s => !reservations.ContainsKey(s.ID))
-        .Select(s => new Reservation(s, null, 0, 0, 0, null))
+        .Select(s => new Reservation(s, null, 0, 0, 0, 0, null))
         .Concat(reservations.Values.Where(r => r.HeightBitcoinPayment == null))
         .Where(r => GetHeightBitcoinEnd(r.AtomicSwap, r) >= heightBitcoinFirst && GetHeightBitcoinEnd(r.AtomicSwap, r) <= heightBitcoinLast)
         .Select(r => r.AtomicSwap);
@@ -142,7 +142,7 @@ internal partial class BlockchainBToken : Blockchain
         .ToList();
     }
 
-    internal List<(AtomicSwap atomicSwap, (byte[] iDAccountReceive, int heightBitcoinReservation, int depthReservation, int heightBitcoinDeadline)? reservation, (byte[] iDAccountReceive, int heightBitcoinPayment)? payment, int heightBitcoinEnd, bool isFinished)> LoadAtomicSwaps()
+    internal List<(AtomicSwap atomicSwap, (byte[] iDAccountReceive, int heightBitcoinReservation, int depthSecured, int heightBitcoinDeadline)? reservation, (byte[] iDAccountReceive, int heightBitcoinPayment)? payment, int heightBitcoinEnd, bool isFinished)> LoadAtomicSwaps()
     {
       const int COUNT_BLOCKS_WALK = TXOutputAtomicSwap.COUNT_BLOCKS_OPEN_MAX + TXOutputAtomicSwap.COUNT_BLOCKS_LISTED_FINISHED;
 
@@ -200,13 +200,17 @@ internal partial class BlockchainBToken : Blockchain
     int GetDepth(Reservation reservation)
     {
       Header headerTip = Blockchain.ChainRoot.HeaderTipBlockchain;
-      int heightBlockFirst = GetHeightBlockFirst(headerTip, reservation);
-      Header headerBlockFirst = headerTip.GetHeaderAncestor(heightBlockFirst);
-      int heightMax = heightBlockFirst;
+      int heightBlockSecured = Math.Max(reservation.AtomicSwap.HeightCreated, reservation.HeightBlockExpired);
+
+      if (reservation.AtomicSwap.IDCustomToken != null)
+        heightBlockSecured = Math.Max(heightBlockSecured, Blockchain.Accounts.LoadAccountSwept(reservation.IDAccountReceive)?.HeightAccountCreated ?? headerTip.Height);
+
+      Header headerBlockSecured = headerTip.GetHeaderAncestor(heightBlockSecured);
+      int heightMax = heightBlockSecured;
 
       Blockchain.ChainRoot.FindInTree<Chain>(chain =>
       {
-        if (chain.HeaderTip.GetHeaderAncestor(heightBlockFirst) != headerBlockFirst)
+        if (chain.HeaderTip.GetHeaderAncestor(heightBlockSecured) != headerBlockSecured)
           heightMax = Math.Max(heightMax, chain.HeaderTip.Height);
 
         return null;
@@ -264,7 +268,7 @@ internal partial class BlockchainBToken : Blockchain
               && headerBitcoin.Height <= atomicSwap.HeightBitcoinOpenLast
               && (!reservations.TryGetValue(atomicSwap.ID, out Reservation reservation)
                 || reservation.HeightBitcoinPayment == null && reservation.HeightBitcoinDeadline <= headerBitcoin.Height))
-              reservations[atomicSwap.ID] = new(atomicSwap, settlement.IDAccountReceive, headerBitcoin.Height, heightWalk + TXOutputAtomicSwap.COUNT_BLOCKS_RESERVATION_EXPIRES, int.MaxValue, null);
+              reservations[atomicSwap.ID] = new(atomicSwap, settlement.IDAccountReceive, headerBitcoin.Height, reservation.HeightDeadline - 1, heightWalk + TXOutputAtomicSwap.COUNT_BLOCKS_RESERVATION_EXPIRES, int.MaxValue, null);
 
           CountPayments(headerBitcoin, reservations);
         }
