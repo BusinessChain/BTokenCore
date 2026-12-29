@@ -12,6 +12,7 @@ internal partial class BlockchainBitcoin
     const string NAME_FIELD_FEE_MAX = "feeMax";
     const string NAME_FIELD_HEIGHT_DEADLINE = "heightDeadline";
     const string NAME_FIELD_REASON_CANCELLED = "reasonCancelled";
+    const string NAME_FIELD_HEIGHT_FUNDS_MISSING = "heightFundsMissing";
     const string REASON_CANCELLED_EXPIRED = "expired";
     internal const string REASON_CANCELLED_DELETED = "deleted";
     internal const string REASON_CANCELLED_UNRESERVED = "unreserved";
@@ -33,13 +34,20 @@ internal partial class BlockchainBitcoin
       : base(blockchain, "settlements", "Settlement", BlockchainBToken.TXOutputAtomicSwap.COUNT_BLOCKS_LISTED_FINISHED)
     {
       Network = network;
+      network.Settler = this;
       Wallet = wallet;
       wallet.SendersTX.Add(this);
       LiteDatabase = blockchain.LiteDatabase;
       BlockchainBToken = blockchainBToken;
 
-      blockchain.OnBlockInserted += ReplacePayments;
-      blockchainBToken.OnBlockInserted += ReplacePayments;
+      blockchain.OnBlockInserted += HandleBlockInserted;
+      blockchainBToken.OnBlockInserted += HandleBlockInserted;
+    }
+
+    void HandleBlockInserted(Block block)
+    {
+      if (block.Header.HeaderNext == null)
+        ReplacePayments();
     }
 
     protected override bool TryRemoveTXQueued(TX tX)
@@ -55,6 +63,37 @@ internal partial class BlockchainBitcoin
         Query.EQ(NAME_FIELD_FEE_MAX, BsonValue.Null),
         Query.EQ(NAME_FIELD_HEIGHT_CONFIRMED, 0),
         Query.LTE(NAME_FIELD_HEIGHT_SENT, block.Header.Height - BlockchainBToken.TXOutputAtomicSwap.COUNT_BLOCKS_RESERVATION_EXPIRES)));
+
+      DeletePaymentsUnfunded(block.Header.Height);
+    }
+
+    void DeletePaymentsUnfunded(int height)
+    {
+      foreach (BsonDocument documentPayment in LoadDocumentsPaymentUnconfirmed())
+      {
+        TXBitcoin payment = (TXBitcoin)ParseTXStored(documentPayment);
+        bool isFundsMissingStored = documentPayment.ContainsKey(NAME_FIELD_HEIGHT_FUNDS_MISSING);
+
+        if (!Wallet.LoadOutputsSpent(payment).Contains(null))
+        {
+          if (isFundsMissingStored)
+          {
+            documentPayment.Remove(NAME_FIELD_HEIGHT_FUNDS_MISSING);
+            TXsStored.Update(documentPayment);
+          }
+        }
+        else if (!isFundsMissingStored)
+        {
+          documentPayment[NAME_FIELD_HEIGHT_FUNDS_MISSING] = height;
+          TXsStored.Update(documentPayment);
+        }
+        else if (height - documentPayment[NAME_FIELD_HEIGHT_FUNDS_MISSING].AsInt32 >= BITCOIN_REORG_MARGIN)
+        {
+          DeleteTX(payment);
+
+          Console.WriteLine($"Settlement TX {payment.Hash.ToHexString()} deleted at {Blockchain.NameToken} height {height}, because its funds have been missing for {BITCOIN_REORG_MARGIN} blocks.");
+        }
+      }
     }
 
     protected override bool TryReplaceTXByVersion(BsonDocument documentTX, TX tX, TX tXConflicting)
@@ -278,9 +317,9 @@ internal partial class BlockchainBitcoin
         Query.Not(NAME_FIELD_FEE_MAX, BsonValue.Null))).ToList();
     }
 
-    void ReplacePayments(Block block)
+    internal void ReplacePayments()
     {
-      if (block.Header.HeaderNext != null || !Network.IsPeerConnected())
+      if (!Blockchain.IsBlockTipAtHeaderTip() || !Network.IsPeerConnected())
         return;
 
       int heightTip = Blockchain.GetHeight();

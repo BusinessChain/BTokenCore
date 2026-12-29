@@ -15,7 +15,7 @@ internal partial class NetworkBitcoin : Network
       if (countHeaders == 0)
       {
         if (peer.StateCurrent == Peer.StateProtocol.HeaderDownload)
-          peer.StateCurrent = Peer.StateProtocol.Idle;
+          await CompleteHeaderDownload(peer);
 
         return;
       }
@@ -41,7 +41,26 @@ internal partial class NetworkBitcoin : Network
           await GetHeadersMessage.SendGetHeaders(peer, [headerTipReceivedLast.Hash]);
         }
         else
-          peer.StateCurrent = Peer.StateProtocol.Idle;
+          await CompleteHeaderDownload(peer);
+      }
+    }
+
+    static async Task CompleteHeaderDownload(Peer peer)
+    {
+      peer.StateCurrent = Peer.StateProtocol.Idle;
+
+      NetworkBitcoin network = (NetworkBitcoin)peer.Network;
+
+      if (network.Settler == null)
+        return;
+
+      try
+      {
+        await network.Blockchain.RunLocked(network.Settler.ReplacePayments);
+      }
+      catch (Exception exception)
+      {
+        Console.WriteLine($"Check of the waiting payments failed: {exception}");
       }
     }
   }

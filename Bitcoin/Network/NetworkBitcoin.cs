@@ -7,6 +7,7 @@ internal partial class NetworkBitcoin : Network
   List<TX> TXsQueued = new();
 
   internal BlockchainBitcoin.AnchorerBitcoin Anchorer;
+  internal BlockchainBitcoin.SettlerBitcoin Settler;
 
 
   internal NetworkBitcoin(
