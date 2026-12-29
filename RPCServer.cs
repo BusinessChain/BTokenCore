@@ -79,7 +79,8 @@ public partial class Node
           case "startMining":
             await StartMining(
               ReadInt64(parameters, "budget"),
-              ReadIDsAccount(parameters, "addresses")).ConfigureAwait(false);
+              ReadIDsAccount(parameters, "addresses"),
+              ReadWallet(parameters)).ConfigureAwait(false);
             break;
 
           case "stopMining":
@@ -185,21 +186,23 @@ public partial class Node
               ReadBytesHex(parameters, "signature")).ConfigureAwait(false);
             break;
 
-          case "getKeysMiner":
-            result = await GetKeysMiner().ConfigureAwait(false);
+          case "trackAddresses":
+            await TrackAddresses(ReadIDsAccount(parameters, "addresses")).ConfigureAwait(false);
             break;
 
           case "withdrawBitcoin":
             result = await WithdrawBitcoin(
               ReadIDAccount(parameters, "address"),
-              ReadInt64(parameters, "fee")).ConfigureAwait(false);
+              ReadInt64(parameters, "fee"),
+              ReadWallet(parameters)).ConfigureAwait(false);
             break;
 
           case "reserveAtomicSwap":
             result = await ReserveAtomicSwap(
               ReadIDAtomicSwap(parameters),
               ReadIDAccount(parameters, "addressReceive"),
-              ReadInt64(parameters, "fee")).ConfigureAwait(false);
+              ReadInt64(parameters, "fee"),
+              ReadWallet(parameters)).ConfigureAwait(false);
             break;
 
           case "payAtomicSwap":
@@ -208,11 +211,12 @@ public partial class Node
               ReadIDAccount(parameters, "addressReceive"),
               ReadIDAccount(parameters, "address"),
               ReadInt64(parameters, "amountBitcoin"),
-              ReadInt64(parameters, "feeMax")).ConfigureAwait(false);
+              ReadInt64(parameters, "feeMax"),
+              ReadWallet(parameters)).ConfigureAwait(false);
             break;
 
-          case "importKeysMiner":
-            await ImportKeysMiner(ReadStrings(parameters, "bitcoin")).ConfigureAwait(false);
+          case "resumePayments":
+            await ResumePayments(ReadWallet(parameters)).ConfigureAwait(false);
             break;
 
           case "getAccount":
@@ -223,7 +227,7 @@ public partial class Node
             result = parameters.ValueKind != JsonValueKind.Object || !parameters.EnumerateObject().Any()
               ? await GetAtomicSwaps([], isAll: true, isBToken: false, null, null).ConfigureAwait(false)
               : await GetAtomicSwaps(
-                new(ReadIDsAccount(parameters, "addresses"), new EqualityComparerByteArray()),
+                ReadIDsAccountUnique(parameters),
                 isAll: false,
                 IsFirstParameterGiven(parameters, "isBToken", "iDCustomToken", "name") && ReadBool(parameters, "isBToken"),
                 IsFirstParameterGiven(parameters, "iDCustomToken", "name") ? ReadIDCustomToken(parameters) : null,
@@ -247,7 +251,8 @@ public partial class Node
           case "getSnapshotState":
             result = await GetSnapshotState(
               ReadInt32(parameters, "secondsAgeMax"),
-              ReadInt32(parameters, "countTXsPool")).ConfigureAwait(false);
+              ReadInt32(parameters, "countTXsPool"),
+              parameters.TryGetProperty("addresses", out _) ? ReadIDsAccountUnique(parameters) : []).ConfigureAwait(false);
             break;
 
           case "getTXsBlock":
@@ -421,6 +426,23 @@ public partial class Node
       return ReadStrings(element, property).Select(a => DecodeBase58Check(a, property, Crypto.Base58CheckToBinary)).ToList();
     }
 
+    static HashSet<byte[]> ReadIDsAccountUnique(JsonElement element)
+    {
+      return new(ReadIDsAccount(element, "addresses"), new EqualityComparerByteArray());
+    }
+
+    static Wallet ReadWallet(JsonElement element)
+    {
+      try
+      {
+        return new(ReadStrings(element, "keysPrivate"));
+      }
+      catch (Exception exception) when (exception is FormatException or ArgumentException)
+      {
+        throw new ProtocolException("The parameter keysPrivate contains an entry that is no private key.", "keysPrivate");
+      }
+    }
+
     static byte[] ReadIDCustomToken(JsonElement element)
     {
       return ReadBase58Check(element, "iDCustomToken", "", Crypto.DecodeIDCustomToken);
@@ -443,12 +465,12 @@ public partial class Node
       }
     }
 
-    async Task StartMining(long budget, List<byte[]> iDsAccountReward)
+    async Task StartMining(long budget, List<byte[]> iDsAccountReward, Wallet wallet)
     {
       if (iDsAccountReward.Count == 0)
         throw new ProtocolException("The parameter addresses is empty.", "addresses");
 
-      await Node.NetworkBToken.BlockchainBToken.RunLocked(() => Node.MinerBToken.StartMining(budget, iDsAccountReward));
+      await Node.NetworkBToken.BlockchainBToken.RunLocked(() => Node.MinerBToken.StartMining(budget, iDsAccountReward, wallet));
     }
 
     async Task StopMining()
@@ -456,7 +478,7 @@ public partial class Node
       await Node.NetworkBToken.BlockchainBToken.RunLocked(() => Node.MinerBToken.StopMining(null));
     }
 
-    async Task<Dictionary<string, object>> GetSnapshotState(int secondsAgeMax, int countTXsPool)
+    async Task<Dictionary<string, object>> GetSnapshotState(int secondsAgeMax, int countTXsPool, HashSet<byte[]> iDsAccount)
     {
       return new Dictionary<string, object>
       {
@@ -479,7 +501,8 @@ public partial class Node
         ["blockchains"] = await Node.NetworkBToken.BlockchainBToken.RunLocked(() =>
         {
           Dictionary<string, object> snapshotBitcoin = Node.NetworkBitcoin.Blockchain.GetSnapshotState(secondsAgeMax);
-          snapshotBitcoin["anchorer"] = Node.MinerBToken.AnchorerParent.GetSnapshotState();
+          snapshotBitcoin["anchorer"] = Node.MinerBToken.AnchorerParent.GetSnapshotState(iDsAccount);
+          snapshotBitcoin["paymentsWithoutKey"] = Node.SettlerBitcoin.GetSnapshotPaymentsWithoutKey();
 
           Dictionary<string, object> snapshotBToken = Node.NetworkBToken.BlockchainBToken.GetSnapshotState(secondsAgeMax);
           snapshotBToken["miner"] = Node.MinerBToken.GetSnapshotState();
@@ -650,20 +673,17 @@ public partial class Node
       };
     }
 
-    async Task<Dictionary<string, object>> GetKeysMiner()
+    async Task TrackAddresses(List<byte[]> iDsAccount)
     {
-      return await Node.NetworkBToken.BlockchainBToken.RunLocked(() => new Dictionary<string, object>
-      {
-        ["bitcoin"] = Node.WalletBitcoin.GetKeysPrivate()
-      });
+      await Node.NetworkBToken.BlockchainBToken.RunLocked(() => Node.WalletBitcoin.TrackAccounts(iDsAccount));
     }
 
-    async Task<Dictionary<string, object>> WithdrawBitcoin(byte[] iDAccount, long fee)
+    async Task<Dictionary<string, object>> WithdrawBitcoin(byte[] iDAccount, long fee, Wallet wallet)
     {
       BlockchainBitcoin.TXBitcoin tX = await Node.NetworkBToken.BlockchainBToken.RunLocked(() =>
       {
         Node.MinerBToken.StopMining(BlockchainBToken.Miner.REASON_STOP_WITHDRAWAL);
-        return Node.WalletBitcoin.CreateTXWithdrawal(iDAccount, fee);
+        return Node.WalletBitcoin.CreateTXWithdrawal(iDAccount, fee, wallet);
       });
 
       return new Dictionary<string, object>
@@ -674,10 +694,10 @@ public partial class Node
       };
     }
 
-    async Task<Dictionary<string, object>> ReserveAtomicSwap(byte[] iDAtomicSwap, byte[] iDAccountReceive, long fee)
+    async Task<Dictionary<string, object>> ReserveAtomicSwap(byte[] iDAtomicSwap, byte[] iDAccountReceive, long fee, Wallet wallet)
     {
       BlockchainBitcoin.TXBitcoin tX = await Node.NetworkBToken.BlockchainBToken.RunLocked(() =>
-        Node.SettlerBitcoin.CreateTXSettlement(iDAtomicSwap, iDAccountReceive, null, 0, fee, 0));
+        Node.SettlerBitcoin.CreateTXSettlement(iDAtomicSwap, iDAccountReceive, null, 0, fee, 0, wallet));
 
       return new Dictionary<string, object>
       {
@@ -685,7 +705,7 @@ public partial class Node
       };
     }
 
-    async Task<Dictionary<string, object>> PayAtomicSwap(byte[] iDAtomicSwap, byte[] iDAccountReceive, byte[] iDAccountPaid, long amountPaid, long feeMax)
+    async Task<Dictionary<string, object>> PayAtomicSwap(byte[] iDAtomicSwap, byte[] iDAccountReceive, byte[] iDAccountPaid, long amountPaid, long feeMax, Wallet wallet)
     {
       BlockchainBitcoin.TXBitcoin tX = await Node.NetworkBToken.BlockchainBToken.RunLocked(() =>
       {
@@ -698,7 +718,7 @@ public partial class Node
         if (heightBitcoinDeadline <= Node.NetworkBitcoin.Blockchain.GetHeight())
           throw new ProtocolException($"No Bitcoin block is left to pay the atomic swap {iDAtomicSwap.ToHexString()}.", "iDAtomicSwap");
 
-        return Node.SettlerBitcoin.CreateTXSettlement(iDAtomicSwap, iDAccountReceive, iDAccountPaid, amountPaid, feeMax, heightBitcoinDeadline);
+        return Node.SettlerBitcoin.CreateTXSettlement(iDAtomicSwap, iDAccountReceive, iDAccountPaid, amountPaid, feeMax, heightBitcoinDeadline, wallet);
       });
 
       return new Dictionary<string, object>
@@ -707,19 +727,9 @@ public partial class Node
       };
     }
 
-    async Task ImportKeysMiner(List<string> keysBitcoin)
+    async Task ResumePayments(Wallet wallet)
     {
-      await Node.NetworkBToken.BlockchainBToken.RunLocked(() =>
-      {
-        try
-        {
-          Node.WalletBitcoin.AddKeys(keysBitcoin);
-        }
-        catch (FormatException exception)
-        {
-          throw new ProtocolException(exception.Message, "bitcoin");
-        }
-      });
+      await Node.NetworkBToken.BlockchainBToken.RunLocked(() => Node.SettlerBitcoin.ResumePayments(wallet));
     }
 
     async Task<Dictionary<string, object>> GetNameCustomToken(Func<BlockchainBToken, (byte[] iDAccount, BlockchainBToken.Issuance issuance)?> getIssuance)
@@ -788,7 +798,7 @@ public partial class Node
             && atomicSwap.TryGetValue("heightBitcoinDeadline", out object heightBitcoinDeadline)
             && iDsAccountOwn.Contains(((string)atomicSwap["addressReceive"]).Base58CheckToBinary()))
           {
-            (long? feePaymentLow, long? feePaymentHigh) = Node.SettlerBitcoin.GetLimitsFeePayment((long)atomicSwap["amountBitcoin"], (int)heightBitcoinDeadline);
+            (long? feePaymentLow, long? feePaymentHigh) = Node.SettlerBitcoin.GetLimitsFeePayment((long)atomicSwap["amountBitcoin"], (int)heightBitcoinDeadline, iDsAccountOwn);
 
             if (feePaymentLow != null)
               atomicSwap["feePaymentLow"] = feePaymentLow;

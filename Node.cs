@@ -66,11 +66,7 @@ public partial class Node
 
   public async Task Start()
   {
-    await NetworkBToken.BlockchainBToken.RunLocked(() =>
-    {
-      NetworkBToken.BlockchainBToken.Load();
-      MinerBToken.ResumeMining();
-    });
+    await NetworkBToken.BlockchainBToken.RunLocked(NetworkBToken.BlockchainBToken.Load);
 
     NetworkBitcoin.Start();
 

@@ -5,7 +5,7 @@ namespace BTokenCore;
 
 internal partial class BlockchainBitcoin
 {
-  internal class SettlerBitcoin : SenderTX
+  internal partial class SettlerBitcoin : SenderTX
   {
     const string NAME_FIELD_ID_ATOMIC_SWAP = "iDAtomicSwap";
     const string NAME_FIELD_FEE_START = "feeStart";
@@ -28,6 +28,7 @@ internal partial class BlockchainBitcoin
     WalletBitcoin Wallet;
     LiteDatabase LiteDatabase;
     BlockchainBToken BlockchainBToken;
+    Wallet WalletPayments = new([]);
 
 
     internal SettlerBitcoin(BlockchainBitcoin blockchain, NetworkBitcoin network, WalletBitcoin wallet, BlockchainBToken blockchainBToken)
@@ -65,6 +66,23 @@ internal partial class BlockchainBitcoin
         Query.LTE(NAME_FIELD_HEIGHT_SENT, block.Header.Height - BlockchainBToken.TXOutputAtomicSwap.COUNT_BLOCKS_RESERVATION_EXPIRES)));
 
       DeletePaymentsUnfunded(block.Header.Height);
+
+      WalletPayments.RemoveKeysExcept(new(LoadPaymentsWaiting(block.Header.Height).SelectMany(p => p.payment.GetIDsAccountInput()), new EqualityComparerByteArray()));
+    }
+
+    List<(byte[] iDAtomicSwap, TXBitcoin payment)> LoadPaymentsWaiting(int height)
+    {
+      return TXsStored.Find(Query.Not(NAME_FIELD_FEE_MAX, BsonValue.Null))
+        .Where(d => d[NAME_FIELD_HEIGHT_CONFIRMED].AsInt32 == 0 || height - d[NAME_FIELD_HEIGHT_CONFIRMED].AsInt32 + 1 < BITCOIN_REORG_MARGIN)
+        .Select(d => (d[NAME_FIELD_ID_ATOMIC_SWAP].AsBinary, (TXBitcoin)ParseTXStored(d)))
+        .ToList();
+    }
+
+    internal void ResumePayments(Wallet wallet)
+    {
+      WalletPayments.AddKeys(wallet, LoadPaymentsWaiting(Blockchain.GetHeight()).SelectMany(p => p.payment.GetIDsAccountInput()));
+
+      ReplacePayments();
     }
 
     void DeletePaymentsUnfunded(int height)
@@ -119,13 +137,12 @@ internal partial class BlockchainBitcoin
       TXsStored.Insert(documentTX);
     }
 
-    List<WalletBitcoin.TXOutputOwned> SelectOutputs(long value, Func<WalletBitcoin.TXOutputOwned, bool> isSelectable)
+    List<WalletBitcoin.TXOutputOwned> SelectOutputs(long value, Func<byte[], bool> isAccountSelected)
     {
       List<WalletBitcoin.TXOutputOwned> outputs = [];
       long valueSelected = 0;
 
-      foreach (WalletBitcoin.TXOutputOwned output in Wallet.LoadOutputsFree()
-        .Where(isSelectable)
+      foreach (WalletBitcoin.TXOutputOwned output in Wallet.LoadOutputsFree(isAccountSelected)
         .OrderByDescending(o => o.Value)
         .Take(COUNT_INPUTS_MAX))
       {
@@ -139,11 +156,11 @@ internal partial class BlockchainBitcoin
       return outputs;
     }
 
-    internal TXBitcoin CreateTXSettlement(byte[] iDAtomicSwap, byte[] iDAccountReceive, byte[] iDAccountPaid, long amountPaid, long feeMax, int heightDeadline)
+    internal TXBitcoin CreateTXSettlement(byte[] iDAtomicSwap, byte[] iDAccountReceive, byte[] iDAccountPaid, long amountPaid, long feeMax, int heightDeadline, Wallet wallet)
     {
       bool isPayment = iDAccountPaid != null;
       string nameParameterFee = isPayment ? "feeMax" : "fee";
-      List<WalletBitcoin.TXOutputOwned> outputsSpent = SelectOutputs(amountPaid + feeMax, o => isPayment || o.IDAccount.IsAllBytesEqual(iDAccountReceive));
+      List<WalletBitcoin.TXOutputOwned> outputsSpent = SelectOutputs(amountPaid + feeMax, id => wallet.IsKeyOwned(id) && (isPayment || id.IsAllBytesEqual(iDAccountReceive)));
       long valueSpent = outputsSpent.Sum(o => o.Value);
 
       if (outputsSpent.Count == 0 || valueSpent < amountPaid + feeMax)
@@ -163,7 +180,8 @@ internal partial class BlockchainBitcoin
       TXBitcoin tXSettlement = CreateTXSettlement(
         outputsSpent,
         isPayment ? [new TXOutputP2PKH(amountPaid, iDAccountPaid), tXOutputSettlement] : [tXOutputSettlement],
-        fee);
+        fee,
+        wallet);
 
       BsonDocument documentSettlement = CreateDocumentTXStored(tXSettlement);
       documentSettlement[NAME_FIELD_ID_ATOMIC_SWAP] = iDAtomicSwap;
@@ -183,12 +201,15 @@ internal partial class BlockchainBitcoin
         throw new ProtocolException($"No connected Bitcoin peer accepts the transaction with the fee {fee}, so it was not sent.", nameParameterFee);
       }
 
+      if (isPayment)
+        WalletPayments.AddKeys(wallet, outputsSpent.Select(o => o.IDAccount));
+
       Console.WriteLine($"Settlement TX {tXSettlement.Hash.ToHexString()} with fee {tXSettlement.Fee} {(isPayment ? $"pays {amountPaid} to {iDAccountPaid.BinaryToBase58Check()} for" : "reserves")} atomic swap {iDAtomicSwap.ToHexString()}.");
 
       return tXSettlement;
     }
 
-    TXBitcoin CreateTXSettlement(List<WalletBitcoin.TXOutputOwned> outputsSpent, List<TXOutput> tXOutputs, long fee)
+    TXBitcoin CreateTXSettlement(List<WalletBitcoin.TXOutputOwned> outputsSpent, List<TXOutput> tXOutputs, long fee, Wallet wallet)
     {
       TXBitcoin tXSettlement = Wallet.CreateTX(outputsSpent, 0);
 
@@ -202,7 +223,7 @@ internal partial class BlockchainBitcoin
       if (valueChange >= VALUE_DUST_P2PKH)
         tXSettlement.TXOutputs.Add(new TXOutputP2PKH(valueChange, outputsSpent[0].IDAccount));
 
-      Wallet.SerializeTX(tXSettlement, outputsSpent);
+      Wallet.SerializeTX(tXSettlement, outputsSpent, wallet);
 
       return tXSettlement;
     }
@@ -243,9 +264,9 @@ internal partial class BlockchainBitcoin
       return feeStart + (feeMax - feeStart) * indexRaise / Math.Max(1, countRaises);
     }
 
-    internal (long? feeLow, long? feeHigh) GetLimitsFeePayment(long amountPaid, int heightDeadline)
+    internal (long? feeLow, long? feeHigh) GetLimitsFeePayment(long amountPaid, int heightDeadline, HashSet<byte[]> iDsAccount)
     {
-      List<WalletBitcoin.TXOutputOwned> outputsSpent = SelectOutputs(amountPaid, o => true);
+      List<WalletBitcoin.TXOutputOwned> outputsSpent = SelectOutputs(amountPaid, iDsAccount.Contains);
 
       if (heightDeadline <= Blockchain.GetHeight() || outputsSpent.Sum(o => o.Value) < amountPaid)
         return (null, null);
@@ -353,13 +374,21 @@ internal partial class BlockchainBitcoin
           ? REASON_CANCELLED_EXPIRED
           : BlockchainBToken.AtomicSwaps.GetReasonPaymentCancelled(tXOutputSettlement.IDAtomicSwap, tXOutputSettlement.IDAccountReceive);
 
+        if (!payment.GetIDsAccountInput().All(WalletPayments.IsKeyOwned))
+        {
+          if (reasonCancelled == null)
+            Network.TrySendTX(payment);
+
+          continue;
+        }
+
         TXBitcoin tXReplacement;
 
         if (reasonCancelled != null)
         {
           int lengthCancellation = LENGTH_TX_OVERHEAD + outputsSpent.Count * LENGTH_P2PKH_INPUT + LENGTH_P2PKH_OUTPUT;
 
-          tXReplacement = CreateTXSettlement(outputsSpent, [], payment.Fee + FEE_PER_BYTE_INCREMENTAL_RELAY * lengthCancellation);
+          tXReplacement = CreateTXSettlement(outputsSpent, [], payment.Fee + FEE_PER_BYTE_INCREMENTAL_RELAY * lengthCancellation, WalletPayments);
 
           if (tXReplacement.TXOutputs.Count == 0)
             continue;
@@ -379,7 +408,7 @@ internal partial class BlockchainBitcoin
           TXOutputP2PKH outputPaid = payment.TXOutputs.OfType<TXOutputP2PKH>().First();
           tXOutputSettlement.Serialize();
 
-          tXReplacement = CreateTXSettlement(outputsSpent, [new TXOutputP2PKH(outputPaid.Value, outputPaid.IDAccount), tXOutputSettlement], fee);
+          tXReplacement = CreateTXSettlement(outputsSpent, [new TXOutputP2PKH(outputPaid.Value, outputPaid.IDAccount), tXOutputSettlement], fee, WalletPayments);
 
           if (!Network.TrySendTX(tXReplacement))
             continue;

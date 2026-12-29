@@ -68,6 +68,14 @@ internal partial class BlockchainBitcoin : Blockchain
       return Inputs.Any(i => ((TXBitcoin)tX).Inputs.Any(j => j.IndexOutput == i.IndexOutput && j.TXIDOutput.IsAllBytesEqual(i.TXIDOutput)));
     }
 
+    internal List<byte[]> GetIDsAccountInput()
+    {
+      return Inputs
+        .Select(i => i.IndexScript + i.LengthScript)
+        .Select(indexScriptEnd => Crypto.ComputeHash160(TXRaw[(indexScriptEnd - Crypto.LENGTH_KEY_PUBLIC_COMPRESSED)..indexScriptEnd]))
+        .ToList();
+    }
+
     byte[] GetIDAccountSigner(byte[] buffer, byte[] version, byte[] outputsAndLockTime)
     {
       byte[] script = buffer[Inputs[0].IndexScript..(Inputs[0].IndexScript + Inputs[0].LengthScript)];

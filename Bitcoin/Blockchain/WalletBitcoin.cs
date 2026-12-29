@@ -5,11 +5,13 @@ namespace BTokenCore;
 
 internal partial class BlockchainBitcoin
 {
-  internal class WalletBitcoin : Wallet
+  internal class WalletBitcoin
   {
     BlockchainBitcoin Blockchain;
     NetworkBitcoin Network;
 
+    ILiteCollection<BsonDocument> IDsAccountTrackedStored;
+    HashSet<byte[]> IDsAccountTracked;
     internal ILiteCollection<TXOutputOwned> OutputsOwnedStored;
     internal List<SenderTX> SendersTX = new();
     HashSet<byte[]> IDsOutputWithdrawn = new(new EqualityComparerByteArray());
@@ -17,10 +19,12 @@ internal partial class BlockchainBitcoin
 
 
     internal WalletBitcoin(BlockchainBitcoin blockchain, NetworkBitcoin network)
-      : base(blockchain.NameToken)
     {
       Blockchain = blockchain;
       Network = network;
+
+      IDsAccountTrackedStored = blockchain.LiteDatabase.GetCollection<BsonDocument>("iDsAccountTracked");
+      IDsAccountTracked = new(IDsAccountTrackedStored.FindAll().Select(d => d[NAME_FIELD_ID].AsBinary), new EqualityComparerByteArray());
 
       OutputsOwnedStored = blockchain.LiteDatabase.GetCollection<TXOutputOwned>("outputsOwned");
       OutputsOwnedStored.DeleteAll();
@@ -28,6 +32,17 @@ internal partial class BlockchainBitcoin
       blockchain.OnBlockLoaded += ReplayBlockCompact;
       blockchain.OnBlockInsertedInTransaction += InsertBlock;
       blockchain.OnBlockRolledBackInTransaction += RollBackBlock;
+    }
+
+    internal void TrackAccounts(List<byte[]> iDsAccount)
+    {
+      IDsAccountTrackedStored.Upsert(iDsAccount.Select(id => new BsonDocument { [NAME_FIELD_ID] = id }));
+      IDsAccountTracked.UnionWith(iDsAccount);
+    }
+
+    internal bool IsAccountTracked(byte[] iDAccount)
+    {
+      return IDsAccountTracked.Contains(iDAccount);
     }
 
     void InsertBlock(Block block)
@@ -48,7 +63,7 @@ internal partial class BlockchainBitcoin
           }
 
         for (int i = 0; i < tX.TXOutputs.Count; i++)
-          if (tX.TXOutputs[i] is TXOutputP2PKH tXOutput && IsKeyOwned(tXOutput.IDAccount))
+          if (tX.TXOutputs[i] is TXOutputP2PKH tXOutput && IsAccountTracked(tXOutput.IDAccount))
           {
             OutputsOwnedStored.Insert(new TXOutputOwned
             {
@@ -111,7 +126,7 @@ internal partial class BlockchainBitcoin
       }
     }
 
-    internal List<TXOutputOwned> LoadOutputsFree(SenderTX senderIgnored = null)
+    internal List<TXOutputOwned> LoadOutputsFree(Func<byte[], bool> isAccountSelected, SenderTX senderIgnored = null)
     {
       HashSet<byte[]> iDsOutputOccupied = new(
         SendersTX
@@ -124,7 +139,7 @@ internal partial class BlockchainBitcoin
       iDsOutputOccupied.UnionWith(IDsOutputWithdrawn);
 
       return OutputsOwnedStored.Find(Query.EQ(nameof(TXOutputOwned.HeightSpent), 0))
-        .Where(o => !iDsOutputOccupied.Contains(o.ID))
+        .Where(o => isAccountSelected(o.IDAccount) && !iDsOutputOccupied.Contains(o.ID))
         .ToList();
     }
 
@@ -152,19 +167,19 @@ internal partial class BlockchainBitcoin
       return tX;
     }
 
-    internal void SerializeTX(TXBitcoin tX, List<TXOutputOwned> outputsSpent)
+    internal void SerializeTX(TXBitcoin tX, List<TXOutputOwned> outputsSpent, Wallet wallet)
     {
       tX.Fee = outputsSpent.Sum(o => o.Value) - tX.GetValueOutputs();
 
       if (tX.Fee < 0)
         throw new ProtocolException($"The outputs of the transaction exceed its inputs by {-tX.Fee} satoshis.");
 
-      tX.Serialize(this, outputsSpent.Select(o => o.IDAccount).ToList());
+      tX.Serialize(wallet, outputsSpent.Select(o => o.IDAccount).ToList());
     }
 
-    internal TXBitcoin CreateTXWithdrawal(byte[] iDAccountTarget, long fee)
+    internal TXBitcoin CreateTXWithdrawal(byte[] iDAccountTarget, long fee, Wallet wallet)
     {
-      List<TXOutputOwned> outputsSpent = LoadOutputsFree().OrderByDescending(o => o.Value).Take(COUNT_INPUTS_MAX).ToList();
+      List<TXOutputOwned> outputsSpent = LoadOutputsFree(wallet.IsKeyOwned).OrderByDescending(o => o.Value).Take(COUNT_INPUTS_MAX).ToList();
 
       long value = outputsSpent.Sum(o => o.Value) - fee;
 
@@ -175,7 +190,7 @@ internal partial class BlockchainBitcoin
 
       tXWithdrawal.TXOutputs.Add(new TXOutputP2PKH(value, iDAccountTarget));
 
-      SerializeTX(tXWithdrawal, outputsSpent);
+      SerializeTX(tXWithdrawal, outputsSpent, wallet);
       Network.SendTX(tXWithdrawal);
 
       outputsSpent.ForEach(o => IDsOutputWithdrawn.Add(o.ID));

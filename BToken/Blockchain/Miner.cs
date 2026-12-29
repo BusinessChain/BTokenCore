@@ -10,7 +10,7 @@ internal partial class BlockchainBToken : Blockchain
     BlockchainBToken Blockchain;
     Network NetworkParent;
     internal Anchorer AnchorerParent;
-    List<byte[]> IDsAccountReward = new();
+    List<byte[]> IDsAccountReward;
     internal List<byte[]> IDsAccountCoinbase = new();
 
     const int SECONDS_PERIOD_BUDGET = 600;
@@ -39,8 +39,6 @@ internal partial class BlockchainBToken : Blockchain
 
     const string ID_BUDGET = "budget";
     const string ID_IDS_ACCOUNT = "iDsAccount";
-    const string NAME_FIELD_IS_MINING = "isMining";
-    const string NAME_FIELD_IDS_ACCOUNT_REWARD = "iDsAccountReward";
     const string NAME_FIELD_IDS_ACCOUNT_COINBASE = "iDsAccountCoinbase";
     const string NAME_FIELD_HASH_TX = "hashTX";
     const string NAME_FIELD_INDEX = "index";
@@ -65,7 +63,6 @@ internal partial class BlockchainBToken : Blockchain
 
       if (SettingsStored.FindById(ID_IDS_ACCOUNT) is BsonDocument iDsAccount)
       {
-        IDsAccountReward.AddRange(iDsAccount[NAME_FIELD_IDS_ACCOUNT_REWARD].AsArray.Select(iDAccount => iDAccount.AsBinary));
         IDsAccountCoinbase.AddRange(iDsAccount[NAME_FIELD_IDS_ACCOUNT_COINBASE].AsArray.Select(iDAccount => iDAccount.AsBinary));
       }
 
@@ -144,7 +141,6 @@ internal partial class BlockchainBToken : Blockchain
       SettingsStored.Upsert(new BsonDocument
       {
         ["_id"] = ID_IDS_ACCOUNT,
-        [NAME_FIELD_IDS_ACCOUNT_REWARD] = new BsonArray(IDsAccountReward.Select(iDAccount => new BsonValue(iDAccount))),
         [NAME_FIELD_IDS_ACCOUNT_COINBASE] = new BsonArray(IDsAccountCoinbase.Select(iDAccount => new BsonValue(iDAccount)))
       });
     }
@@ -160,7 +156,7 @@ internal partial class BlockchainBToken : Blockchain
       blocksAwaitingAnchor.DeleteMany(queryPruned);
     }
 
-    internal void StartMining(long budget, List<byte[]> iDsAccountReward)
+    internal void StartMining(long budget, List<byte[]> iDsAccountReward, Wallet wallet)
     {
       if (budget <= 0)
         throw new ProtocolException($"Budget {budget} must be above zero.", "budget");
@@ -173,7 +169,14 @@ internal partial class BlockchainBToken : Blockchain
 
       Budget = budget;
 
-      StoreBudget(isMining: true);
+      SettingsStored.Upsert(new BsonDocument
+      {
+        ["_id"] = ID_BUDGET,
+        ["budget"] = Budget
+      });
+
+      AnchorerParent.WalletMining = wallet;
+      CountAnchorsRound = AnchorerParent.CountAnchorsPending();
 
       FeeAnchor = AnchorerParent.GetFeeAnchorMin();
       ReasonIdle = null;
@@ -195,26 +198,7 @@ internal partial class BlockchainBToken : Blockchain
       TimerMining = null;
       ReasonIdle = null;
       ReasonStop = reasonStop;
-
-      StoreBudget(isMining: false);
-    }
-
-    void StoreBudget(bool isMining)
-    {
-      SettingsStored.Upsert(new BsonDocument
-      {
-        ["_id"] = ID_BUDGET,
-        ["budget"] = Budget,
-        [NAME_FIELD_IS_MINING] = isMining
-      });
-    }
-
-    internal void ResumeMining()
-    {
-      if (SettingsStored.FindById(ID_BUDGET) is BsonDocument budget
-        && budget.TryGetValue(NAME_FIELD_IS_MINING, out BsonValue isMining)
-        && isMining.AsBoolean)
-        StartMining(Budget, IDsAccountReward);
+      AnchorerParent.WalletMining = null;
     }
 
     internal bool IsMining()

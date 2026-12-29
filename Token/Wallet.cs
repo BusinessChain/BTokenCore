@@ -2,68 +2,29 @@
 
 internal class Wallet
 {
-  string PathFile;
-
   Dictionary<byte[], (string keyPrivateDecimal, byte[] keyPublic)> Keys = new(new EqualityComparerByteArray());
-  internal byte[] KeyPublicReceiving;
-  internal byte[] Hash160KeyPublicReceiving;
-  internal string AddressAccountReceiving;
 
 
-  internal Wallet(string nameToken)
+  internal Wallet(List<string> keysPrivateDecimal)
   {
-    PathFile = $"Wallet{nameToken}/wallet";
+    foreach (string keyPrivateDecimal in keysPrivateDecimal)
+    {
+      byte[] keyPublic = Crypto.GetKeyPublic(keyPrivateDecimal);
 
-    Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(PathFile)));
-
-    if (!File.Exists(PathFile))
-      File.WriteAllText(PathFile, "");
-
-    foreach (string keyPrivateDecimal in File.ReadAllLines(PathFile).Select(l => l.Trim()).Where(l => l.Length > 0))
-      SetKey(keyPrivateDecimal);
-
-    if (Keys.Count == 0)
-      AddKeys([Crypto.GenerateKeyPrivate()]);
+      Keys[Crypto.ComputeHash160(keyPublic)] = (keyPrivateDecimal, keyPublic);
+    }
   }
 
-  internal void AddKeys(List<string> keysPrivateDecimal)
+  internal void AddKeys(Wallet wallet, IEnumerable<byte[]> hash160sKey)
   {
-    List<string> keysNew = keysPrivateDecimal
-      .Where(k => !IsKeyOwned(Crypto.GetHash160KeyPublic(k)))
-      .Distinct()
-      .ToList();
-
-    if (keysNew.Count == 0)
-      return;
-
-    keysNew.ForEach(SetKey);
-
-    string content = File.ReadAllText(PathFile);
-    string separator = content.Length == 0 || content.EndsWith('\n') ? "" : Environment.NewLine;
-
-    File.AppendAllText(PathFile, separator + string.Join("", keysNew.Select(k => k + Environment.NewLine)));
+    foreach (byte[] hash160 in hash160sKey.Where(wallet.IsKeyOwned))
+      Keys[hash160] = wallet.Keys[hash160];
   }
 
-
-  void SetKey(string keyPrivateDecimal)
+  internal void RemoveKeysExcept(HashSet<byte[]> hash160sKey)
   {
-    KeyPublicReceiving = Crypto.GetKeyPublic(keyPrivateDecimal);
-
-    Hash160KeyPublicReceiving = Crypto.ComputeHash160(KeyPublicReceiving);
-
-    AddressAccountReceiving = Hash160KeyPublicReceiving.BinaryToBase58Check();
-
-    Keys[Hash160KeyPublicReceiving] = (keyPrivateDecimal, KeyPublicReceiving);
-  }
-
-  internal List<byte[]> GetHash160sKey()
-  {
-    return Keys.Keys.ToList();
-  }
-
-  internal List<string> GetKeysPrivate()
-  {
-    return Keys.Values.Select(k => k.keyPrivateDecimal).ToList();
+    foreach (byte[] hash160 in Keys.Keys.Where(h => !hash160sKey.Contains(h)).ToList())
+      Keys.Remove(hash160);
   }
 
   internal bool IsKeyOwned(byte[] hash160)

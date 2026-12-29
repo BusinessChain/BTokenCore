@@ -7,7 +7,7 @@ internal abstract partial class Blockchain
 {
   internal abstract partial class Anchorer
   {
-    internal virtual Dictionary<string, object> GetSnapshotState()
+    internal virtual Dictionary<string, object> GetSnapshotState(HashSet<byte[]> iDsAccount)
     {
       return new Dictionary<string, object>
       {

@@ -7,6 +7,9 @@ internal abstract partial class Blockchain
 {
   internal abstract partial class Anchorer : SenderTX
   {
+    internal Wallet WalletMining;
+
+
     protected Anchorer(Blockchain blockchain)
       : base(blockchain, "anchors", "Anchor", BITCOIN_REORG_MARGIN)
     { }
@@ -20,6 +23,8 @@ internal abstract partial class Blockchain
     internal abstract long GetStepFeeRaise();
 
     internal abstract long GetStepFeeDecrease();
+
+    protected abstract bool IsAnchorOwn(TX anchor);
 
     protected abstract bool IsAnchorMissed(TX anchor);
 
@@ -51,12 +56,17 @@ internal abstract partial class Blockchain
 
     internal bool IsAnchorUnsentPending()
     {
-      return LoadAnchorsUnsent().Any(a => !IsAnchorMissed(a));
+      return LoadAnchorsUnsent().Any(a => !IsAnchorMissed(a) && IsAnchorOwn(a));
     }
 
     internal bool IsAnchorUnconfirmed()
     {
-      return TXsStored.Exists(Query.EQ(NAME_FIELD_HEIGHT_CONFIRMED, 0));
+      return LoadTXsUnconfirmed().Any(IsAnchorOwn);
+    }
+
+    internal int CountAnchorsPending()
+    {
+      return LoadTXsUnconfirmed().Count(a => !IsAnchorMissed(a) && IsAnchorOwn(a));
     }
 
     internal int CountAnchorsMissed(DateTime timeSentLatest)
@@ -64,7 +74,7 @@ internal abstract partial class Blockchain
       return TXsStored.Find(Query.EQ(NAME_FIELD_HEIGHT_CONFIRMED, 0))
         .Where(d => d[NAME_FIELD_TIME_SENT].AsInt64 <= timeSentLatest.Ticks)
         .Select(ParseTXStored)
-        .Count(IsAnchorMissed);
+        .Count(a => IsAnchorMissed(a) && IsAnchorOwn(a));
     }
   }
 }

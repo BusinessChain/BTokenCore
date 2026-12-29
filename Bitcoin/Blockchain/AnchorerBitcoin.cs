@@ -42,6 +42,11 @@ internal partial class BlockchainBitcoin
       return anchor.LockTime < Blockchain.GetHeight();
     }
 
+    protected override bool IsAnchorOwn(TX anchor)
+    {
+      return ((TXBitcoin)anchor).GetIDsAccountInput().All(WalletMining.IsKeyOwned);
+    }
+
     protected override bool IsAnchorQueued(TX anchor)
     {
       return Network.IsTXQueued(anchor.Hash);
@@ -57,10 +62,10 @@ internal partial class BlockchainBitcoin
       return LoadTXsUnconfirmed().Where(a => !IsAnchorMissed(a)).ToList();
     }
 
-    internal long GetFunds()
+    long GetFunds(HashSet<byte[]> iDsAccount)
     {
-      return Wallet.LoadOutputsFree(this).Sum(o => o.Value)
-        - LoadTXsUnconfirmed().Sum(t => t.Fee);
+      return Wallet.LoadOutputsFree(iDsAccount.Contains, this).Sum(o => o.Value)
+        - LoadTXsUnconfirmed().Where(t => ((TXBitcoin)t).GetIDsAccountInput().All(iDsAccount.Contains)).Sum(t => t.Fee);
     }
 
     internal override long GetFeeAnchorMin()
@@ -147,7 +152,7 @@ internal partial class BlockchainBitcoin
     {
       int heightTip = Blockchain.GetHeight();
 
-      List<TXBitcoin> anchorsUnconfirmed = LoadTXsUnconfirmed().Cast<TXBitcoin>().ToList();
+      List<TXBitcoin> anchorsUnconfirmed = LoadTXsUnconfirmed().Where(IsAnchorOwn).Cast<TXBitcoin>().ToList();
 
       HashSet<byte[]> hashesAnchorUnsent = new(LoadAnchorsUnsent().Select(a => a.Hash), new EqualityComparerByteArray());
 
@@ -155,7 +160,7 @@ internal partial class BlockchainBitcoin
 
       TXBitcoin anchorHeldByPeers = anchorReplaced != null && !Network.TryRemoveTXQueued(anchorReplaced.Hash) ? anchorReplaced : null;
 
-      List<WalletBitcoin.TXOutputOwned> outputsFree = Wallet.LoadOutputsFree();
+      List<WalletBitcoin.TXOutputOwned> outputsFree = Wallet.LoadOutputsFree(WalletMining.IsKeyOwned);
 
       long valueChangeMin = Math.Max(VALUE_DUST_P2PKH, feeAnchor * LENGTH_P2PKH_INPUT / LENGTH_ANCHOR);
       long valueSpent = outputsSpent.Sum(o => o.Value);
@@ -216,7 +221,7 @@ internal partial class BlockchainBitcoin
         valueOutputSmall,
         countOutputsChange => GetFeeAnchor(feeAnchor, anchorHeldByPeers, outputsSpent.Count, countOutputsChange));
 
-      Wallet.SerializeTX(tXAnchor, outputsSpent);
+      Wallet.SerializeTX(tXAnchor, outputsSpent, WalletMining);
       Network.SendTX(tXAnchor);
 
       if (anchorReplaced != null)
