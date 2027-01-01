@@ -15,6 +15,7 @@ internal partial class NetworkBToken : Network
     internal byte[] IDAccountService;
     internal long ValueCharged;
     internal bool IsPriceAsked;
+    internal ModuleOutbound.OfferNewcomer OfferAsked;
     internal bool IsPaymentInBlock;
 
     internal byte[] Challenge;
@@ -59,6 +60,7 @@ internal partial class NetworkBToken : Network
 
       MessagesByCommand.Add(VersionMessage.Command, new VersionMessageBToken());
       MessagesByCommand.Add(PriceMessage.Command, new PriceMessage());
+      MessagesByCommand.Add(AccountMessage.Command, new AccountMessage());
       MessagesByCommand.Add(SlotRequestMessage.Command, new SlotRequestMessage());
       MessagesByCommand.Add(PartMessage.Command, new PartMessage());
       MessagesByCommand.Add(GetPartMessage.Command, new GetPartMessage());
@@ -84,7 +86,7 @@ internal partial class NetworkBToken : Network
     {
       return Connection == ConnectionType.OUTBOUND
         || StateCurrent != StateProtocol.Handshake
-        || message is VersionMessage or VerAckMessage or GetAddrMessage or TXMessage or SlotRequestMessage;
+        || message is VersionMessage or VerAckMessage or GetAddrMessage or TXMessage or SlotRequestMessage or AccountMessage;
     }
 
     internal bool IsPartRequested()

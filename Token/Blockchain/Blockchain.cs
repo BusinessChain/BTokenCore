@@ -109,6 +109,11 @@ internal abstract partial class Blockchain
     return null;
   }
 
+  internal virtual bool IsTipRecent()
+  {
+    return true;
+  }
+
   internal bool IsBlockTipAtHeaderTip()
   {
     return ChainRoot.HeaderTipBlockchain == ChainRoot.HeaderTip;

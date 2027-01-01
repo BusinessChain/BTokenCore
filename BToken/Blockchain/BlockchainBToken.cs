@@ -197,6 +197,14 @@ internal partial class BlockchainBToken : Blockchain
     return Synchronizer.IsAccountsAtTip();
   }
 
+  internal bool IsSynced()
+  {
+    return BlockchainParent.IsBlockTipAtHeaderTip()
+      && BlockchainParent.IsTipRecent()
+      && ChainRoot.HeaderTipBlockchain.Height >= ChainRoot.FindChainTallest().HeaderTip.Height - 1
+      && IsAccountsAtTip();
+  }
+
   internal List<TXBToken> GetTXsPending(byte[] iDAccount)
   {
     return TXPool.GetTXsPending(iDAccount);

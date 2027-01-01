@@ -32,6 +32,7 @@ internal partial class NetworkBToken : Network
   internal const string NAME_COLLECTION_PROVIDERS_OUTBOUND = "providersOutbound";
   ILiteCollection<BsonDocument> ProvidersOutboundStored;
   ModuleOutbound Outbound;
+  Network NetworkParent;
 
   object LOCK_DownloadsTX = new();
   Dictionary<byte[], DownloadTX> DownloadsTX = new(new EqualityComparerByteArray());
@@ -93,6 +94,7 @@ internal partial class NetworkBToken : Network
       })
   {
     BlockchainBToken = (BlockchainBToken)Blockchain;
+    NetworkParent = networkParent;
     BlockchainBToken.OnItemsWantedChanged += ReceiveItemsWanted;
 
     SettingsStored = Node.OpenDatabase("BTokenSettings").GetCollection<BsonDocument>("settingsNetwork");

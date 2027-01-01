@@ -78,9 +78,14 @@ internal partial class NetworkBToken : Network
 
       if (!isSlotRequested)
       {
+        if (peerBToken.OfferAsked != null)
+          await AccountMessage.SendRequest(peer, ((NetworkBToken)peer.Network).Outbound.IDAccountPaying);
+
         HangUp(peer);
         return;
       }
+
+      peerBToken.IsPriceAsked = false;
 
       foreach (byte[] tXPayment in tXsPayment)
         await peer.SocketCommunication.SendMessage(TXMessage.Command, tXPayment.Length, tXPayment);

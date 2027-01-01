@@ -20,8 +20,7 @@ internal partial class NetworkBToken : Network
 
       PeerBToken peerBToken = (PeerBToken)peer;
 
-      if (peerBToken.IDAccountService != null)
-        await peerBToken.BlockchainBToken.RunLocked(() => ((NetworkBToken)peer.Network).Outbound.ChargeAdmission(peerBToken));
+      await peerBToken.BlockchainBToken.RunLocked(() => ((NetworkBToken)peer.Network).Outbound.HandleAdmitted(peerBToken));
 
       await base.Run(peer);
     }

@@ -13,6 +13,7 @@ internal partial class BlockchainBitcoin : Blockchain
   const int PERIOD_HALVENING_BLOCK_SUBSIDY = 210_000;
 
   internal const string NAME_TOKEN = "Bitcoin";
+  const int SECONDS_TIP_RECENT = 2 * 60 * 60;
 
   const int LENGTH_P2PKH_INPUT = 148;
   const int LENGTH_P2PKH_OUTPUT = 34;
@@ -51,5 +52,10 @@ internal partial class BlockchainBitcoin : Blockchain
     long subsidy = BLOCK_SUBSIDY_INITIAL >> (block.Header.Height / PERIOD_HALVENING_BLOCK_SUBSIDY);
 
     block.Header.Fees = Math.Max(0, block.TXs[0].GetValueOutputs() - subsidy);
+  }
+
+  internal override bool IsTipRecent()
+  {
+    return DateTimeOffset.UtcNow.ToUnixTimeSeconds() - ((HeaderBitcoin)ChainRoot.HeaderTipBlockchain).UnixTimeSeconds < SECONDS_TIP_RECENT;
   }
 }

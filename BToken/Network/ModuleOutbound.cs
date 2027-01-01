@@ -33,7 +33,7 @@ internal partial class NetworkBToken : Network
     NetworkBToken Network;
 
     long Budget;
-    byte[] IDAccountPaying;
+    internal byte[] IDAccountPaying;
     Wallet WalletPaying;
     string ReasonPaymentFailed;
 
@@ -50,6 +50,7 @@ internal partial class NetworkBToken : Network
     internal ModuleOutbound(NetworkBToken network)
     {
       Network = network;
+      CountProvidersNewcomer = network.ConfigurationNetwork.CountMaxOutboundConnections;
 
       if (network.SettingsStored.FindById(ID_PAYING) is BsonDocument settingsPaying)
       {
@@ -68,6 +69,7 @@ internal partial class NetworkBToken : Network
       {
         HashBlockInsertedLast = block.Header.Hash;
         TimeBlockInsertedLast = DateTime.UtcNow;
+        TrySync();
       };
       network.BlockchainBToken.BlockchainParent.OnBlockInserted += block =>
       {
@@ -96,6 +98,8 @@ internal partial class NetworkBToken : Network
         lock (Network.LOCK_Peers)
           foreach (PeerBToken peer in Network.Peers)
             peer.IDAccountService = null;
+
+        DropOffers();
       }
 
       Budget = budget;
@@ -127,6 +131,10 @@ internal partial class NetworkBToken : Network
         return;
 
       foreach (BlockchainBToken.TXBToken tX in block.TXs.Skip(1).Cast<BlockchainBToken.TXBToken>().Where(t => t.IDAccountSource.IsAllBytesEqual(IDAccountPaying)))
+      {
+        if (sign > 0 && HeightPaymentsNewcomer > 0 && Offers.Any(o => tX.Hash.IsAllBytesEqual(o.HashTX)))
+          DropOffers();
+
         foreach (TXOutputP2PKH tXOutput in tX.TXOutputs.OfType<TXOutputP2PKH>())
           if (Network.ProvidersOutboundStored.FindById(tXOutput.IDAccount) is BsonDocument provider)
           {
@@ -134,6 +142,7 @@ internal partial class NetworkBToken : Network
             provider[NAME_FIELD_PREPAID] = provider[NAME_FIELD_PREPAID].AsInt64 + sign * tXOutput.Value;
             Network.ProvidersOutboundStored.Update(provider);
           }
+      }
     }
 
     internal string ChooseIP(List<string> iPsCandidate)
@@ -157,6 +166,9 @@ internal partial class NetworkBToken : Network
 
       iPs.RemoveAll(i => PricesByIP.TryGetValue(i, out (long price, int height) known) && !IsAffordable(known.price));
 
+      if (!TrySync())
+        return ChooseIPNewcomer(iPs, height);
+
       if (iPs.Count > 0 && IPsRandom.Count < COUNT_CONNECTIONS_RANDOM)
       {
         IPsRandom.Add(iPs[0]);
@@ -171,7 +183,7 @@ internal partial class NetworkBToken : Network
       string iPUnknown = iPs.Find(i => !PricesByIP.ContainsKey(i) && !IPsPriceAsked.Contains(i));
 
       if (iPUnknown != null
-        && (providers.Count == 0 || PricesByIP.Count + IPsPriceAsked.Count < 2 * Network.ConfigurationNetwork.CountMaxOutboundConnections))
+        && (providers.Count == 0 || PricesByIP.Keys.Union(IPsPriceAsked).Count() < 2 * Network.ConfigurationNetwork.CountMaxOutboundConnections))
       {
         IPsPriceAsked.Add(iPUnknown);
         return iPUnknown;
@@ -197,25 +209,21 @@ internal partial class NetworkBToken : Network
       long price = peer.GetPrice(height);
 
       PricesByIP[iP] = (price, height);
-      peer.IsPriceAsked = IPsPriceAsked.Remove(iP) && price > 0;
+      peer.IsPriceAsked = price > 0 && IPsPriceAsked.Contains(iP);
 
-      if (WalletPaying == null || price == 0 || Network.BlockchainBToken.GetValuePaidPending(IDAccountPaying, iDAccountService) is not long valuePending)
+      if (WalletPaying == null || price == 0)
+        return (true, [], null);
+
+      if (!TrySync())
+        return AnswerPriceNewcomer(peer, iDAccountService, isSlotAvailable, challenge, price);
+
+      if (Network.BlockchainBToken.GetValuePaidPending(IDAccountPaying, iDAccountService) is not long valuePending)
         return (true, [], null);
 
       if (peer.IsPriceAsked || !IsAffordable(price))
         return (false, [], null);
 
-      BsonDocument provider = Network.ProvidersOutboundStored.FindById(iDAccountService) ?? new BsonDocument
-      {
-        ["_id"] = iDAccountService,
-        [NAME_FIELD_IP] = iP,
-        [NAME_FIELD_CREDIT] = 0L,
-        [NAME_FIELD_PREPAID] = 0L,
-        [NAME_FIELD_EARNED] = 0L,
-        [NAME_FIELD_HEIGHT_CHARGED] = height - 1,
-        [NAME_FIELD_HEIGHT_SERVED] = height,
-        [NAME_FIELD_COUNT_REFUSALS] = 0
-      };
+      BsonDocument provider = LoadProvider(iDAccountService, iP, height);
 
       if (provider[NAME_FIELD_IP].AsString != iP)
       {
@@ -268,9 +276,29 @@ internal partial class NetworkBToken : Network
         ? Network.BlockchainBToken.GetTXsPending(IDAccountPaying).Select(t => t.TXRaw).ToList()
         : [];
 
+      return (true, tXsPayment, CreateProof(challenge, iDAccountService));
+    }
+
+    BsonDocument LoadProvider(byte[] iDAccountService, string iP, int height)
+    {
+      return Network.ProvidersOutboundStored.FindById(iDAccountService) ?? new BsonDocument
+      {
+        ["_id"] = iDAccountService,
+        [NAME_FIELD_IP] = iP,
+        [NAME_FIELD_CREDIT] = 0L,
+        [NAME_FIELD_PREPAID] = 0L,
+        [NAME_FIELD_EARNED] = 0L,
+        [NAME_FIELD_HEIGHT_CHARGED] = height - 1,
+        [NAME_FIELD_HEIGHT_SERVED] = height,
+        [NAME_FIELD_COUNT_REFUSALS] = 0
+      };
+    }
+
+    byte[] CreateProof(byte[] challenge, byte[] iDAccountService)
+    {
       byte[] message = SlotRequestMessage.CreateMessageProof(Network.BlockchainBToken.IDToken, challenge, iDAccountService);
 
-      return (true, tXsPayment, [.. WalletPaying.GetKeyPublic(IDAccountPaying), .. WalletPaying.GetSignature(IDAccountPaying, message)]);
+      return [.. WalletPaying.GetKeyPublic(IDAccountPaying), .. WalletPaying.GetSignature(IDAccountPaying, message)];
     }
 
     long GetFee(int countOutputs)
@@ -314,13 +342,20 @@ internal partial class NetworkBToken : Network
       }
     }
 
-    internal void ChargeAdmission(PeerBToken peer)
+    internal void HandleAdmitted(PeerBToken peer)
     {
+      IPsPriceAsked.Remove(peer.GetIP());
+
+      if (peer.IDAccountService == null)
+        return;
+
       int height = Network.BlockchainBToken.BlockchainParent.GetHeight();
       BsonDocument provider = Network.ProvidersOutboundStored.FindById(peer.IDAccountService);
 
       provider[NAME_FIELD_COUNT_REFUSALS] = 0;
       Network.ProvidersOutboundStored.Update(provider);
+
+      CountProvidersNewcomer = Network.ConfigurationNetwork.CountMaxOutboundConnections;
 
       if (provider[NAME_FIELD_HEIGHT_CHARGED].AsInt32 < height)
         Charge(peer, provider, peer.GetPrice(height), height);
@@ -404,6 +439,7 @@ internal partial class NetworkBToken : Network
 
       List<(PeerBToken peer, BsonDocument provider, long valuePending)> providersPaid = new();
       bool isRefillDue = false;
+      bool isAccountMissing = !TrySync() || IDAccountPaying == null || Network.BlockchainBToken.GetAccount(IDAccountPaying) == null;
 
       foreach (PeerBToken peer in peersOutbound.Where(p => p.IDAccountService != null))
       {
@@ -423,10 +459,12 @@ internal partial class NetworkBToken : Network
         peer.ValueCharged = 0;
 
         long price = peer.GetPrice(height);
-        long valuePending = Network.BlockchainBToken.GetValuePaidPending(IDAccountPaying, peer.IDAccountService) ?? 0;
+        long valuePending = HeightPaymentsNewcomer > 0
+          ? Offers.Where(o => o.IDAccountService.IsAllBytesEqual(peer.IDAccountService)).Sum(o => o.GetAmount())
+          : Network.BlockchainBToken.GetValuePaidPending(IDAccountPaying, peer.IDAccountService) ?? 0;
         bool isCredited = provider[NAME_FIELD_CREDIT].AsInt64 + valuePending >= price;
 
-        if (price == 0 || !isCredited && WalletPaying == null)
+        if (price == 0 || !isCredited && (WalletPaying == null || isAccountMissing))
         {
           peer.IDAccountService = null;
           continue;
@@ -448,7 +486,7 @@ internal partial class NetworkBToken : Network
         providersPaid.Add((peer, provider, valuePending));
       }
 
-      if (!isRefillDue || WalletPaying == null || !Network.BlockchainBToken.IsAccountsAtTip())
+      if (!isRefillDue || WalletPaying == null || isAccountMissing)
         return;
 
       long fee = GetFee(providersPaid.Count);
