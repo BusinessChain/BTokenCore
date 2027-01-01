@@ -8,10 +8,9 @@ internal partial class NetworkBToken : Network
     {
       return new Dictionary<string, object>
       {
-        ["queue"] = new List<string>(),
         ["countBoxes"] = CountBoxes,
-        ["slotsSegments"] = SchedulerSegments.GetIPsSlotsActive(),
-        ["slotsBlocks"] = SchedulerBlocks.GetIPsSlotsActive()
+        ["slotsSegments"] = SchedulerSegments.GetIDsSlotsActive(),
+        ["slotsBlocks"] = SchedulerBlocks.GetIDsSlotsActive()
       };
     }
   }

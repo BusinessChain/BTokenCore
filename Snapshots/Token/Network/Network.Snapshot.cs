@@ -33,6 +33,7 @@ internal abstract partial class Network
     lock (LOCK_Peers)
       return Peers.Select(peer => new Dictionary<string, object>
       {
+        ["iD"] = peer.ID,
         ["ip"] = peer.GetIP(),
         ["connection"] = peer.Connection.ToString(),
         ["stateCurrent"] = peer.StateCurrent.ToString(),

@@ -9,6 +9,9 @@ internal partial class Network
     const int TIMESPAN_HEARTBEAT_MILLISECONDS = 1000;
     static readonly int[] SECONDS_DELAY_RETRY_REFUSED = [10, 30, 60, 180];
 
+    static int CountPeersCreated;
+    internal string ID = Interlocked.Increment(ref CountPeersCreated).ToString();
+
     internal Dictionary<string, NetworkMessage> MessagesByCommand;
 
     internal Network Network;
