@@ -6,19 +6,13 @@ internal partial class NetworkBToken : Network
   {
     internal Dictionary<string, object> GetSnapshotState()
     {
-      Dictionary<string, object> snapshotState;
-
-      lock (Network.LOCK_Peers)
-        snapshotState = new Dictionary<string, object>
-        {
-          ["queue"] = QueueInbound.Select(s => s.GetIP()).ToList()
-        };
-
-      snapshotState["countBoxes"] = CountBoxes;
-      snapshotState["slotsSegments"] = SchedulerSegments.GetIPsSlotsActive();
-      snapshotState["slotsBlocks"] = SchedulerBlocks.GetIPsSlotsActive();
-
-      return snapshotState;
+      return new Dictionary<string, object>
+      {
+        ["queue"] = new List<string>(),
+        ["countBoxes"] = CountBoxes,
+        ["slotsSegments"] = SchedulerSegments.GetIPsSlotsActive(),
+        ["slotsBlocks"] = SchedulerBlocks.GetIPsSlotsActive()
+      };
     }
   }
 }

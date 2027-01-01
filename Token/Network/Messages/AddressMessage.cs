@@ -2,7 +2,7 @@
 
 internal partial class Network
 {
-  class AddressMessage : NetworkMessage
+  protected class AddressMessage : NetworkMessage
   {
     internal const string Command = "addr";
 

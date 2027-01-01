@@ -48,6 +48,11 @@ internal partial class Network
       Level = Math.Max(0, Level - amount);
     }
 
+    internal bool IsDrained()
+    {
+      return GetLevelDrained(DateTime.UtcNow) == 0;
+    }
+
     double GetLevelDrained(DateTime now)
     {
       return Math.Max(0, Level - AmountDrainPer10Minutes * (now - TimestampLastDrain) / TimeSpan.FromMinutes(10));

@@ -20,7 +20,8 @@ internal abstract partial class Network
   HashSet<string> IPsHandshakeOutbound = new();
 
   protected HashSet<string> IPAddresses = new();
-  const int COUNT_MAX_IP_ADDRESSES = 10_000;
+  protected HashSet<string> IPsPaused = new();
+  protected const int COUNT_MAX_IP_ADDRESSES = 10_000;
 
 
   protected Network(
@@ -83,7 +84,7 @@ internal abstract partial class Network
       lock (LOCK_Peers)
       {
         countPeersOutbound = Peers.Count(p => p.Connection == Peer.ConnectionType.OUTBOUND) + IPsHandshakeOutbound.Count;
-        iPsCandidate = IPAddresses.Except(Peers.Select(p => p.GetIP())).Except(IPsHandshakeOutbound).ToList();
+        iPsCandidate = IPAddresses.Except(Peers.Select(p => p.GetIP())).Except(IPsHandshakeOutbound).Except(IPsPaused).ToList();
       }
 
       if (countPeersOutbound >= ConfigurationNetwork.CountMaxOutboundConnections)
@@ -144,15 +145,19 @@ internal abstract partial class Network
     {
       socketCommunication?.Dispose();
 
-      lock (LOCK_Peers)
-        if (peer == null || !((QueueWaitMessage)peer.MessagesByCommand[QueueWaitMessage.Command]).IsWaitTooLong)
-          IPAddresses.Remove(iP);
+      HandleOutboundFailed(iP, peer);
     }
     finally
     {
       lock (LOCK_Peers)
         IPsHandshakeOutbound.Remove(iP);
     }
+  }
+
+  protected virtual async Task HandleOutboundFailed(string iP, Peer peer)
+  {
+    lock (LOCK_Peers)
+      IPAddresses.Remove(iP);
   }
 
   protected abstract Peer CreatePeer(

@@ -44,6 +44,8 @@ internal partial class NetworkBToken : Network
     {
       BlockchainBToken = network.BlockchainBToken;
 
+      MessagesByCommand.Add(VersionMessage.Command, new VersionMessageBToken());
+      MessagesByCommand.Add(PriceMessage.Command, new PriceMessage());
       MessagesByCommand.Add(PartMessage.Command, new PartMessage());
       MessagesByCommand.Add(GetPartMessage.Command, new GetPartMessage());
       MessagesByCommand.Add(SlotWaitMessage.Command, new SlotWaitMessage());
@@ -53,10 +55,17 @@ internal partial class NetworkBToken : Network
       MessagesByCommand.Add(AccountsMessage.Command, new AccountsMessage());
       MessagesByCommand.Add(HeadersMessage.Command, new HeadersMessageBToken());
       MessagesByCommand.Add(InvMessage.Command, new InvMessageBToken());
-      MessagesByCommand.Add(VerAckMessage.Command, new VerAckMessage());
+      MessagesByCommand.Add(VerAckMessage.Command, new VerAckMessageBToken());
       MessagesByCommand.Add(NotFoundMessage.Command, new NotFoundMessageBToken());
       MessagesByCommand.Add(GetDataMessage.Command, new GetDataMessageBToken());
       MessagesByCommand.Add(BlockMessage.Command, new BlockMessageBToken());
+    }
+
+    protected override bool IsMessageAllowed(NetworkMessage message)
+    {
+      return Connection == ConnectionType.OUTBOUND
+        || StateCurrent != StateProtocol.Handshake
+        || message is VersionMessage or VerAckMessage or GetAddrMessage;
     }
 
     internal bool IsPartRequested()

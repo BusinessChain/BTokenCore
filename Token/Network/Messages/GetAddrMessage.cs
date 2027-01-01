@@ -5,7 +5,7 @@ namespace BTokenCore;
 
 internal partial class Network
 {
-  class GetAddrMessage : NetworkMessage
+  protected class GetAddrMessage : NetworkMessage
   {
     internal const string Command = "getaddr";
 

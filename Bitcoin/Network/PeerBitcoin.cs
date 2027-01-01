@@ -14,6 +14,7 @@ internal partial class NetworkBitcoin : Network
       ConnectionType connection)
       : base(network, socketCommunication, connection)
     {
+      MessagesByCommand.Add(VersionMessage.Command, new VersionMessage());
       MessagesByCommand.Add(GetHeadersMessage.Command, new GetHeadersMessage());
       MessagesByCommand.Add(HeadersMessage.Command, new HeadersMessageBitcoin());
       MessagesByCommand.Add(InvMessage.Command, new InvMessageBitcoin());

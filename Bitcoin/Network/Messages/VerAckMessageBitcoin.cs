@@ -15,7 +15,10 @@ internal partial class NetworkBitcoin : Network
           network.SendTX(anchor, peer);
 
       if (peer.Connection == Peer.ConnectionType.OUTBOUND)
+      {
+        await ((AddressMessage)peer.MessagesByCommand[AddressMessage.Command]).SendGetAddr(peer);
         await GetHeadersMessage.SendGetHeaders(peer, await peer.Network.Blockchain.RunLocked(peer.Network.Blockchain.GetLocator));
+      }
     }
   }
 }

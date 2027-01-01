@@ -44,7 +44,6 @@ internal partial class Network
     internal Dictionary<byte[], (int countRefusals, DateTime timeRefusedLast)> HashesBlockRefused = new(new EqualityComparerByteArray());
 
     internal TaskCompletionSource HandshakeCompleted = new(TaskCreationOptions.RunContinuationsAsynchronously);
-    internal CancellationTokenSource CancellationHandshake = new();
 
 
     protected Peer(
@@ -56,12 +55,10 @@ internal partial class Network
 
       MessagesByCommand = new()
       {
-        { VersionMessage.Command, new VersionMessage() },
         { PingMessage.Command, new PingMessage() },
         { PongMessage.Command, new PongMessage() },
         { AddressMessage.Command, new AddressMessage() },
         { GetAddrMessage.Command, new GetAddrMessage() },
-        { QueueWaitMessage.Command, new QueueWaitMessage() },
         { UnknownMessage.Command, new UnknownMessage() }
       };
 
@@ -82,11 +79,14 @@ internal partial class Network
     protected virtual async Task RelayTXs()
     { }
 
+    protected virtual bool IsMessageAllowed(NetworkMessage message)
+    {
+      return true;
+    }
+
     internal async Task Start(int heightBlockchainTip)
     {
       await SocketCommunication.Start(Network.ConfigurationNetwork.MagicBytes);
-
-      CancellationHandshake.CancelAfter(TimeSpan.FromSeconds(TIMEOUT_REQUEST_SECONDS));
 
       StartMessageReceiver();
       StartHeartbeat();
@@ -94,12 +94,9 @@ internal partial class Network
       if (Connection == ConnectionType.OUTBOUND)
         await VersionMessage.SendVersion(this, heightBlockchainTip);
 
-      await HandshakeCompleted.Task.WaitAsync(CancellationHandshake.Token);
+      await HandshakeCompleted.Task.WaitAsync(TimeSpan.FromSeconds(TIMEOUT_REQUEST_SECONDS));
 
       TimeConnected = DateTime.UtcNow;
-
-      if (Connection == ConnectionType.OUTBOUND)
-        await ((AddressMessage)MessagesByCommand[AddressMessage.Command]).SendGetAddr(this);
     }
 
     internal string GetIP()
@@ -128,6 +125,9 @@ internal partial class Network
             NetworkMessage message = MessagesByCommand.GetValueOrDefault(
               commandMessage,
               MessagesByCommand[UnknownMessage.Command]);
+
+            if (!IsMessageAllowed(message))
+              throw new ProtocolException($"Received {commandMessage} message before the admission.");
 
             int lengthPayload = await SocketCommunication.ReceiveLengthPayloadNext();
             int lengthPayloadMax = message.GetLengthPayloadMax(this);

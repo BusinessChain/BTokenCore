@@ -42,21 +42,17 @@ internal partial class Network
 
     internal override async Task Run(Peer peer)
     {
+      VerifyNetworkServices(peer);
+
+      peer.SocketCommunication.SendMessage(VerAckMessage.Command, 0, new byte[0]);
+    }
+
+    protected void VerifyNetworkServices(Peer peer)
+    {
       ulong networkServicesRequired = peer.Network.ConfigurationNetwork.NetworkServicesRemote;
 
       if ((BitConverter.ToUInt64(Payload, 4) & networkServicesRequired) != networkServicesRequired)
         throw new ProtocolException($"Peer lacks network services {networkServicesRequired}.");
-
-      peer.SocketCommunication.SendMessage(VerAckMessage.Command, 0, new byte[0]);
-
-      if (peer.Connection == Peer.ConnectionType.INBOUND)
-      {
-        SendVersion(peer, await peer.Network.Blockchain.RunLocked(peer.Network.Blockchain.GetHeight));
-
-        lock (peer.Network.LOCK_Peers)
-          if (peer.Network.IPAddresses.Count < COUNT_MAX_IP_ADDRESSES)
-            peer.Network.IPAddresses.Add(peer.GetIP());
-      }
     }
   }
 }

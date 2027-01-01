@@ -282,6 +282,23 @@ internal partial class NetworkBToken : Network
     LeaveDownloadsTX((PeerBToken)peer, DownloadsTX.Keys);
   }
 
+  protected override async Task HandleOutboundFailed(string iP, Peer peer)
+  {
+    if (peer == null || !((PriceMessage)peer.MessagesByCommand[PriceMessage.Command]).IsReceived)
+    {
+      await base.HandleOutboundFailed(iP, peer);
+      return;
+    }
+
+    lock (LOCK_Peers)
+      IPsPaused.Add(iP);
+
+    await Task.Delay(TimeSpan.FromSeconds(TIMEOUT_REQUEST_SECONDS)).ConfigureAwait(false);
+
+    lock (LOCK_Peers)
+      IPsPaused.Remove(iP);
+  }
+
   protected override Peer CreatePeer(
     ISocketCommunication socketCommunication,
     Peer.ConnectionType connection)
