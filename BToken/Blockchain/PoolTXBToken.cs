@@ -171,10 +171,15 @@ internal partial class BlockchainBToken : Blockchain
 
     internal long GetValuePaidPending(byte[] iDAccountSource, byte[] iDAccountPaid)
     {
-      if (!TXsByIDAccountSource.TryGetValue(iDAccountSource, out (List<TXBundle> tXBundles, Account account) accountInPool))
-        return 0;
+      return GetTXsPending(iDAccountSource).Sum(t => t.GetValuePaid(iDAccountPaid));
+    }
 
-      return accountInPool.tXBundles.SelectMany(b => b.TXs).Sum(t => t.GetValuePaid(iDAccountPaid));
+    internal List<TXBToken> GetTXsPending(byte[] iDAccount)
+    {
+      if (!TXsByIDAccountSource.TryGetValue(iDAccount, out (List<TXBundle> tXBundles, Account account) accountInPool))
+        return [];
+
+      return accountInPool.tXBundles.SelectMany(b => b.TXs).ToList();
     }
 
     internal void ReturnTXs(Block block)

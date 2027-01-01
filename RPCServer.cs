@@ -256,6 +256,17 @@ public partial class Node
               parameters.TryGetProperty("address", out _) ? ReadIDAccount(parameters, "address") : null).ConfigureAwait(false);
             break;
 
+          case "startPaying":
+            await Node.NetworkBToken.StartPaying(
+              ReadInt64(parameters, "budget"),
+              ReadIDAccount(parameters, "address"),
+              ReadWallet(parameters)).ConfigureAwait(false);
+            break;
+
+          case "stopPaying":
+            await Node.NetworkBToken.StopPaying().ConfigureAwait(false);
+            break;
+
           case "getSnapshotState":
             result = await GetSnapshotState(
               ReadInt32(parameters, "secondsAgeMax"),
@@ -497,6 +508,7 @@ public partial class Node
         },
         ["settingsInboundBToken"] = Node.NetworkBToken.GetSnapshotSettingsInbound(),
         ["inboundBToken"] = Node.NetworkBToken.GetSnapshotInbound(),
+        ["outboundBToken"] = await Node.NetworkBToken.GetSnapshotOutbound().ConfigureAwait(false),
         ["blocksDelivered"] = new Dictionary<string, object>
         {
           ["Bitcoin"] = Node.NetworkBitcoin.GetSnapshotBlocksDelivered(),

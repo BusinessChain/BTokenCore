@@ -18,6 +18,11 @@ internal partial class NetworkBToken : Network
       if (!((PriceMessage)peer.MessagesByCommand[PriceMessage.Command]).IsReceived)
         throw new ProtocolException($"Received {Command} message before the price.");
 
+      PeerBToken peerBToken = (PeerBToken)peer;
+
+      if (peerBToken.IDAccountService != null)
+        await peerBToken.BlockchainBToken.RunLocked(() => ((NetworkBToken)peer.Network).Outbound.ChargeAdmission(peerBToken));
+
       await base.Run(peer);
     }
   }

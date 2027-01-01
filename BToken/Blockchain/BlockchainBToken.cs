@@ -192,6 +192,16 @@ internal partial class BlockchainBToken : Blockchain
     return TXPool.GetValueIncomingPending(iDAccount);
   }
 
+  internal bool IsAccountsAtTip()
+  {
+    return Synchronizer.IsAccountsAtTip();
+  }
+
+  internal List<TXBToken> GetTXsPending(byte[] iDAccount)
+  {
+    return TXPool.GetTXsPending(iDAccount);
+  }
+
   internal long? GetValuePaidPending(byte[] iDAccountSource, byte[] iDAccountPaid)
   {
     if (!Synchronizer.IsAccountsAtTip())

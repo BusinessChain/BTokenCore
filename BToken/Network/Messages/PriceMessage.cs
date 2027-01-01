@@ -9,6 +9,7 @@ internal partial class NetworkBToken : Network
     internal const int LENGTH_CHALLENGE = 32;
 
     const int SIZE_BUFFER_PAYLOAD = Crypto.LENGTH_HASH160 + sizeof(long) + 1 + LENGTH_CHALLENGE + sizeof(long) + sizeof(int);
+    const int SECONDS_WAIT_ADDRESSES = 5;
     const int MAX_LEVEL_DOS = 3;
     const int AMOUNT_DRAIN_DOS_PER_10_MINUTES = 1;
 
@@ -32,6 +33,13 @@ internal partial class NetworkBToken : Network
       await peer.SocketCommunication.SendMessage(Command, payload.Length, payload);
     }
 
+    static async Task HangUp(Peer peer)
+    {
+      await Task.Delay(TimeSpan.FromSeconds(SECONDS_WAIT_ADDRESSES)).ConfigureAwait(false);
+
+      peer.Dispose();
+    }
+
     internal override async Task Run(Peer peer)
     {
       if (LengthDataPayload != SIZE_BUFFER_PAYLOAD)
@@ -40,11 +48,23 @@ internal partial class NetworkBToken : Network
       if (peer.Connection == Peer.ConnectionType.INBOUND || peer.StateCurrent == Peer.StateProtocol.Handshake && IsReceived)
         throw new ProtocolException($"Received unrequested {Command} message.");
 
-      long price = BitConverter.ToInt64(Payload, Crypto.LENGTH_HASH160);
-      long priceNext = BitConverter.ToInt64(Payload, SIZE_BUFFER_PAYLOAD - sizeof(int) - sizeof(long));
+      int index = 0;
+
+      byte[] iDAccountService = Payload.ReadBytes(ref index, Crypto.LENGTH_HASH160);
+      long price = Payload.Read<long>(ref index);
+      bool isSlotAvailable = Payload.Read<byte>(ref index) != 0;
+      byte[] challenge = Payload.ReadBytes(ref index, LENGTH_CHALLENGE);
+      long priceNext = Payload.Read<long>(ref index);
+      int heightPriceNext = Payload.Read<int>(ref index);
 
       if (price < 0 || priceNext < 0)
         throw new ProtocolException($"Negative price {Math.Min(price, priceNext)} in {Command} message.");
+
+      PeerBToken peerBToken = (PeerBToken)peer;
+
+      peerBToken.PriceLast = price;
+      peerBToken.PriceNext = priceNext;
+      peerBToken.HeightPriceNext = heightPriceNext;
 
       if (peer.StateCurrent != Peer.StateProtocol.Handshake)
         return;
@@ -52,7 +72,23 @@ internal partial class NetworkBToken : Network
       IsReceived = true;
 
       await ((AddressMessage)peer.MessagesByCommand[AddressMessage.Command]).SendGetAddr(peer);
-      await peer.SocketCommunication.SendMessage(VerAckMessage.Command, 0, []);
+
+      (bool isSlotRequested, List<byte[]> tXsPayment, byte[] proof) = await peerBToken.BlockchainBToken.RunLocked(() =>
+        ((NetworkBToken)peer.Network).Outbound.AnswerPrice(peerBToken, iDAccountService, isSlotAvailable, challenge));
+
+      if (!isSlotRequested)
+      {
+        HangUp(peer);
+        return;
+      }
+
+      foreach (byte[] tXPayment in tXsPayment)
+        await peer.SocketCommunication.SendMessage(TXMessage.Command, tXPayment.Length, tXPayment);
+
+      if (proof != null)
+        await peer.SocketCommunication.SendMessage(SlotRequestMessage.Command, proof.Length, proof);
+      else
+        await peer.SocketCommunication.SendMessage(VerAckMessage.Command, 0, []);
     }
   }
 }

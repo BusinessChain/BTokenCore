@@ -33,6 +33,11 @@ internal partial class NetworkBToken : Network
     return Inbound?.GetSnapshotState();
   }
 
+  internal async Task<Dictionary<string, object>> GetSnapshotOutbound()
+  {
+    return await BlockchainBToken.RunLocked(Outbound.GetSnapshotState).ConfigureAwait(false);
+  }
+
   internal Dictionary<string, object> GetSnapshotSettingsInbound()
   {
     (bool isEnabledNextStart, int countBoxesNextStart) = GetSettingsInboundNextStart();

@@ -4,7 +4,9 @@ internal partial class NetworkBToken : Network
 {
   class TXMessageBToken : TXMessage
   {
-    bool IsPaymentReceived;
+    const int COUNT_MAX_TXS_HANDSHAKE = 25;
+
+    int CountTXsHandshake;
 
 
     internal override void IncrementDOSMonitor()
@@ -28,10 +30,10 @@ internal partial class NetworkBToken : Network
       lock (hashesTXRequested)
         if (!hashesTXRequested.Remove(tX.Hash))
         {
-          if (peer.Connection == Peer.ConnectionType.OUTBOUND || peer.StateCurrent != Peer.StateProtocol.Handshake || IsPaymentReceived)
+          if (peer.Connection == Peer.ConnectionType.OUTBOUND || peer.StateCurrent != Peer.StateProtocol.Handshake || CountTXsHandshake >= COUNT_MAX_TXS_HANDSHAKE)
             throw new ProtocolException($"Received unrequested {Command} message.");
 
-          IsPaymentReceived = true;
+          CountTXsHandshake += 1;
         }
 
       try

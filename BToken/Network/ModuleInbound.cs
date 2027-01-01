@@ -163,13 +163,14 @@ internal partial class NetworkBToken : Network
 
     internal async Task SendPrice(PeerBToken peer)
     {
-      long price = await Network.BlockchainBToken.RunLocked(() => GetPrice(Network.BlockchainBToken.BlockchainParent.GetHeight()));
-      bool isSlotAvailable;
+      (long price, bool isSlotAvailable) = await Network.BlockchainBToken.RunLocked(() => (
+        GetPrice(Network.BlockchainBToken.BlockchainParent.GetHeight()),
+        Network.BlockchainBToken.IsAccountsAtTip()));
 
       lock (Network.LOCK_Peers)
       {
         List<Peer> peersInbound = GetPeersInbound();
-        isSlotAvailable = peersInbound.Count < CountMaxConnections || peersInbound.Any(p => !((PeerBToken)p).IsPaying);
+        isSlotAvailable &= peersInbound.Count < CountMaxConnections || peersInbound.Any(p => !((PeerBToken)p).IsPaying);
       }
 
       peer.Challenge ??= RandomNumberGenerator.GetBytes(PriceMessage.LENGTH_CHALLENGE);

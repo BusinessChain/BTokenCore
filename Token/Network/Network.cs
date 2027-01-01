@@ -17,7 +17,7 @@ internal abstract partial class Network
 
   protected object LOCK_Peers = new();
   protected List<Peer> Peers = new();
-  HashSet<string> IPsHandshakeOutbound = new();
+  protected HashSet<string> IPsHandshakeOutbound = new();
 
   protected HashSet<string> IPAddresses = new();
   protected HashSet<string> IPsPaused = new();
@@ -93,7 +93,9 @@ internal abstract partial class Network
         continue;
       }
 
-      if (iPsCandidate.Count == 0)
+      string iP = iPsCandidate.Count == 0 ? null : await ChooseIPOutbound(iPsCandidate).ConfigureAwait(false);
+
+      if (iP == null)
       {
         foreach (string seedAddress in ConfigurationNetwork.SeedAddresses)
         {
@@ -112,13 +114,16 @@ internal abstract partial class Network
         continue;
       }
 
-      string iP = iPsCandidate[Random.Shared.Next(iPsCandidate.Count)];
-
       lock (LOCK_Peers)
         IPsHandshakeOutbound.Add(iP);
 
       StartPeerOutbound(iP);
     }
+  }
+
+  protected virtual async Task<string> ChooseIPOutbound(List<string> iPsCandidate)
+  {
+    return iPsCandidate[Random.Shared.Next(iPsCandidate.Count)];
   }
 
   async Task StartPeerOutbound(string iP)

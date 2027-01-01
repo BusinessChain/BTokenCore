@@ -9,11 +9,20 @@ internal partial class NetworkBToken : Network
 
     internal BlockchainBToken BlockchainBToken;
 
+    internal long PriceLast;
+    internal long PriceNext;
+    internal int HeightPriceNext;
+    internal byte[] IDAccountService;
+    internal long ValueCharged;
+    internal bool IsPriceAsked;
+    internal bool IsPaymentInBlock;
+
     internal byte[] Challenge;
     internal byte[] IDAccountPaying;
     internal bool IsPaying;
 
     internal byte[] HashBlockAnnounced;
+    internal DateTime TimeBlockAnnounced;
 
     internal Inventory InventoryRequested;
     internal int IndexPartRequested;
@@ -64,6 +73,11 @@ internal partial class NetworkBToken : Network
       MessagesByCommand.Add(NotFoundMessage.Command, new NotFoundMessageBToken());
       MessagesByCommand.Add(GetDataMessage.Command, new GetDataMessageBToken());
       MessagesByCommand.Add(BlockMessage.Command, new BlockMessageBToken());
+    }
+
+    internal long GetPrice(int height)
+    {
+      return height < HeightPriceNext ? PriceLast : PriceNext;
     }
 
     protected override bool IsMessageAllowed(NetworkMessage message)

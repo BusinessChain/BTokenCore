@@ -29,6 +29,10 @@ internal partial class NetworkBToken : Network
   ILiteCollection<BsonDocument> CreditsInboundStored;
   ModuleInbound Inbound;
 
+  internal const string NAME_COLLECTION_PROVIDERS_OUTBOUND = "providersOutbound";
+  ILiteCollection<BsonDocument> ProvidersOutboundStored;
+  ModuleOutbound Outbound;
+
   object LOCK_DownloadsTX = new();
   Dictionary<byte[], DownloadTX> DownloadsTX = new(new EqualityComparerByteArray());
 
@@ -93,12 +97,15 @@ internal partial class NetworkBToken : Network
 
     SettingsStored = Node.OpenDatabase("BTokenSettings").GetCollection<BsonDocument>("settingsNetwork");
     CreditsInboundStored = liteDatabase.GetCollection<BsonDocument>(NAME_COLLECTION_CREDITS_INBOUND);
+    ProvidersOutboundStored = liteDatabase.GetCollection<BsonDocument>(NAME_COLLECTION_PROVIDERS_OUTBOUND);
     IsInboundAllowed = isInboundAllowed;
 
     (bool isEnabled, int countBoxes) = GetSettingsInboundNextStart();
 
     if (isEnabled)
       Inbound = new ModuleInbound(this, countBoxes);
+
+    Outbound = new ModuleOutbound(this);
   }
 
   internal override void Start()
@@ -145,6 +152,16 @@ internal partial class NetworkBToken : Network
 
     foreach (PeerBToken peer in peersInbound)
       Inbound.SendPrice(peer);
+  }
+
+  internal async Task StartPaying(long budget, byte[] iDAccount, Wallet wallet)
+  {
+    await BlockchainBToken.RunLocked(() => Outbound.StartPaying(budget, iDAccount, wallet));
+  }
+
+  internal async Task StopPaying()
+  {
+    await BlockchainBToken.RunLocked(Outbound.StopPaying);
   }
 
   internal void SendTX(byte[] tXRaw)
@@ -297,16 +314,33 @@ internal partial class NetworkBToken : Network
     base.RemovePeer(peer);
 
     LeaveDownloadsTX((PeerBToken)peer, DownloadsTX.Keys);
+
+    if (peer.Connection == Peer.ConnectionType.OUTBOUND && peer.StateCurrent != Peer.StateProtocol.Handshake)
+    {
+      PauseIP(peer.GetIP());
+      BlockchainBToken.RunLocked(() => Outbound.HandleDisconnected((PeerBToken)peer));
+    }
+  }
+
+  protected override async Task<string> ChooseIPOutbound(List<string> iPsCandidate)
+  {
+    return await BlockchainBToken.RunLocked(() => Outbound.ChooseIP(iPsCandidate));
   }
 
   protected override async Task HandleOutboundFailed(string iP, Peer peer)
   {
-    if (peer == null || !((PriceMessage)peer.MessagesByCommand[PriceMessage.Command]).IsReceived)
-    {
-      await base.HandleOutboundFailed(iP, peer);
-      return;
-    }
+    bool isPriceReceived = peer != null && ((PriceMessage)peer.MessagesByCommand[PriceMessage.Command]).IsReceived;
 
+    if (!isPriceReceived && !Outbound.IsProviderKnown(iP))
+      await base.HandleOutboundFailed(iP, peer);
+    else if (!isPriceReceived || !((PeerBToken)peer).IsPriceAsked)
+      PauseIP(iP);
+
+    await BlockchainBToken.RunLocked(() => Outbound.HandleFailed(iP, (PeerBToken)peer, isPriceReceived));
+  }
+
+  async Task PauseIP(string iP)
+  {
     lock (LOCK_Peers)
       IPsPaused.Add(iP);
 
