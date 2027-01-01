@@ -80,7 +80,7 @@ internal partial class NetworkBToken : Network
     internal List<string> GetIDsSlotsActive()
     {
       lock (LOCK_Slots)
-        return Slots.Where(s => !s.IsElapsed).Select(s => s.Peer.ID).ToList();
+        return Slots.Where(s => !s.IsElapsed).Select(s => s.Peer.SocketCommunication.GetEndPoint()).ToList();
     }
 
     internal static int GetSecondsWait(int countSlotsQueued, int countSlots)

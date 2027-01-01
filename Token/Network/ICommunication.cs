@@ -9,6 +9,7 @@ internal interface ISocketCommunication
   internal Task ReceivePayloadNext(byte[] buffer, int lengthPayload);
   internal void Dispose();
   internal string GetIP();
+  internal string GetEndPoint();
 }
 
 public interface ICommunication

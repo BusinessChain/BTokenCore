@@ -136,6 +136,11 @@ public partial class CommunicationTCP : ICommunication
       return IP;
     }
 
+    public string GetEndPoint()
+    {
+      return $"{IP}:{Port}";
+    }
+
 
     async Task ReadBytes(byte[] buffer, int bytesToRead)
     {
