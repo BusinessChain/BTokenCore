@@ -11,11 +11,11 @@ internal partial class NetworkBToken : Network
 
       if (peer.Connection == Peer.ConnectionType.INBOUND)
       {
-        ((NetworkBToken)peer.Network).Inbound.AdmitPeer(peer);
-
-        await peer.SocketCommunication.SendMessage(Command, 0, []);
+        await ((NetworkBToken)peer.Network).Inbound.AdmitPeer((PeerBToken)peer);
+        return;
       }
-      else if (!((PriceMessage)peer.MessagesByCommand[PriceMessage.Command]).IsReceived)
+
+      if (!((PriceMessage)peer.MessagesByCommand[PriceMessage.Command]).IsReceived)
         throw new ProtocolException($"Received {Command} message before the price.");
 
       await base.Run(peer);

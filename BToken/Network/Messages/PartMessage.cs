@@ -79,14 +79,14 @@ internal partial class NetworkBToken : Network
       {
         NetworkBToken network = (NetworkBToken)peer.Network;
 
-        (bool? isItemValid, List<string> iPsCulprit) = await network.AddPart(inventory, indexStart, lengthItem, Payload, index, countBytes, peer.GetIP());
+        (bool? isItemValid, List<PeerBToken> peersCulprit) = await network.AddPart(inventory, indexStart, lengthItem, Payload, index, countBytes, peerBToken);
 
         if (isItemValid == true && inventory.Type == Inventory.InventoryType.MSG_BLOCK)
           blockMessage.TimeDeliveredLast = DateTime.UtcNow;
 
-        network.DisconnectPeers(iPsCulprit);
+        network.DisconnectPeers(peersCulprit);
 
-        if (iPsCulprit.Contains(peer.GetIP()))
+        if (peersCulprit.Contains(peerBToken))
           return;
       }
 

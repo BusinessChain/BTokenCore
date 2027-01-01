@@ -124,7 +124,6 @@ internal partial class NetworkBToken : Network
     {
       PeerBToken peerBToken = (PeerBToken)peer;
       NetworkBToken network = (NetworkBToken)peer.Network;
-      string iPPeer = peer.GetIP();
 
       int indexStartItem;
 
@@ -142,14 +141,14 @@ internal partial class NetworkBToken : Network
 
       lock (network.LOCK_Assembly)
       {
-        bool isPeerProven = network.IPsPeersProven.Contains(iPPeer);
+        bool isPeerProven = network.IPsPeersProven.Contains(peer.GetIP());
 
         if (SlotSegmentRequested.Inventory != null)
-          segment = network.FetchItemNext(Inventory.InventoryType.MSG_SEGMENT_SWEEP, iPPeer, isPeerProven,
+          segment = network.FetchItemNext(Inventory.InventoryType.MSG_SEGMENT_SWEEP, peerBToken, isPeerProven,
             i => i.Header.Hash.IsAllBytesEqual(SlotSegmentRequested.Inventory.Hash) && !peer.HashesRefused.Contains(i.Header.Hash));
 
         if (segment.header == null)
-          segment = network.FetchItemNext(Inventory.InventoryType.MSG_SEGMENT_SWEEP, iPPeer, isPeerProven,
+          segment = network.FetchItemNext(Inventory.InventoryType.MSG_SEGMENT_SWEEP, peerBToken, isPeerProven,
             i => !peer.HashesRefused.Contains(i.Header.Hash));
       }
 
@@ -162,7 +161,6 @@ internal partial class NetworkBToken : Network
     int FetchItemBlockNext(PeerBToken peer)
     {
       NetworkBToken network = (NetworkBToken)peer.Network;
-      string iPPeer = peer.GetIP();
 
       Header headerBlocksCompact = peer.Connection == Peer.ConnectionType.OUTBOUND
         ? network.ItemsWanted.FirstOrDefault(i => i.Type == Inventory.InventoryType.MSG_BLOCKS_COMPACT && !peer.HashesRefused.Contains(i.Header.Hash)).Header
@@ -176,11 +174,11 @@ internal partial class NetworkBToken : Network
       else if (InventoryItem != null
         && network.ItemsWanted.Any(i => i.Type == Inventory.InventoryType.MSG_BLOCK && i.Header == HeaderItem && peer.CanDeliverBlock(i))
         && network.ItemsPartial.TryGetValue((Inventory.InventoryType.MSG_BLOCK, HeaderItem), out ItemPartial blockPartial)
-        && blockPartial.CanPeerFetch(iPPeer, isPeerPreferred: true))
-        return blockPartial.Fetch(iPPeer);
+        && blockPartial.CanPeerFetch(peer, isPeerPreferred: true))
+        return blockPartial.Fetch(peer);
 
       (Header headerBlock, int indexStart) = headerBlocksCompact == null
-        ? network.FetchItemNext(Inventory.InventoryType.MSG_BLOCK, iPPeer, isPeerPreferred: true, i =>
+        ? network.FetchItemNext(Inventory.InventoryType.MSG_BLOCK, peer, isPeerPreferred: true, i =>
         {
           if (!peer.CanDeliverBlock(i))
             return false;

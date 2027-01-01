@@ -8,29 +8,29 @@ internal partial class NetworkBToken : Network
     byte[] Buffer = [];
     int Length;
     int IndexEnd;
-    List<(string iPPeer, int length, int indexStart, int indexEnd)> Parts = new();
+    List<(PeerBToken peer, int length, int indexStart, int indexEnd)> Parts = new();
     byte[] BufferBad;
     int LengthBad;
-    List<(string iPPeer, int length, int indexStart, int indexEnd)> PartsBad = new();
+    List<(PeerBToken peer, int length, int indexStart, int indexEnd)> PartsBad = new();
     bool IsSinglePeer;
-    string IPPeerSingle;
+    PeerBToken PeerSingle;
     DateTime TimeRequestLast;
     internal bool IsAwaited;
     internal DateTime TimeAwaited;
     bool IsJudging;
 
 
-    internal bool CanPeerFetch(string iPPeer, bool isPeerPreferred)
+    internal bool CanPeerFetch(PeerBToken peer, bool isPeerPreferred)
     {
       if (IsJudging)
         return false;
 
-      if (!IsSinglePeer || IPPeerSingle == iPPeer)
+      if (!IsSinglePeer || PeerSingle == peer)
         return true;
 
       TimeSpan timeIdle = DateTime.UtcNow - TimeRequestLast;
 
-      return IPPeerSingle == null
+      return PeerSingle == null
         ? isPeerPreferred || timeIdle >= TimeSpan.FromSeconds(Blockchain.SECONDS_DELAY_REQUEST_HEDGED)
         : timeIdle >= TimeSpan.FromSeconds(TIMEOUT_REQUEST_SECONDS);
     }
@@ -40,11 +40,11 @@ internal partial class NetworkBToken : Network
       return DateTime.UtcNow - TimeAwaited >= TimeSpan.FromSeconds(Blockchain.SECONDS_DELAY_REQUEST_HEDGED);
     }
 
-    internal int Fetch(string iPPeer)
+    internal int Fetch(PeerBToken peer)
     {
-      if (IsSinglePeer && IPPeerSingle != iPPeer)
+      if (IsSinglePeer && PeerSingle != peer)
       {
-        IPPeerSingle = iPPeer;
+        PeerSingle = peer;
         Restart();
       }
 
@@ -60,15 +60,15 @@ internal partial class NetworkBToken : Network
       Parts = new();
     }
 
-    internal bool TryAddPart(int indexStart, int length, byte[] buffer, int indexBuffer, int countBytes, string iPPeer)
+    internal bool TryAddPart(int indexStart, int length, byte[] buffer, int indexBuffer, int countBytes, PeerBToken peer)
     {
-      if (IsJudging || indexStart != IndexEnd || IsSinglePeer && IPPeerSingle != iPPeer)
+      if (IsJudging || indexStart != IndexEnd || IsSinglePeer && PeerSingle != peer)
         return false;
 
       if (indexStart == 0)
         Length = length;
 
-      Parts.Add((iPPeer, length, indexStart, indexStart + countBytes));
+      Parts.Add((peer, length, indexStart, indexStart + countBytes));
 
       if (length == Length)
       {
@@ -86,12 +86,12 @@ internal partial class NetworkBToken : Network
 
     internal List<(string iPPeer, int length)> GetParts()
     {
-      return Parts.Select(p => (p.iPPeer, p.indexEnd - p.indexStart)).ToList();
+      return Parts.Select(p => (p.peer.GetIP(), p.indexEnd - p.indexStart)).ToList();
     }
 
-    internal IEnumerable<string> GetIPsPeers()
+    internal IEnumerable<PeerBToken> GetPeers()
     {
-      return Parts.Select(p => p.iPPeer).Distinct();
+      return Parts.Select(p => p.peer).Distinct();
     }
 
     internal bool TryStartJudging(out byte[] buffer)
@@ -105,7 +105,7 @@ internal partial class NetworkBToken : Network
       return true;
     }
 
-    internal List<string> Finish(bool isItemValid)
+    internal List<PeerBToken> Finish(bool isItemValid)
     {
       IsJudging = false;
 
@@ -113,15 +113,15 @@ internal partial class NetworkBToken : Network
         return PartsBad
           .Where(p => p.length != Length
             || p.length == LengthBad && !BufferBad.AsSpan(p.indexStart, p.indexEnd - p.indexStart).SequenceEqual(Buffer.AsSpan(p.indexStart, p.indexEnd - p.indexStart)))
-          .Select(p => p.iPPeer)
+          .Select(p => p.peer)
           .Distinct()
           .ToList();
 
-      List<string> iPsCulprit = GetIPsPeers().ToList();
+      List<PeerBToken> peersCulprit = GetPeers().ToList();
 
-      if (iPsCulprit.Count > 1)
+      if (peersCulprit.Count > 1)
       {
-        iPsCulprit.Clear();
+        peersCulprit.Clear();
 
         IsSinglePeer = true;
         BufferBad = Buffer;
@@ -129,11 +129,11 @@ internal partial class NetworkBToken : Network
         PartsBad = Parts;
       }
 
-      IPPeerSingle = null;
+      PeerSingle = null;
       TimeRequestLast = DateTime.UtcNow;
       Restart();
 
-      return iPsCulprit;
+      return peersCulprit;
     }
   }
 }

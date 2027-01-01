@@ -311,6 +311,11 @@ internal partial class BlockchainBToken : Blockchain
       return null;
     }
 
+    internal long GetValuePaid(byte[] iDAccount)
+    {
+      return TXOutputs.OfType<TXOutputP2PKH>().Where(o => o.IDAccount.IsAllBytesEqual(iDAccount)).Sum(o => o.Value);
+    }
+
     internal IEnumerable<byte[]> EnumerateIDsAccount()
     {
       yield return IDAccountSource;

@@ -44,6 +44,10 @@ internal partial class NetworkBToken : Network
       ["isEnabledNextStart"] = isEnabledNextStart,
       ["countBoxes"] = Inbound?.CountBoxes ?? 0,
       ["countBoxesNextStart"] = countBoxesNextStart,
+      ["price"] = Inbound?.PriceLast,
+      ["priceNext"] = Inbound?.PriceNext,
+      ["heightPriceNext"] = Inbound?.HeightPriceNext,
+      ["addressService"] = Inbound?.IDAccountService.BinaryToBase58Check(),
       ["feePerByteEstimate"] = GetFeePerByteEstimate()
     };
   }

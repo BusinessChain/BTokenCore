@@ -25,6 +25,8 @@ internal partial class NetworkBToken : Network
   Dictionary<(Inventory.InventoryType type, Header header), ItemPartial> ItemsPartial = new();
   HashSet<string> IPsPeersProven = new();
 
+  internal const string NAME_COLLECTION_CREDITS_INBOUND = "creditsInbound";
+  ILiteCollection<BsonDocument> CreditsInboundStored;
   ModuleInbound Inbound;
 
   object LOCK_DownloadsTX = new();
@@ -90,16 +92,17 @@ internal partial class NetworkBToken : Network
     BlockchainBToken.OnItemsWantedChanged += ReceiveItemsWanted;
 
     SettingsStored = Node.OpenDatabase("BTokenSettings").GetCollection<BsonDocument>("settingsNetwork");
+    CreditsInboundStored = liteDatabase.GetCollection<BsonDocument>(NAME_COLLECTION_CREDITS_INBOUND);
     IsInboundAllowed = isInboundAllowed;
-  }
 
-  internal override void Start()
-  {
     (bool isEnabled, int countBoxes) = GetSettingsInboundNextStart();
 
     if (isEnabled)
       Inbound = new ModuleInbound(this, countBoxes);
+  }
 
+  internal override void Start()
+  {
     base.Start();
 
     Inbound?.Start();
@@ -126,6 +129,22 @@ internal partial class NetworkBToken : Network
       ["isEnabled"] = isEnabled,
       ["countBoxes"] = countBoxes
     });
+  }
+
+  internal async Task SetPriceInbound(long price, byte[] iDAccountService)
+  {
+    if (Inbound == null)
+      throw new ProtocolException("Inbound requests are disabled.");
+
+    await BlockchainBToken.RunLocked(() => Inbound.SetPrice(price, iDAccountService));
+
+    List<PeerBToken> peersInbound;
+
+    lock (LOCK_Peers)
+      peersInbound = Peers.Where(p => p.Connection == Peer.ConnectionType.INBOUND).Cast<PeerBToken>().ToList();
+
+    foreach (PeerBToken peer in peersInbound)
+      Inbound.SendPrice(peer);
   }
 
   internal void SendTX(byte[] tXRaw)
@@ -199,12 +218,12 @@ internal partial class NetworkBToken : Network
     }
   }
 
-  (Header header, int indexStart) FetchItemNext(Inventory.InventoryType type, string iPPeer, bool isPeerPreferred, Func<BlockchainBToken.ItemWanted, bool> canPeerDeliver)
+  (Header header, int indexStart) FetchItemNext(Inventory.InventoryType type, PeerBToken peer, bool isPeerPreferred, Func<BlockchainBToken.ItemWanted, bool> canPeerDeliver)
   {
     IEnumerable<(Header header, ItemPartial item)> candidates = ItemsWanted
       .Where(i => i.Type == type && canPeerDeliver(i))
       .Select(i => (header: i.Header, item: ItemsPartial.GetValueOrDefault((type, i.Header))))
-      .Where(c => c.item == null || c.item.CanPeerFetch(iPPeer, isPeerPreferred));
+      .Where(c => c.item == null || c.item.CanPeerFetch(peer, isPeerPreferred));
 
     (Header header, ItemPartial item) = candidates.FirstOrDefault(c => c.item == null || !c.item.IsAwaited);
 
@@ -220,10 +239,10 @@ internal partial class NetworkBToken : Network
     item.IsAwaited = true;
     item.TimeAwaited = DateTime.UtcNow;
 
-    return (header, item.Fetch(iPPeer));
+    return (header, item.Fetch(peer));
   }
 
-  async Task<(bool? isItemValid, List<string> iPsCulprit)> AddPart(Inventory inventory, int indexStart, int lengthItem, byte[] buffer, int indexBuffer, int countBytes, string iPPeer)
+  async Task<(bool? isItemValid, List<PeerBToken> peersCulprit)> AddPart(Inventory inventory, int indexStart, int lengthItem, byte[] buffer, int indexBuffer, int countBytes, PeerBToken peer)
   {
     ItemPartial item;
     byte[] bufferItem;
@@ -232,7 +251,7 @@ internal partial class NetworkBToken : Network
     {
       item = ItemsPartial.FirstOrDefault(i => i.Key.type == inventory.Type && i.Key.header.Hash.IsAllBytesEqual(inventory.Hash)).Value;
 
-      if (item == null || !item.TryAddPart(indexStart, lengthItem, buffer, indexBuffer, countBytes, iPPeer))
+      if (item == null || !item.TryAddPart(indexStart, lengthItem, buffer, indexBuffer, countBytes, peer))
         return (null, []);
 
       if (inventory.Type == Inventory.InventoryType.MSG_SEGMENT_SWEEP)
@@ -256,7 +275,7 @@ internal partial class NetworkBToken : Network
     lock (LOCK_Assembly)
     {
       if (isItemValid.Value && inventory.Type == Inventory.InventoryType.MSG_SEGMENT_SWEEP)
-        IPsPeersProven.UnionWith(item.GetIPsPeers());
+        IPsPeersProven.UnionWith(item.GetPeers().Select(p => p.GetIP()));
 
       RecordBlock(inventory.Type, isItemValid.Value, item);
 
@@ -264,15 +283,13 @@ internal partial class NetworkBToken : Network
     }
   }
 
-  void DisconnectPeers(List<string> iPs)
+  void DisconnectPeers(List<PeerBToken> peers)
   {
     lock (LOCK_Peers)
-    {
-      IPAddresses.ExceptWith(iPs);
+      IPAddresses.ExceptWith(peers.Select(p => p.GetIP()));
 
-      foreach (Peer peer in Peers.Where(p => iPs.Contains(p.GetIP())).ToList())
-        peer.Dispose();
-    }
+    foreach (PeerBToken peer in peers)
+      peer.Dispose();
   }
 
   protected override void RemovePeer(Peer peer)

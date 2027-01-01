@@ -4,6 +4,9 @@ internal partial class NetworkBToken : Network
 {
   class TXMessageBToken : TXMessage
   {
+    bool IsPaymentReceived;
+
+
     internal override void IncrementDOSMonitor()
     {
       DOSMonitor.Increment(LengthDataPayload);
@@ -24,7 +27,12 @@ internal partial class NetworkBToken : Network
 
       lock (hashesTXRequested)
         if (!hashesTXRequested.Remove(tX.Hash))
-          throw new ProtocolException($"Received unrequested {Command} message.");
+        {
+          if (peer.Connection == Peer.ConnectionType.OUTBOUND || peer.StateCurrent != Peer.StateProtocol.Handshake || IsPaymentReceived)
+            throw new ProtocolException($"Received unrequested {Command} message.");
+
+          IsPaymentReceived = true;
+        }
 
       try
       {

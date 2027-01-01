@@ -250,6 +250,12 @@ public partial class Node
               ReadInt32(parameters, "countBoxes"));
             break;
 
+          case "setPriceInbound":
+            await Node.NetworkBToken.SetPriceInbound(
+              ReadInt64(parameters, "price"),
+              parameters.TryGetProperty("address", out _) ? ReadIDAccount(parameters, "address") : null).ConfigureAwait(false);
+            break;
+
           case "getSnapshotState":
             result = await GetSnapshotState(
               ReadInt32(parameters, "secondsAgeMax"),

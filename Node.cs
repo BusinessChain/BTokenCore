@@ -28,6 +28,7 @@ public partial class Node
       databaseBToken.DropCollection(Blockchain.NAME_COLLECTION_BLOCKS_COMPACT);
       databaseBToken.DropCollection(BlockchainBToken.NAME_COLLECTION_BLOCKS);
       databaseBToken.DropCollection(BlockchainBToken.Miner.NAME_COLLECTION_CREDITS);
+      databaseBToken.DropCollection(NetworkBToken.NAME_COLLECTION_CREDITS_INBOUND);
 
       databaseBitcoin.DropCollection(BlockchainBitcoin.WalletBitcoin.NAME_COLLECTION_RESYNC_REQUESTED);
     }

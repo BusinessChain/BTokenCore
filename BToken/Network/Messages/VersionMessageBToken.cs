@@ -14,7 +14,7 @@ internal partial class NetworkBToken : Network
       NetworkBToken network = (NetworkBToken)peer.Network;
 
       await SendVersion(peer, await network.Blockchain.RunLocked(network.Blockchain.GetHeight));
-      await PriceMessage.SendPrice(peer, network.Inbound.Price);
+      await network.Inbound.SendPrice((PeerBToken)peer);
 
       lock (network.LOCK_Peers)
         if (network.IPAddresses.Count < COUNT_MAX_IP_ADDRESSES)

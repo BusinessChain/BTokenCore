@@ -99,6 +99,12 @@ internal partial class Network
       TimeConnected = DateTime.UtcNow;
     }
 
+    internal void CompleteHandshake()
+    {
+      StateCurrent = StateProtocol.Idle;
+      HandshakeCompleted.TrySetResult();
+    }
+
     internal string GetIP()
     {
       return SocketCommunication.GetIP();

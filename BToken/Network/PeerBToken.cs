@@ -9,6 +9,10 @@ internal partial class NetworkBToken : Network
 
     internal BlockchainBToken BlockchainBToken;
 
+    internal byte[] Challenge;
+    internal byte[] IDAccountPaying;
+    internal bool IsPaying;
+
     internal byte[] HashBlockAnnounced;
 
     internal Inventory InventoryRequested;
@@ -46,6 +50,7 @@ internal partial class NetworkBToken : Network
 
       MessagesByCommand.Add(VersionMessage.Command, new VersionMessageBToken());
       MessagesByCommand.Add(PriceMessage.Command, new PriceMessage());
+      MessagesByCommand.Add(SlotRequestMessage.Command, new SlotRequestMessage());
       MessagesByCommand.Add(PartMessage.Command, new PartMessage());
       MessagesByCommand.Add(GetPartMessage.Command, new GetPartMessage());
       MessagesByCommand.Add(SlotWaitMessage.Command, new SlotWaitMessage());
@@ -65,7 +70,7 @@ internal partial class NetworkBToken : Network
     {
       return Connection == ConnectionType.OUTBOUND
         || StateCurrent != StateProtocol.Handshake
-        || message is VersionMessage or VerAckMessage or GetAddrMessage;
+        || message is VersionMessage or VerAckMessage or GetAddrMessage or TXMessage or SlotRequestMessage;
     }
 
     internal bool IsPartRequested()

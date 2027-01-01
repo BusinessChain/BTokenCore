@@ -21,7 +21,7 @@ internal partial class BlockchainBToken : Blockchain
   internal const int COUNT_SEGMENTS = 1 << COUNT_BITS_INDEX_SEGMENT;
   const int COUNT_MAX_BLOCKS_STORED = COUNT_SEGMENTS + BITCOIN_REORG_MARGIN + TXOutputAtomicSwap.COUNT_BLOCKS_OPEN_MAX - 1;
 
-  Blockchain BlockchainParent;
+  internal Blockchain BlockchainParent;
 
   protected DatabaseAccounts Accounts = new();
   internal DatabaseAtomicSwaps AtomicSwaps;
@@ -190,6 +190,14 @@ internal partial class BlockchainBToken : Blockchain
   internal long GetValueIncomingPending(byte[] iDAccount)
   {
     return TXPool.GetValueIncomingPending(iDAccount);
+  }
+
+  internal long? GetValuePaidPending(byte[] iDAccountSource, byte[] iDAccountPaid)
+  {
+    if (!Synchronizer.IsAccountsAtTip())
+      return null;
+
+    return TXPool.GetValuePaidPending(iDAccountSource, iDAccountPaid);
   }
 
   internal bool CanReceive(byte[] iDAccount)
