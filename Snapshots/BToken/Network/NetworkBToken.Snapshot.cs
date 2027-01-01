@@ -30,13 +30,7 @@ internal partial class NetworkBToken : Network
 
   internal Dictionary<string, object> GetSnapshotInbound()
   {
-    if (Inbounds.Count == 0)
-      return null;
-
-    Dictionary<string, object> snapshotInbound = Inbounds[0].GetSnapshotState();
-    snapshotInbound["countBoxes"] = Inbounds.Count;
-
-    return snapshotInbound;
+    return Inbound?.GetSnapshotState();
   }
 
   internal Dictionary<string, object> GetSnapshotSettingsInbound()
@@ -46,9 +40,9 @@ internal partial class NetworkBToken : Network
     return new Dictionary<string, object>
     {
       ["isInboundAllowed"] = IsInboundAllowed,
-      ["isEnabled"] = Inbounds.Count > 0,
+      ["isEnabled"] = Inbound != null,
       ["isEnabledNextStart"] = isEnabledNextStart,
-      ["countBoxes"] = Inbounds.Count,
+      ["countBoxes"] = Inbound?.CountBoxes ?? 0,
       ["countBoxesNextStart"] = countBoxesNextStart,
       ["feePerByteEstimate"] = GetFeePerByteEstimate()
     };

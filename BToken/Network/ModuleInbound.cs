@@ -6,33 +6,77 @@ internal partial class NetworkBToken : Network
   {
     const int COUNT_PEERS_PROTECTED_PER_CRITERION = 4;
     const int SECONDS_GRACE_EVICTION = 600;
-    const int COUNT_MAX_CONNECTIONS = 250;
-    internal static readonly int SecondsWaitMax = SchedulerSlots.GetSecondsWait(COUNT_MAX_CONNECTIONS - COUNT_SLOTS);
+    const int COUNT_CONNECTIONS_PER_BOX = 250;
+    const int COUNT_SLOTS_PER_BOX = 8;
+    internal static readonly int SecondsWaitMax = SchedulerSlots.GetSecondsWait(COUNT_CONNECTIONS_PER_BOX - COUNT_SLOTS_PER_BOX, COUNT_SLOTS_PER_BOX);
 
     NetworkBToken Network;
 
-    internal int CountMaxConnections = COUNT_MAX_CONNECTIONS;
+    internal int CountBoxes;
+    int CountMaxConnections;
 
-    internal List<Peer> PeersHandshakeInbound = new();
-    internal List<ISocketCommunication> QueueInbound = new();
+    List<Peer> PeersHandshakeInbound = new();
+    List<ISocketCommunication> QueueInbound = new();
 
-    internal SchedulerSlots SchedulerSegments = new();
-    internal SchedulerSlots SchedulerBlocks = new();
+    internal SchedulerSlots SchedulerSegments;
+    internal SchedulerSlots SchedulerBlocks;
 
 
-    internal ModuleInbound(NetworkBToken network)
+    internal ModuleInbound(NetworkBToken network, int countBoxes)
     {
       Network = network;
+      CountBoxes = countBoxes;
+      CountMaxConnections = countBoxes * COUNT_CONNECTIONS_PER_BOX;
+
+      SchedulerSegments = new(countBoxes * COUNT_SLOTS_PER_BOX);
+      SchedulerBlocks = new(countBoxes * COUNT_SLOTS_PER_BOX);
 
       network.BlockchainBToken.OnBlockRolledBack += SchedulerSegments.DropItemsRolledBack;
     }
 
-    internal int CountPeers()
+    internal void Start()
     {
-      return Network.Peers.Count(p => ((PeerBToken)p).Inbound == this) + PeersHandshakeInbound.Count;
+      StartPeerConnectorInbound();
+      StartAdmitterInbound();
     }
 
-    internal void QueueSocketInbound(ISocketCommunication socketCommunication)
+    async Task StartPeerConnectorInbound()
+    {
+      Network.Communication.StartListenerCommunicationInbound(Network.ConfigurationNetwork.Port);
+
+      while (true)
+      {
+        ISocketCommunication socketCommunication = null;
+
+        try
+        {
+          socketCommunication = await Network.Communication.AcceptSocketCommunicationInbound();
+
+          string iP = socketCommunication.GetIP();
+
+          lock (Network.LOCK_Peers)
+          {
+            if (Network.Peers.Concat(PeersHandshakeInbound).Any(p => p.GetIP().Equals(iP)))
+              throw new ProtocolException("Inbound request rejected.");
+
+            QueueSocketInbound(socketCommunication);
+          }
+
+          AdmitSocketInbound(socketCommunication);
+        }
+        catch
+        {
+          socketCommunication?.Dispose();
+        }
+      }
+    }
+
+    int CountPeers()
+    {
+      return Network.Peers.Count(p => p.Connection == Peer.ConnectionType.INBOUND) + PeersHandshakeInbound.Count;
+    }
+
+    void QueueSocketInbound(ISocketCommunication socketCommunication)
     {
       string iP = socketCommunication.GetIP();
 
@@ -52,7 +96,7 @@ internal partial class NetworkBToken : Network
       }
     }
 
-    internal void AdmitSocketInbound(ISocketCommunication socketCommunication)
+    void AdmitSocketInbound(ISocketCommunication socketCommunication)
     {
       AdmitPeersInbound();
 
@@ -71,7 +115,7 @@ internal partial class NetworkBToken : Network
       QueueWaitMessage.SendQueueWait(socketCommunication, Network.ConfigurationNetwork.MagicBytes, secondsWait);
     }
 
-    internal async Task StartAdmitterInbound()
+    async Task StartAdmitterInbound()
     {
       while (!Network.CancellationStop.IsCancellationRequested)
       {
@@ -108,7 +152,6 @@ internal partial class NetworkBToken : Network
           }
 
           peer = Network.CreatePeer(QueueInbound[0], Peer.ConnectionType.INBOUND);
-          ((PeerBToken)peer).Inbound = this;
           QueueInbound.RemoveAt(0);
           PeersHandshakeInbound.Add(peer);
         }
@@ -135,7 +178,7 @@ internal partial class NetworkBToken : Network
 
     List<Peer> GetPeersInboundUnprotected()
     {
-      List<Peer> peersCandidate = Network.Peers.Where(p => ((PeerBToken)p).Inbound == this).ToList();
+      List<Peer> peersCandidate = Network.Peers.Where(p => p.Connection == Peer.ConnectionType.INBOUND).ToList();
 
       List<Peer> peersBlockDelivered = peersCandidate
         .Where(p => ((BlockMessage)p.MessagesByCommand[BlockMessage.Command]).TimeDeliveredLast > DateTime.MinValue)

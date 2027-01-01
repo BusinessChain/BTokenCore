@@ -9,8 +9,6 @@ internal partial class NetworkBToken : Network
 
     internal BlockchainBToken BlockchainBToken;
 
-    internal ModuleInbound Inbound;
-
     internal byte[] HashBlockAnnounced;
 
     internal Inventory InventoryRequested;
@@ -136,7 +134,7 @@ internal partial class NetworkBToken : Network
 
       NetworkBToken networkBToken = (NetworkBToken)Network;
 
-      if (networkBToken.Inbounds.Count == 0)
+      if (networkBToken.Inbound == null)
       {
         int countParts = Network.ConfigurationNetwork.CountMaxOutboundConnections;
         int countPartsCovered = 0;

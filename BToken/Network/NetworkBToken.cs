@@ -10,7 +10,6 @@ internal partial class NetworkBToken : Network
   ILiteCollection<BsonDocument> SettingsStored;
   bool IsInboundAllowed;
 
-  const int COUNT_SLOTS = 8;
   const int SECONDS_SLOT = 5;
 
   const int COUNT_BYTES_MAX_PART = BlockchainBToken.SIZE_BLOCK_MAX - PartMessage.LENGTH_HEADER;
@@ -26,7 +25,7 @@ internal partial class NetworkBToken : Network
   Dictionary<(Inventory.InventoryType type, Header header), ItemPartial> ItemsPartial = new();
   HashSet<string> IPsPeersProven = new();
 
-  List<ModuleInbound> Inbounds = new();
+  ModuleInbound Inbound;
 
   object LOCK_DownloadsTX = new();
   Dictionary<byte[], DownloadTX> DownloadsTX = new(new EqualityComparerByteArray());
@@ -99,52 +98,11 @@ internal partial class NetworkBToken : Network
     (bool isEnabled, int countBoxes) = GetSettingsInboundNextStart();
 
     if (isEnabled)
-      for (int i = 0; i < countBoxes; i++)
-        Inbounds.Add(new ModuleInbound(this));
+      Inbound = new ModuleInbound(this, countBoxes);
 
     base.Start();
 
-    if (Inbounds.Count > 0)
-      StartPeerConnectorInbound();
-
-    foreach (ModuleInbound inbound in Inbounds)
-      inbound.StartAdmitterInbound();
-  }
-
-  async Task StartPeerConnectorInbound()
-  {
-    Communication.StartListenerCommunicationInbound(ConfigurationNetwork.Port);
-
-    while (true)
-    {
-      ISocketCommunication socketCommunication = null;
-
-      try
-      {
-        socketCommunication = await Communication.AcceptSocketCommunicationInbound();
-
-        string iP = socketCommunication.GetIP();
-
-        ModuleInbound inbound;
-
-        lock (LOCK_Peers)
-        {
-          if (Peers.Concat(Inbounds.SelectMany(i => i.PeersHandshakeInbound)).Any(p => p.GetIP().Equals(iP)))
-            throw new ProtocolException("Inbound request rejected.");
-
-          inbound = Inbounds.Find(i => i.QueueInbound.Any(s => s.GetIP().Equals(iP)))
-            ?? Inbounds.MinBy(i => i.CountPeers() + i.QueueInbound.Count);
-
-          inbound.QueueSocketInbound(socketCommunication);
-        }
-
-        inbound.AdmitSocketInbound(socketCommunication);
-      }
-      catch
-      {
-        socketCommunication?.Dispose();
-      }
-    }
+    Inbound?.Start();
   }
 
   (bool isEnabled, int countBoxes) GetSettingsInboundNextStart()

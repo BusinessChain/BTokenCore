@@ -14,6 +14,7 @@ internal partial class NetworkBToken : Network
           ["queue"] = QueueInbound.Select(s => s.GetIP()).ToList()
         };
 
+      snapshotState["countBoxes"] = CountBoxes;
       snapshotState["slotsSegments"] = SchedulerSegments.GetIPsSlotsActive();
       snapshotState["slotsBlocks"] = SchedulerBlocks.GetIPsSlotsActive();
 

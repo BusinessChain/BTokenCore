@@ -18,7 +18,13 @@ internal partial class NetworkBToken : Network
     object LOCK_Slots = new();
     List<Slot> Slots = new();
     List<Slot> QueueSlots = new();
+    int CountSlots;
 
+
+    internal SchedulerSlots(int countSlots)
+    {
+      CountSlots = countSlots;
+    }
 
     internal Slot TakeSlot(PeerBToken peer, Inventory inventory, out int secondsWait)
     {
@@ -47,17 +53,17 @@ internal partial class NetworkBToken : Network
         {
           QueueSlots[indexQueued].Granted.TrySetCanceled();
           QueueSlots[indexQueued] = slot;
-          secondsWait = GetSecondsWait(indexQueued + 1);
+          secondsWait = GetSecondsWait(indexQueued + 1, CountSlots);
 
           return slot;
         }
 
         if (QueueSlots.Count == 0)
         {
-          if (Slots.Count == COUNT_SLOTS)
+          if (Slots.Count == CountSlots)
             Slots.Remove(Slots.Find(s => s.IsElapsed));
 
-          if (Slots.Count < COUNT_SLOTS)
+          if (Slots.Count < CountSlots)
           {
             Slots.Add(slot);
             return slot;
@@ -65,7 +71,7 @@ internal partial class NetworkBToken : Network
         }
 
         QueueSlots.Add(slot);
-        secondsWait = GetSecondsWait(QueueSlots.Count);
+        secondsWait = GetSecondsWait(QueueSlots.Count, CountSlots);
 
         return slot;
       }
@@ -77,9 +83,9 @@ internal partial class NetworkBToken : Network
         return Slots.Where(s => !s.IsElapsed).Select(s => s.Peer.GetIP()).ToList();
     }
 
-    internal static int GetSecondsWait(int countSlotsQueued)
+    internal static int GetSecondsWait(int countSlotsQueued, int countSlots)
     {
-      return ((countSlotsQueued - 1) / COUNT_SLOTS + 1) * SECONDS_SLOT;
+      return ((countSlotsQueued - 1) / countSlots + 1) * SECONDS_SLOT;
     }
 
     void EndSlot(Slot slot)
