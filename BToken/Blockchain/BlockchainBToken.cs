@@ -97,6 +97,9 @@ internal partial class BlockchainBToken : Blockchain
 
   internal TXBToken CreateTXBTokenUnsigned(byte[] keyPublic, long fee, List<TXOutput> tXOutputs)
   {
+    if (!Synchronizer.IsAccountsAtTip())
+      throw new ProtocolException("The accounts still synchronize, so no transaction can be created yet.");
+
     if (TXPool.LoadAccountPending(Crypto.ComputeHash160(keyPublic)) is not Account account)
       throw new ProtocolException($"The account of the key {Convert.ToHexString(keyPublic)} does not exist.", "keyPublic");
 
