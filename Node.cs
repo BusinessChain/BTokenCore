@@ -64,8 +64,6 @@ public partial class Node
 
   internal static LiteDatabase OpenDatabase(string nameToken)
   {
-    Directory.CreateDirectory(nameToken);
-
     LiteDatabase liteDatabase = new(
       $"Filename={nameToken + "Network"}.db;Mode=Exclusive",
       new BsonMapper { IncludeFields = true, IncludeNonPublic = true });

@@ -15,8 +15,6 @@ public static class VarInt
 
   public static byte[] GetBytes(ulong value)
   {
-    List<byte> serializedValue = new();
-
     byte prefix;
     int length;
     AssignPrefixAndLength(value, out prefix, out length);

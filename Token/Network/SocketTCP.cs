@@ -31,8 +31,6 @@ public partial class CommunicationTCP : ICommunication
 
     SemaphoreSlim SemaphoreSendMessage = new(1);
 
-    CancellationTokenSource Cancellation = new();
-
 
     internal SocketTCP(string iPAddress, int port)
     {
@@ -151,8 +149,7 @@ public partial class CommunicationTCP : ICommunication
         int chunkSize = await NetworkStream.ReadAsync(
           buffer,
           offset,
-          bytesToRead,
-          Cancellation.Token).ConfigureAwait(false);
+          bytesToRead).ConfigureAwait(false);
 
         if (chunkSize == 0)
           throw new IOException("Stream returns 0 bytes signifying end of stream.");
