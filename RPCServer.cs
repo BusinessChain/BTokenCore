@@ -27,7 +27,7 @@ public partial class Node
       {
         HttpListenerContext context = await httpListener.GetContextAsync().ConfigureAwait(false);
 
-        if (context.Request.HttpMethod == "POST")
+        if (context.Request.HttpMethod == "POST" && context.Request.Headers["Origin"] == null)
           Serve(context);
         else
         {
