@@ -29,6 +29,7 @@ internal partial class NetworkBToken : Network
     internal int IndexPartRequested;
     internal int CountBytesPartRequested;
 
+    HashSet<byte[]> HashesTXAnnounced = new(new EqualityComparerByteArray());
     internal Dictionary<byte[], DateTime> HashesTXRequested = new(new EqualityComparerByteArray());
 
     internal HashSet<byte[]> HashesTXQueued = new(new EqualityComparerByteArray());
@@ -118,12 +119,20 @@ internal partial class NetworkBToken : Network
           }
 
           if (!downloadTX.Announcers.Any(a => a.Peer == this))
+          {
             downloadTX.Announcers.Add((this, DateTime.UtcNow));
+            HashesTXAnnounced.Add(hashTX);
+          }
         }
 
-        foreach (KeyValuePair<byte[], DownloadTX> download in networkBToken.DownloadsTX)
-          if (download.Value.TryRequestFrom(this))
-            hashesTXToRequest.Add(download.Key);
+        foreach (byte[] hashTX in HashesTXAnnounced)
+          if (!networkBToken.DownloadsTX.TryGetValue(hashTX, out DownloadTX downloadTX))
+            HashesTXAnnounced.Remove(hashTX);
+          else if (downloadTX.TryRequestFrom(this))
+          {
+            HashesTXAnnounced.Remove(hashTX);
+            hashesTXToRequest.Add(hashTX);
+          }
       }
 
       if (hashesTXToRequest.Count == 0)
