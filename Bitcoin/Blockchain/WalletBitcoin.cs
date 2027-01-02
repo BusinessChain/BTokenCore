@@ -13,7 +13,7 @@ internal partial class BlockchainBitcoin
 
     ILiteCollection<BsonDocument> IDsAccountTrackedStored;
     HashSet<byte[]> IDsAccountTracked;
-    internal ILiteCollection<TXOutputOwned> OutputsOwnedStored;
+    internal Dictionary<byte[], TXOutputOwned> OutputsOwned = new(new EqualityComparerByteArray());
     internal List<SenderTX> SendersTX = new();
     int HeightSpentDeleted;
 
@@ -24,9 +24,6 @@ internal partial class BlockchainBitcoin
 
       IDsAccountTrackedStored = blockchain.LiteDatabase.GetCollection<BsonDocument>("iDsAccountTracked");
       IDsAccountTracked = new(IDsAccountTrackedStored.FindAll().Select(d => d[NAME_FIELD_ID].AsBinary), new EqualityComparerByteArray());
-
-      OutputsOwnedStored = blockchain.LiteDatabase.GetCollection<TXOutputOwned>("outputsOwned");
-      OutputsOwnedStored.DeleteAll();
 
       blockchain.OnBlockLoaded += ReplayBlockCompact;
       blockchain.OnBlockInsertedInTransaction += InsertBlock;
@@ -71,26 +68,27 @@ internal partial class BlockchainBitcoin
         bool isTXWallet = false;
 
         foreach (TXInputBitcoin tXInput in tX.Inputs)
-          if (OutputsOwnedStored.FindById(TXOutputOwned.CreateID(tXInput.TXIDOutput, tXInput.IndexOutput)) is TXOutputOwned outputSpent)
+          if (OutputsOwned.TryGetValue(TXOutputOwned.CreateID(tXInput.TXIDOutput, tXInput.IndexOutput), out TXOutputOwned outputSpent))
           {
             outputSpent.HeightSpent = height;
-            OutputsOwnedStored.Update(outputSpent);
             isTXWallet = true;
           }
 
         for (int i = 0; i < tX.TXOutputs.Count; i++)
           if (tX.TXOutputs[i] is TXOutputP2PKH tXOutput && IsAccountTracked(tXOutput.IDAccount))
           {
-            OutputsOwnedStored.Insert(new TXOutputOwned
+            byte[] iD = TXOutputOwned.CreateID(tX.Hash, i);
+
+            OutputsOwned[iD] = new TXOutputOwned
             {
-              ID = TXOutputOwned.CreateID(tX.Hash, i),
+              ID = iD,
               TXID = tX.Hash,
               Index = i,
               IDAccount = tXOutput.IDAccount,
               Value = tXOutput.Value,
               HeightCreated = height,
               HashBlockCreated = block.Header.Hash
-            });
+            };
             isTXWallet = true;
           }
 
@@ -101,13 +99,16 @@ internal partial class BlockchainBitcoin
         }
       }
 
-      OutputsOwnedStored.DeleteMany(Query.Between(nameof(TXOutputOwned.HeightSpent), 1, height - BITCOIN_REORG_MARGIN));
+      foreach (TXOutputOwned output in OutputsOwned.Values)
+        if (output.HeightSpent > 0 && output.HeightSpent <= height - BITCOIN_REORG_MARGIN)
+          OutputsOwned.Remove(output.ID);
+
       HeightSpentDeleted = Math.Max(HeightSpentDeleted, height - BITCOIN_REORG_MARGIN);
     }
 
     void RebuildFunds(int heightMax)
     {
-      OutputsOwnedStored.DeleteAll();
+      OutputsOwned.Clear();
       HeightSpentDeleted = 0;
 
       foreach (Block blockCompact in Blockchain.LoadBlocksCompactMainChain().TakeWhile(b => b.Header.Height <= heightMax))
@@ -133,13 +134,11 @@ internal partial class BlockchainBitcoin
         return;
       }
 
-      OutputsOwnedStored.DeleteMany(Query.EQ(nameof(TXOutputOwned.HeightCreated), height));
-
-      foreach (TXOutputOwned outputSpent in OutputsOwnedStored.Find(Query.EQ(nameof(TXOutputOwned.HeightSpent), height)).ToList())
-      {
-        outputSpent.HeightSpent = 0;
-        OutputsOwnedStored.Update(outputSpent);
-      }
+      foreach (TXOutputOwned output in OutputsOwned.Values)
+        if (output.HeightCreated == height)
+          OutputsOwned.Remove(output.ID);
+        else if (output.HeightSpent == height)
+          output.HeightSpent = 0;
     }
 
     internal List<TXOutputOwned> LoadOutputsFree(Func<byte[], bool> isAccountSelected, SenderTX senderIgnored = null)
@@ -152,15 +151,15 @@ internal partial class BlockchainBitcoin
           .Select(i => TXOutputOwned.CreateID(i.TXIDOutput, i.IndexOutput)),
         new EqualityComparerByteArray());
 
-      return OutputsOwnedStored.Find(Query.EQ(nameof(TXOutputOwned.HeightSpent), 0))
-        .Where(o => isAccountSelected(o.IDAccount) && !iDsOutputOccupied.Contains(o.ID))
+      return OutputsOwned.Values
+        .Where(o => o.HeightSpent == 0 && isAccountSelected(o.IDAccount) && !iDsOutputOccupied.Contains(o.ID))
         .ToList();
     }
 
     internal List<TXOutputOwned> LoadOutputsSpent(TXBitcoin tX)
     {
       return tX.Inputs
-        .Select(i => OutputsOwnedStored.FindById(TXOutputOwned.CreateID(i.TXIDOutput, i.IndexOutput)))
+        .Select(i => OutputsOwned.GetValueOrDefault(TXOutputOwned.CreateID(i.TXIDOutput, i.IndexOutput)))
         .ToList();
     }
 
@@ -193,28 +192,13 @@ internal partial class BlockchainBitcoin
 
     internal class TXOutputOwned
     {
-      [BsonId]
       internal byte[] ID;
-
-      [BsonField]
       internal byte[] TXID;
-
-      [BsonField]
       internal int Index;
-
-      [BsonField]
       internal byte[] IDAccount;
-
-      [BsonField]
       internal long Value;
-
-      [BsonField]
       internal int HeightCreated;
-
-      [BsonField]
       internal int HeightSpent;
-
-      [BsonField]
       internal byte[] HashBlockCreated;
 
 
