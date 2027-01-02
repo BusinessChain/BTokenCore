@@ -43,7 +43,7 @@ internal partial class BlockchainBToken : Blockchain
     ILiteCollection<BsonDocument> BlockAppliedLastStored;
     ILiteCollection<BsonDocument> HeightInstalledStored;
     ILiteCollection<BsonDocument> CountsEntriesPerSegmentStored;
-    HashSet<int> IndicesSegmentTouched = new();
+    Dictionary<byte[], Account> AccountsUndo = new(new EqualityComparerByteArray());
     int[] CountsEntriesPerSegment;
     long CountEntriesMax;
     List<(byte[] iDAccount, byte[] iDCustomToken, long value, bool isRelease)> CreditsNext;
@@ -313,17 +313,31 @@ internal partial class BlockchainBToken : Blockchain
       return (GetHeightBlockAppliedLast() + 1) % COUNT_SEGMENTS;
     }
 
-    void WriteAccount(Account account, int height)
+    void WriteAccount(Account account, int height, bool isLimitChecked)
     {
-      GetSegmentWritable(GetIndexSegment(account.ID)).WriteAccount(account, height);
+      int indexSegment = GetIndexSegment(account.ID);
+      Account accountStored = AccountsStored.FindById(account.ID);
+
+      AccountsUndo.TryAdd(account.ID, accountStored ?? new Account { ID = account.ID });
+
+      int countEntriesChange = account.GetCountEntries() - (accountStored?.GetCountEntries() ?? 0);
+
+      CountsEntriesPerSegment[indexSegment] += countEntriesChange;
+
+      if (isLimitChecked && countEntriesChange > 0 && CountsEntriesPerSegment[indexSegment] > CountEntriesMax)
+        throw new ProtocolException($"Account {account.ID.ToHexString()} exceeds the limit of {CountEntriesMax} entries in segment {indexSegment}.");
+
+      Segments[indexSegment].WriteAccount(account, height);
     }
 
-    Segment GetSegmentWritable(int indexSegment)
+    BsonDocument CreateDocumentUndo(Account account, int height, bool isSweep)
     {
-      if (IndicesSegmentTouched.Add(indexSegment))
-        Segments[indexSegment].ClearUndo();
-
-      return Segments[indexSegment];
+      return new BsonDocument
+      {
+        [NAME_FIELD_HEIGHT] = height,
+        [NAME_FIELD_IS_SWEEP] = isSweep,
+        [NAME_FIELD_ACCOUNT] = LiteDatabase.Mapper.ToDocument(account)
+      };
     }
 
     internal void InsertBlock(Block block)
@@ -343,12 +357,12 @@ internal partial class BlockchainBToken : Blockchain
 
     internal long LoadRentSweep(int height)
     {
-      return Segments[height % COUNT_SEGMENTS].ComputeSweep(height).rent;
+      return Segments[height % COUNT_SEGMENTS].LoadSweep(height).rent;
     }
 
     long InsertTXs(Block block, Func<int, bool> isSegmentApplied, bool isCheckedAcrossAccounts)
     {
-      IndicesSegmentTouched.Clear();
+      AccountsUndo.Clear();
 
       int height = block.Header.Height;
 
@@ -356,12 +370,13 @@ internal partial class BlockchainBToken : Blockchain
       LoadCountsEntriesPerSegment();
 
       int indexSegmentSweep = height % COUNT_SEGMENTS;
+      List<Account> accountsSwept = new();
       long rent = 0;
 
       if (isSegmentApplied(indexSegmentSweep))
       {
-        (int countEntriesSwept, rent) = GetSegmentWritable(indexSegmentSweep).Sweep(height);
-        CountsEntriesPerSegment[indexSegmentSweep] -= countEntriesSwept;
+        (accountsSwept, rent) = Segments[indexSegmentSweep].Sweep(height);
+        CountsEntriesPerSegment[indexSegmentSweep] -= accountsSwept.Sum(a => a.GetCountEntries());
       }
 
       CountEntriesMax = isCheckedAcrossAccounts ? ComputeCountEntriesMax(CountsEntriesPerSegment) : long.MaxValue;
@@ -369,32 +384,20 @@ internal partial class BlockchainBToken : Blockchain
       foreach ((byte[] iDAccount, byte[] iDCustomToken, long value, bool isRelease) in AtomicSwaps.ComputeCredits(height).Where(c => isSegmentApplied(GetIndexSegment(c.iDAccount))))
         if (iDCustomToken == null)
           ChangeBalance(iDAccount, height, value, isLimitChecked: false);
-        else if (Segments[GetIndexSegment(iDAccount)].LoadAccount(iDAccount, height) is Account account)
-        {
-          int countEntriesBefore = account.GetCountEntries();
-
-          if (account.CustomTokens.TryReceive(iDCustomToken, value, isAccepted: isRelease))
-          {
-            ChangeCountEntries(iDAccount, account.GetCountEntries() - countEntriesBefore, isLimitChecked: false);
-            WriteAccount(account, height);
-          }
-        }
+        else if (Segments[GetIndexSegment(iDAccount)].LoadAccount(iDAccount, height) is Account account
+          && account.CustomTokens.TryReceive(iDCustomToken, value, isAccepted: isRelease))
+          WriteAccount(account, height, isLimitChecked: false);
 
       CustomTokensPrecedence customTokensPrecedence = new(block.TXs);
       List<TXOutputCustomTokenDeletion> tXOutputsDeletion = block.TXs.Cast<TXBToken>().SelectMany(customTokensPrecedence.EnumerateDeletionsEffective).ToList();
 
       foreach (TXOutputCustomTokenDeletion tXOutput in tXOutputsDeletion)
         if (isSegmentApplied(GetIndexSegment(tXOutput.IDAccountOrAtomicSwap))
-          && Segments[GetIndexSegment(tXOutput.IDAccountOrAtomicSwap)].LoadAccount(tXOutput.IDAccountOrAtomicSwap, height) is Account account)
+          && Segments[GetIndexSegment(tXOutput.IDAccountOrAtomicSwap)].LoadAccount(tXOutput.IDAccountOrAtomicSwap, height) is Account account
+          && account.CustomTokens.TryDelete(tXOutput.IDCustomToken) is long amount and > 0)
         {
-          int countEntriesBefore = account.GetCountEntries();
-
-          if (account.CustomTokens.TryDelete(tXOutput.IDCustomToken) is long amount and > 0)
-          {
-            ChangeCountEntries(account.ID, account.GetCountEntries() - countEntriesBefore, isLimitChecked: false);
-            WriteAccount(account, height);
-            Deletions.Insert(tXOutput, amount, height);
-          }
+          WriteAccount(account, height, isLimitChecked: false);
+          Deletions.Insert(tXOutput, amount, height);
         }
 
       AtomicSwaps.DeleteCustomTokens(tXOutputsDeletion, height);
@@ -425,12 +428,9 @@ internal partial class BlockchainBToken : Blockchain
             && FindIssuanceByName(issuance.BytesName) is (byte[] iDAccountHolding, _))
             throw new ProtocolException($"TX {tX.Hash.ToHexString()} registers the name {issuance.GetName()}, which account {iDAccountHolding.BinaryToBase58Check()} holds.");
 
-          int countEntriesBefore = accountSource.GetCountEntries();
-
           isSourceIssuing = tX.GetOutputCustomToken() is TXOutputCustomToken tXOutputSent && accountSource.CustomTokens.IsIssuing(tXOutputSent.IDCustomToken);
           accountSource.SpendTX(tX, customTokensPrecedence);
-          ChangeCountEntries(tX.IDAccountSource, accountSource.GetCountEntries() - countEntriesBefore, isLimitChecked: true);
-          WriteAccount(accountSource, height);
+          WriteAccount(accountSource, height, isLimitChecked: true);
         }
 
         if (!isTransferYielding
@@ -445,11 +445,8 @@ internal partial class BlockchainBToken : Blockchain
           if (isCheckedAcrossAccounts)
             accountReceiving.CustomTokens.VerifyTransfer(tXOutputCustomToken, isSourceIssuing);
 
-          int countEntriesBefore = accountReceiving.GetCountEntries();
-
           accountReceiving.CustomTokens.TryReceive(tXOutputCustomToken.IDCustomToken, tXOutputCustomToken.Amount, isAccepted: tXOutputCustomToken.KeyPublicReceive != null);
-          ChangeCountEntries(accountReceiving.ID, accountReceiving.GetCountEntries() - countEntriesBefore, isLimitChecked: true);
-          WriteAccount(accountReceiving, height);
+          WriteAccount(accountReceiving, height, isLimitChecked: true);
         }
 
         foreach (TXOutputCustomTokenAcceptance tXOutput in tX.EnumerateAcceptancesOffer())
@@ -458,16 +455,25 @@ internal partial class BlockchainBToken : Blockchain
             Account accountOffering = Segments[GetIndexSegment(tXOutput.IDAccountOffering)].LoadAccount(tXOutput.IDAccountOffering, height)
               ?? throw new ProtocolException($"Account {tXOutput.IDAccountOffering.ToHexString()} offering custom tokens not found in database.");
 
-            int countEntriesBefore = accountOffering.GetCountEntries();
-
             accountOffering.CustomTokens.SpendOffer(tXOutput.IDCustomToken, tX.IDAccountSource, tXOutput.Amount);
-            ChangeCountEntries(accountOffering.ID, accountOffering.GetCountEntries() - countEntriesBefore, isLimitChecked: false);
-            WriteAccount(accountOffering, height);
+            WriteAccount(accountOffering, height, isLimitChecked: false);
           }
       }
 
-      foreach (int indexSegment in IndicesSegmentTouched)
-        CountsEntriesPerSegment[indexSegment] -= Segments[indexSegment].FinishBlock(height);
+      foreach (byte[] iDAccount in AccountsUndo.Keys)
+      {
+        Account account = Segments[GetIndexSegment(iDAccount)].LoadAccount(iDAccount, height);
+
+        if (account.Balance == 0)
+        {
+          AccountsStored.Delete(iDAccount);
+          CountsEntriesPerSegment[GetIndexSegment(iDAccount)] -= account.GetCountEntries();
+        }
+      }
+
+      UndoStored.InsertBulk(
+        AccountsUndo.Values.Select(a => CreateDocumentUndo(a, height, isSweep: false))
+        .Concat(accountsSwept.Select(a => CreateDocumentUndo(a, height, isSweep: true))));
 
       StoreCountsEntriesPerSegment();
 
@@ -507,31 +513,14 @@ internal partial class BlockchainBToken : Blockchain
 
     void ChangeBalance(byte[] iDAccount, int height, long valueChange, bool isLimitChecked)
     {
-      Account account = Segments[GetIndexSegment(iDAccount)].LoadAccount(iDAccount, height);
-
-      if (account == null)
+      Account account = Segments[GetIndexSegment(iDAccount)].LoadAccount(iDAccount, height) ?? new()
       {
-        ChangeCountEntries(iDAccount, 1, isLimitChecked);
-
-        account = new()
-        {
-          ID = iDAccount,
-          HeightAccountCreated = height
-        };
-      }
+        ID = iDAccount,
+        HeightAccountCreated = height
+      };
 
       account.Balance += valueChange;
-      WriteAccount(account, height);
-    }
-
-    void ChangeCountEntries(byte[] iDAccount, int countEntriesChange, bool isLimitChecked)
-    {
-      int indexSegment = GetIndexSegment(iDAccount);
-
-      CountsEntriesPerSegment[indexSegment] += countEntriesChange;
-
-      if (isLimitChecked && countEntriesChange > 0 && CountsEntriesPerSegment[indexSegment] > CountEntriesMax)
-        throw new ProtocolException($"Account {iDAccount.ToHexString()} exceeds the limit of {CountEntriesMax} entries in segment {indexSegment}.");
+      WriteAccount(account, height, isLimitChecked);
     }
 
     internal byte[] ComputeHash(Block block)
@@ -582,7 +571,7 @@ internal partial class BlockchainBToken : Blockchain
 
       LoadCountsEntriesPerSegment();
 
-      CountsEntriesPerSegment[heightNext % COUNT_SEGMENTS] -= Segments[heightNext % COUNT_SEGMENTS].ComputeSweep(heightNext).countEntriesSwept;
+      CountsEntriesPerSegment[heightNext % COUNT_SEGMENTS] -= Segments[heightNext % COUNT_SEGMENTS].LoadSweep(heightNext).accountsSwept.Sum(a => a.GetCountEntries());
 
       long countEntriesMax = ComputeCountEntriesMax(CountsEntriesPerSegment);
 
