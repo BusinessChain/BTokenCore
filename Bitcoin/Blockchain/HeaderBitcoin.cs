@@ -15,8 +15,7 @@ internal partial class BlockchainBitcoin : Blockchain
     const int RETARGETING_BLOCK_INTERVAL = 2016;
     const ulong RETARGETING_TIMESPAN_INTERVAL_SECONDS = 14 * 24 * 60 * 60;
 
-    static readonly UInt256 DIFFICULTY_1_TARGET = new UInt256(
-      "00000000FFFF0000000000000000000000000000000000000000000000000000".ToBinary());
+    static readonly BigInteger DIFFICULTY_1_TARGET = ParseTarget(0x1D00FFFF);
 
 
     internal HeaderBitcoin(
@@ -50,7 +49,7 @@ internal partial class BlockchainBitcoin : Blockchain
 
       NBits = buffer.Read<uint>(ref index);
 
-      if (new UInt256(Hash).IsGreaterThan(UInt256.ParseFromCompact(NBits)))
+      if (new BigInteger(Hash, isUnsigned: true) > ParseTarget(NBits))
         throw new ProtocolException($"Header hash {Hash.ToHexString()} greater than NBits {NBits}.");
 
       Nonce = buffer.Read<uint>(ref index);
@@ -76,7 +75,14 @@ internal partial class BlockchainBitcoin : Blockchain
 
     protected override BigInteger GetWork()
     {
-      return UInt256.ParseFromCompact(NBits).ComputeWork();
+      return (BigInteger.One << 256) / (ParseTarget(NBits) + 1);
+    }
+
+    static BigInteger ParseTarget(uint nBits)
+    {
+      int exponent = (int)(nBits >> 24) & 0x7F;
+
+      return (BigInteger)(nBits & 0x00FFFFFF) << 8 * (exponent - 3);
     }
 
     static uint GetMedianTimePastSeconds(HeaderBitcoin header)
@@ -118,13 +124,13 @@ internal partial class BlockchainBitcoin : Blockchain
         (long)RETARGETING_TIMESPAN_INTERVAL_SECONDS / 4,
         (long)RETARGETING_TIMESPAN_INTERVAL_SECONDS * 4);
 
-      UInt256 targetOld = UInt256.ParseFromCompact(header.NBits);
+      BigInteger targetNew = BigInteger.Min(
+        DIFFICULTY_1_TARGET,
+        ParseTarget(header.NBits) * actualTimespan / RETARGETING_TIMESPAN_INTERVAL_SECONDS);
 
-      UInt256 targetNew = targetOld
-        .MultiplyBy(actualTimespan)
-        .DivideBy(RETARGETING_TIMESPAN_INTERVAL_SECONDS);
+      int exponent = targetNew.GetByteCount();
 
-      return UInt256.Min(DIFFICULTY_1_TARGET, targetNew).GetCompact();
+      return (uint)exponent << 24 | (uint)(targetNew >> 8 * (exponent - 3));
     }
 
     internal override byte[] Serialize()
