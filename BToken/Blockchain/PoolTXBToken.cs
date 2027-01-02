@@ -130,7 +130,7 @@ internal partial class BlockchainBToken : Blockchain
           ?? throw new ProtocolException($"Account {tXOutputCustomToken.IDAccount.BinaryToBase58Check()} receiving custom tokens does not exist after the next sweep.");
 
         account.CustomTokens.VerifyReceive(tXOutputCustomToken);
-        account.CustomTokens.VerifyTransfer(tXOutputCustomToken, accountSource.CustomTokens);
+        account.CustomTokens.VerifyTransfer(tXOutputCustomToken, accountSource.CustomTokens.IsIssuing(tXOutputCustomToken.IDCustomToken));
       }
 
       foreach (TXOutputCustomTokenAcceptance tXOutput in tX.EnumerateAcceptancesOffer())

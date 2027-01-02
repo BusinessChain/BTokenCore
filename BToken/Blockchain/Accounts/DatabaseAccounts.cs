@@ -403,6 +403,7 @@ internal partial class BlockchainBToken : Blockchain
       {
         TXBToken tX = (TXBToken)block.TXs[i];
         bool isTransferYielding = customTokensPrecedence.IsTransferYielding(tX);
+        bool isSourceIssuing = false;
 
         if (!tX.IsHeightValid(height))
           throw new ProtocolException($"TX {tX.Hash.ToHexString()} with LockTime {tX.LockTime} is invalid at height {height}, by its LockTime or by an expired acceptance of the receiver.");
@@ -426,6 +427,7 @@ internal partial class BlockchainBToken : Blockchain
 
           int countEntriesBefore = accountSource.GetCountEntries();
 
+          isSourceIssuing = tX.GetOutputCustomToken() is TXOutputCustomToken tXOutputSent && accountSource.CustomTokens.IsIssuing(tXOutputSent.IDCustomToken);
           accountSource.SpendTX(tX, customTokensPrecedence);
           ChangeCountEntries(tX.IDAccountSource, accountSource.GetCountEntries() - countEntriesBefore, isLimitChecked: true);
           WriteAccount(accountSource, height);
@@ -441,9 +443,7 @@ internal partial class BlockchainBToken : Blockchain
           accountReceiving.CustomTokens.VerifyReceive(tXOutputCustomToken);
 
           if (isCheckedAcrossAccounts)
-            accountReceiving.CustomTokens.VerifyTransfer(
-              tXOutputCustomToken,
-              Segments[GetIndexSegment(tX.IDAccountSource)].LoadAccount(tX.IDAccountSource, height).CustomTokens);
+            accountReceiving.CustomTokens.VerifyTransfer(tXOutputCustomToken, isSourceIssuing);
 
           int countEntriesBefore = accountReceiving.GetCountEntries();
 
