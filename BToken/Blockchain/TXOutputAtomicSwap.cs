@@ -50,7 +50,7 @@ internal partial class BlockchainBToken : Blockchain
       Amount = buffer.Read<long>(ref startIndex);
     }
 
-    internal void Serialize()
+    internal override void Serialize()
     {
       Script = [
         .. IDCustomToken == null ? PREFIX_ATOMIC_SWAP : PREFIX_ATOMIC_SWAP_CUSTOM_TOKEN,

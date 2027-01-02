@@ -29,7 +29,7 @@ internal partial class BlockchainBToken : Blockchain
         throw new ProtocolException("The fields of the custom token creation output do not end at the end of its script.");
     }
 
-    internal void Serialize()
+    internal override void Serialize()
     {
       Script = [.. PREFIX_CUSTOM_TOKEN_CREATION, .. Issuance.GetBytes()];
     }

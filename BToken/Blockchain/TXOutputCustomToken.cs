@@ -61,7 +61,7 @@ internal partial class BlockchainBToken : Blockchain
       return Crypto.VerifySignature(message, 0, message.Length, KeyPublicReceive, SignatureReceive);
     }
 
-    internal void Serialize()
+    internal override void Serialize()
     {
       Script = KeyPublicReceive == null
         ? [

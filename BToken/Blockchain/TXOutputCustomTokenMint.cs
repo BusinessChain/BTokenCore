@@ -25,7 +25,7 @@ internal partial class BlockchainBToken : Blockchain
       Amount = buffer.Read<long>(ref startIndex);
     }
 
-    internal void Serialize()
+    internal override void Serialize()
     {
       Script = [
         .. PREFIX_CUSTOM_TOKEN_MINT,

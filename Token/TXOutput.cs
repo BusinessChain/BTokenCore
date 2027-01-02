@@ -6,4 +6,7 @@ public partial class TXOutput
 
   internal long Value;
 
+
+  internal virtual void Serialize()
+  { }
 }

@@ -35,7 +35,7 @@ public partial class TXOutputSettlement : TXOutput
       IDAccountReceive = buffer.ReadBytes(ref startIndex, Crypto.LENGTH_HASH160);
   }
 
-  internal void Serialize()
+  internal override void Serialize()
   {
     Script = IsPayment
       ? [.. PREFIX_PAYMENT, .. IDAtomicSwap, .. IDAccountReceive]

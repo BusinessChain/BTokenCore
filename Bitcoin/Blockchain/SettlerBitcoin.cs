@@ -179,8 +179,6 @@ internal partial class BlockchainBitcoin
         IsPayment = isPayment
       };
 
-      tXOutputSettlement.Serialize();
-
       long fee = isPayment ? GetFeePaymentStart(outputsSpent.Count, feeMax, heightDeadline) : feeMax;
 
       TXBitcoin tXSettlement = CreateTXSettlement(
@@ -412,7 +410,6 @@ internal partial class BlockchainBitcoin
           }
 
           TXOutputP2PKH outputPaid = payment.TXOutputs.OfType<TXOutputP2PKH>().First();
-          tXOutputSettlement.Serialize();
 
           tXReplacement = CreateTXSettlement(outputsSpent, [new TXOutputP2PKH(outputPaid.Value, outputPaid.IDAccount), tXOutputSettlement], fee, WalletPayments);
 

@@ -52,6 +52,8 @@ public abstract partial class TX
 
     foreach (TXOutput output in TXOutputs)
     {
+      output.Serialize();
+
       tXRaw.AddRange(BitConverter.GetBytes(output.Value));
       tXRaw.AddRange(VarInt.GetBytes(output.Script.Length));
       tXRaw.AddRange(output.Script);

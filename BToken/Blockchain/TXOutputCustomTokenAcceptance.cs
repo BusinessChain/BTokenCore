@@ -44,7 +44,7 @@ internal partial class BlockchainBToken : Blockchain
       Amount = buffer.Read<long>(ref startIndex);
     }
 
-    internal void Serialize()
+    internal override void Serialize()
     {
       Script = [
         .. IDAccountOffering == null ? PREFIX_CUSTOM_TOKEN_ACCEPTANCE : PREFIX_CUSTOM_TOKEN_ACCEPTANCE_OFFER,

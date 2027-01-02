@@ -34,7 +34,7 @@ internal partial class BlockchainBToken : Blockchain
         Reason = Encoding.UTF8.GetString(buffer.ReadBytes(ref startIndex, lengthScript - LENGTH_SCRIPT_CUSTOM_TOKEN_DELETION));
     }
 
-    internal void Serialize()
+    internal override void Serialize()
     {
       Script = [.. PREFIX_CUSTOM_TOKEN_DELETION, .. IDCustomToken, .. IDAccountOrAtomicSwap, .. Encoding.UTF8.GetBytes(Reason ?? "")];
     }

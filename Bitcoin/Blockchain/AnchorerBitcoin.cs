@@ -204,7 +204,6 @@ internal partial class BlockchainBitcoin
 
       TXBitcoin tXAnchor = Wallet.CreateTX(outputsSpent, heightTip);
 
-      tokenAnchor.Serialize();
       tXAnchor.TXOutputs.Add(tokenAnchor);
 
       int countOutputsSmall = 0;

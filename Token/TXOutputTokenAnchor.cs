@@ -31,7 +31,7 @@ public partial class TXOutputTokenAnchor : TXOutput
     HashBlockPreviousReferenced = buffer.ReadBytes(ref startIndex, Crypto.LENGTH_HASH256);
   }
 
-  internal void Serialize()
+  internal override void Serialize()
   {
     Script = [.. PREFIX_ANCHOR_TOKEN, .. IDToken, .. HashBlockReferenced, .. HashBlockPreviousReferenced];
   }

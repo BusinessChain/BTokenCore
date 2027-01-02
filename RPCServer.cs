@@ -109,15 +109,18 @@ public partial class Node
           case "createTXCustomTokenUnsigned":
             bool isAccepted = IsFirstParameterGiven(parameters, "keyPublicReceive", "address");
 
-            result = await CreateTXCustomTokenUnsigned(
+            result = await CreateTXBTokenUnsigned(
               ReadBytesHex(parameters, "keyPublic"),
               ReadInt64(parameters, "fee"),
-              ReadIDCustomToken(parameters),
-              isAccepted ? null : ReadIDAccount(parameters, "address"),
-              ReadInt64(parameters, "amount"),
-              isAccepted ? ReadBytesHex(parameters, "keyPublicReceive") : null,
-              isAccepted ? ReadInt32(parameters, "heightDeadline") : 0,
-              isAccepted ? ReadBytesHex(parameters, "signatureReceive") : null).ConfigureAwait(false);
+              [new BlockchainBToken.TXOutputCustomToken
+              {
+                IDCustomToken = ReadIDCustomToken(parameters),
+                IDAccount = isAccepted ? null : ReadIDAccount(parameters, "address"),
+                Amount = ReadInt64(parameters, "amount"),
+                KeyPublicReceive = isAccepted ? ReadBytesHex(parameters, "keyPublicReceive") : null,
+                HeightDeadline = isAccepted ? ReadInt32(parameters, "heightDeadline") : 0,
+                SignatureReceive = isAccepted ? ReadBytesHex(parameters, "signatureReceive") : null
+              }]).ConfigureAwait(false);
             break;
 
           case "createAcceptanceCustomTokenUnsigned":
@@ -127,20 +130,26 @@ public partial class Node
             break;
 
           case "createTXCustomTokenOfferUnsigned":
-            result = await CreateTXCustomTokenOfferUnsigned(
+            result = await CreateTXBTokenUnsigned(
               ReadBytesHex(parameters, "keyPublic"),
               ReadInt64(parameters, "fee"),
-              ReadIDCustomToken(parameters),
-              ReadIDAccount(parameters, "address"),
-              ReadInt64(parameters, "amount")).ConfigureAwait(false);
+              [new BlockchainBToken.TXOutputCustomTokenOffer
+              {
+                IDCustomToken = ReadIDCustomToken(parameters),
+                IDAccount = ReadIDAccount(parameters, "address"),
+                Amount = ReadInt64(parameters, "amount")
+              }]).ConfigureAwait(false);
             break;
 
           case "createTXCustomTokenMintUnsigned":
-            result = await CreateTXCustomTokenMintUnsigned(
+            result = await CreateTXBTokenUnsigned(
               ReadBytesHex(parameters, "keyPublic"),
               ReadInt64(parameters, "fee"),
-              ReadIDCustomToken(parameters),
-              ReadInt64(parameters, "amount")).ConfigureAwait(false);
+              [new BlockchainBToken.TXOutputCustomTokenMint
+              {
+                IDCustomToken = ReadIDCustomToken(parameters),
+                Amount = ReadInt64(parameters, "amount")
+              }]).ConfigureAwait(false);
             break;
 
           case "createTXCustomTokenDeletionUnsigned":
@@ -575,26 +584,7 @@ public partial class Node
         Amount = iDCustomToken == null ? 0 : value
       };
 
-      tXOutputAtomicSwap.Serialize();
-
       return await CreateTXBTokenUnsigned(keyPublic, fee, [tXOutputAtomicSwap]).ConfigureAwait(false);
-    }
-
-    async Task<Dictionary<string, object>> CreateTXCustomTokenUnsigned(byte[] keyPublic, long fee, byte[] iDCustomToken, byte[] iDAccount, long amount, byte[] keyPublicReceive, int heightDeadline, byte[] signatureReceive)
-    {
-      BlockchainBToken.TXOutputCustomToken tXOutputCustomToken = new()
-      {
-        IDCustomToken = iDCustomToken,
-        IDAccount = iDAccount,
-        Amount = amount,
-        KeyPublicReceive = keyPublicReceive,
-        HeightDeadline = heightDeadline,
-        SignatureReceive = signatureReceive
-      };
-
-      tXOutputCustomToken.Serialize();
-
-      return await CreateTXBTokenUnsigned(keyPublic, fee, [tXOutputCustomToken]).ConfigureAwait(false);
     }
 
     Dictionary<string, object> CreateAcceptanceCustomTokenUnsigned(byte[] iDCustomToken, int heightDeadline)
@@ -603,33 +593,6 @@ public partial class Node
       {
         ["dataToBeSigned"] = Convert.ToHexString(BlockchainBToken.TXOutputCustomToken.CreateMessageAcceptance(Node.NetworkBToken.BlockchainBToken.IDToken, iDCustomToken, heightDeadline))
       };
-    }
-
-    async Task<Dictionary<string, object>> CreateTXCustomTokenOfferUnsigned(byte[] keyPublic, long fee, byte[] iDCustomToken, byte[] iDAccount, long amount)
-    {
-      BlockchainBToken.TXOutputCustomTokenOffer tXOutputCustomTokenOffer = new()
-      {
-        IDCustomToken = iDCustomToken,
-        IDAccount = iDAccount,
-        Amount = amount
-      };
-
-      tXOutputCustomTokenOffer.Serialize();
-
-      return await CreateTXBTokenUnsigned(keyPublic, fee, [tXOutputCustomTokenOffer]).ConfigureAwait(false);
-    }
-
-    async Task<Dictionary<string, object>> CreateTXCustomTokenMintUnsigned(byte[] keyPublic, long fee, byte[] iDCustomToken, long amount)
-    {
-      BlockchainBToken.TXOutputCustomTokenMint tXOutputCustomTokenMint = new()
-      {
-        IDCustomToken = iDCustomToken,
-        Amount = amount
-      };
-
-      tXOutputCustomTokenMint.Serialize();
-
-      return await CreateTXBTokenUnsigned(keyPublic, fee, [tXOutputCustomTokenMint]).ConfigureAwait(false);
     }
 
     async Task<Dictionary<string, object>> CreateTXCustomTokenDeletionUnsigned(byte[] keyPublic, long fee, byte[] iDCustomToken, byte[] iDAccountOrAtomicSwap, string reason)
@@ -643,8 +606,6 @@ public partial class Node
         IDAccountOrAtomicSwap = iDAccountOrAtomicSwap,
         Reason = reason
       };
-
-      tXOutputCustomTokenDeletion.Serialize();
 
       return await CreateTXBTokenUnsigned(keyPublic, fee, [tXOutputCustomTokenDeletion]).ConfigureAwait(false);
     }
@@ -662,8 +623,6 @@ public partial class Node
         Amount = amount
       };
 
-      tXOutputCustomTokenAcceptance.Serialize();
-
       return await CreateTXBTokenUnsigned(keyPublic, fee, [tXOutputCustomTokenAcceptance]).ConfigureAwait(false);
     }
 
@@ -673,8 +632,6 @@ public partial class Node
       {
         Issuance = new(Crypto.ComputeHash160(keyPublic), hashContract, name, isTransferOnlyToIssuer, fields)
       };
-
-      tXOutputCustomTokenCreation.Serialize();
 
       return await CreateTXBTokenUnsigned(keyPublic, fee, [tXOutputCustomTokenCreation]).ConfigureAwait(false);
     }
