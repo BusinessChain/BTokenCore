@@ -74,7 +74,7 @@ internal partial class NetworkBToken : Network
       MessagesByCommand.Add(InvMessage.Command, new InvMessageBToken());
       MessagesByCommand.Add(VerAckMessage.Command, new VerAckMessageBToken());
       MessagesByCommand.Add(NotFoundMessage.Command, new NotFoundMessageBToken());
-      MessagesByCommand.Add(GetDataMessage.Command, new GetDataMessageBToken());
+      MessagesByCommand.Add(GetDataMessage.Command, new GetDataMessage());
       MessagesByCommand.Add(BlockMessage.Command, new BlockMessageBToken());
     }
 

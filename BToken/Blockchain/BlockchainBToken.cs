@@ -531,7 +531,7 @@ internal partial class BlockchainBToken : Blockchain
     return BlocksStored;
   }
 
-  internal override Block GetBlock(byte[] hash)
+  internal Block GetBlock(byte[] hash)
   {
     if (!ChainRoot.TryGetHeader(hash, out Header header) || BlocksStored.FindById(header.Height) is not BsonDocument documentBlock)
       return null;

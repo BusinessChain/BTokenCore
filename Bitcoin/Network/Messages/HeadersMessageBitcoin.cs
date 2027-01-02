@@ -4,6 +4,9 @@ internal partial class NetworkBitcoin : Network
 {
   class HeadersMessageBitcoin : HeadersMessage
   {
+    const string COMMAND_GET_HEADERS = "getheaders";
+
+
     internal override async Task Run(Peer peer)
     {
       int startIndex = 0;
@@ -38,11 +41,31 @@ internal partial class NetworkBitcoin : Network
         if (headerTipReceivedLast != null)
         {
           DOSMonitor.Decrement(1);
-          await GetHeadersMessage.SendGetHeaders(peer, [headerTipReceivedLast.Hash]);
+          await SendGetHeaders(peer, [headerTipReceivedLast.Hash]);
         }
         else
           await CompleteHeaderDownload(peer);
       }
+    }
+
+    internal static async Task SendGetHeaders(Peer peer, List<byte[]> locator)
+    {
+      List<byte> payload = new();
+
+      payload.AddRange(BitConverter.GetBytes(peer.Network.ConfigurationNetwork.ProtocolVersion));
+      payload.AddRange(VarInt.GetBytes(locator.Count()));
+
+      foreach (byte[] locatorHash in locator)
+        payload.AddRange(locatorHash);
+
+      payload.AddRange("0000000000000000000000000000000000000000000000000000000000000000".ToBinary());
+
+      byte[] buffer = payload.ToArray();
+
+      peer.StateCurrent = Peer.StateProtocol.HeaderDownload;
+      peer.TimeRequestHeaders = DateTime.UtcNow;
+
+      await peer.SocketCommunication.SendMessage(COMMAND_GET_HEADERS, buffer.Length, buffer);
     }
 
     static async Task CompleteHeaderDownload(Peer peer)

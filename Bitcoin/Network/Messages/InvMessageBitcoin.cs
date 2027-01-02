@@ -13,7 +13,7 @@ internal partial class NetworkBitcoin : Network
       for (int i = 0; i < inventoryCount; i++)
         if (Inventory.Parse(Payload, ref startIndex).Type == Inventory.InventoryType.MSG_BLOCK)
         {
-          await GetHeadersMessage.SendGetHeaders(peer, await peer.Network.Blockchain.RunLocked(peer.Network.Blockchain.GetLocator));
+          await HeadersMessageBitcoin.SendGetHeaders(peer, await peer.Network.Blockchain.RunLocked(peer.Network.Blockchain.GetLocator));
           return;
         }
     }

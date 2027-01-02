@@ -36,8 +36,11 @@ internal partial class Network
 
       await peer.Network.Blockchain.RunLocked(() =>
       {
-        if (GetDataMessage.RefundBlockServed(ref HeaderBlockReceivedLast, BlockDownload.Header))
+        if (HeaderBlockReceivedLast?.GetHeaderAncestor(BlockDownload.Header.Height) != BlockDownload.Header)
+        {
+          HeaderBlockReceivedLast = BlockDownload.Header;
           DOSMonitorRequests.Decrement(1);
+        }
 
         if (peer.Network.Blockchain.ReceiveBlock(BlockDownload))
           AddRecord(peer.Network.BlocksDelivered, (BlockDownload.Header.Hash, [(peer.GetIP(), LengthDataPayload)]));

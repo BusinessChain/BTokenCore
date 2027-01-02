@@ -325,37 +325,6 @@ internal partial class Blockchain
       return locator;
     }
 
-    internal (List<byte[]> headers, int heightAncestor) GetHeadersSerialized(
-      List<byte[]> hashesLocator,
-      int maxCountHeaders)
-    {
-      Header header = HeaderTip;
-
-      while (header != null)
-      {
-        foreach (byte[] hashLocator in hashesLocator)
-          if (header.Hash.IsAllBytesEqual(hashLocator))
-            goto LABEL_HeaderAncestorFound;
-
-        header = header.HeaderPrevious;
-      }
-
-      return (headers: new(), heightAncestor: -1);
-
-    LABEL_HeaderAncestorFound:
-
-      List<byte[]> headers = new();
-      int heightAncestor = header.Height;
-
-      while (header.HeaderNext != null && headers.Count < maxCountHeaders)
-      {
-        headers.Add(header.HeaderNext.Serialize());
-        header = header.HeaderNext;
-      }
-
-      return (headers, heightAncestor);
-    }
-
     internal void SwitchWithTrunk()
     {
       Chain chainTrunk = ChainTrunk;

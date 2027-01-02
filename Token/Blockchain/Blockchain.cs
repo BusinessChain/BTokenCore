@@ -214,11 +214,6 @@ internal abstract partial class Blockchain
       ?? throw new InvalidOperationException($"Stored block at height {header.Height} cannot be loaded.");
   }
 
-  internal virtual Block GetBlock(byte[] hash)
-  {
-    return null;
-  }
-
   internal virtual Block GetBlockStoredParsed(byte[] hash)
   {
     if (!ChainRoot.TryGetHeader(hash, out Header header)
@@ -540,12 +535,5 @@ internal abstract partial class Blockchain
   internal List<byte[]> GetLocator()
   {
     return ChainRoot.GetLocator();
-  }
-
-  internal (List<byte[]> headers, int heightAncestor) GetHeadersSerialized(
-    List<byte[]> hashesLocator,
-    int maxCountHeaders)
-  {
-    return ChainRoot.GetHeadersSerialized(hashesLocator, maxCountHeaders);
   }
 }
